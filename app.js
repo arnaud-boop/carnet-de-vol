@@ -199,8 +199,24 @@ function normalizeFlight(f) {
     airline: s(f.airline), flightNumber: s(f.flightNumber), cabinClass: cabin,
     registration: s(f.registration).toUpperCase(), aircraftType: s(f.aircraftType),
     seat: s(f.seat), coTravelers: s(f.coTravelers), notes: s(f.notes),
-    distKm: num(f.distKm), co2kg: num(f.co2kg), photo
+    distKm: num(f.distKm), co2kg: num(f.co2kg), photo,
+    // Planned times (local, from the boarding pass or the airline) and real data (Flightradar24 track)
+    schedDep: time(f.schedDep), schedArr: time(f.schedArr),
+    real: normalizeReal(f.real)
   };
+}
+// Real data of a flight, from a Flightradar24 track: UTC times, distance flown, highest altitude, track file
+function normalizeReal(r) {
+  if (!r || typeof r !== 'object') return null;
+  const iso = v => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(String(v || '')) ? String(v) : null);
+  const x = {
+    offBlock: iso(r.offBlock), takeoff: iso(r.takeoff), landing: iso(r.landing),
+    km: Number.isFinite(+r.km) && +r.km > 0 ? Math.round(+r.km) : null,
+    maxAltFt: Number.isFinite(+r.maxAltFt) && +r.maxAltFt > 0 ? Math.round(+r.maxAltFt) : null,
+    fr24: /^[a-z0-9]{6,12}$/i.test(String(r.fr24 || '')) ? String(r.fr24) : null,
+    track: /^traces\/[A-Za-z0-9_.-]+\.json$/.test(String(r.track || '')) ? String(r.track) : null
+  };
+  return x.takeoff && x.landing ? x : null;
 }
 
 // Codes are IATA (3 letters). A field without one keeps its ICAO code (4 letters, e.g. LFPX).
@@ -434,7 +450,8 @@ function copyToOtherCarnet(f) {
   const to = otherCarnet(), from = carnet;
   const people = (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && norm(p) !== norm(CARNETS[to].inOther));
   if (!people.some(p => norm(p) === norm(CARNETS[from].inOther))) people.unshift(CARNETS[from].inOther);
-  const copy = { ...f, id: uid(), seat: '', photo: null, coTravelers: people.join(', ') };
+  // The track file stays with the original flight; the real times and figures are copied
+  const copy = { ...f, id: uid(), seat: '', photo: null, coTravelers: people.join(', '), real: f.real ? { ...f.real, track: null } : null };
   return queue(async () => {
     const { doc, sha } = await readDataFile(CARNETS[to].file);
     const d = doc && !Array.isArray(doc) ? doc : { schema: 1, airports: {}, flights: Array.isArray(doc) ? doc : [] };
@@ -495,7 +512,7 @@ function uploadPhoto(path, dataUrl, message) {
 }
 // Best effort: a photo file left behind does no harm
 function deletePhoto(path, message) {
-  if (!path || !path.startsWith('photos/')) return Promise.resolve();
+  if (!path || !/^(photos|traces)\//.test(path)) return Promise.resolve();
   return queue(async () => {
     const meta = await (await ghFetch(ghUrl(path) + refQuery())).json();
     await ghFetch(ghUrl(path), { method: 'DELETE', body: JSON.stringify({ message, sha: meta.sha, branch: cfg.branch }) });
@@ -1375,6 +1392,8 @@ async function openFlightDetail(flightId) {
 
     ${f.notes ? `<div class="detail-notes">📝 ${esc(f.notes)}</div>` : ''}
 
+    ${planVsRealHTML(f)}
+
     ${f.photo ? `<div style="margin-top:20px">
       <div class="section-label">📷 Photo du vol</div>
       <div id="user-photo" class="detail-photo-msg" style="text-align:left;padding:0">Chargement de la photo…</div>
@@ -1388,6 +1407,7 @@ async function openFlightDetail(flightId) {
     </div>`;
   $('detail-modal').classList.add('open');
   const stillOpen = () => detailId === f.id && $('detail-modal').classList.contains('open');
+  if (f.real?.track) drawRealTrack(f, stillOpen);
 
   if (f.photo) {
     photoURL(f.photo).then(url => {
@@ -2530,7 +2550,8 @@ function openModal(id) {
   ['from-list', 'to-list'].forEach(i => $(i).classList.remove('open'));
   setHint('duration-hint', ''); setHint('reg-status', ''); setHint('date-hint', '');
   setHint('fn-status', ''); clearTimeout(fnTimer); fnFound = null;
-  setHint('bp-status', '');
+  setHint('bp-status', ''); setHint('fr-status', '');
+  pendingTrack = null;
   $('flight-date').removeAttribute('min');
   $('remove-photo').value = '0';
   $('photo-preview').innerHTML = '';
@@ -2555,6 +2576,8 @@ function openModal(id) {
     $('departure-time').value = f.departureTime;
     $('arrival-date').value = f.arrivalDate || '';
     $('arrival-time').value = f.arrivalTime;
+    $('sched-dep').value = f.schedDep || ''; $('sched-arr').value = f.schedArr || '';
+    if (f.real) setHint('fr-status', `✓ Trajet Flightradar24 enregistré (${formatDist(f.real.km || 0)} parcourus). Importer un autre fichier le remplace.`, 'green');
     $('duration').value = fmtDur(f.durationMin);
     $('cabin-class').value = f.cabinClass;
     $('airline').value = f.airline;
@@ -2676,7 +2699,9 @@ async function saveFlight(e) {
     airline: $('airline').value, flightNumber: normFlightNumber($('flight-number').value), cabinClass,
     registration: $('registration').value, aircraftType: $('aircraft-type').value,
     seat: $('seat').value.toUpperCase(), coTravelers: $('co-travelers').value, notes: $('notes').value,
-    distKm: dist, co2kg: calcCO2(dist, cabinClass)
+    distKm: dist, co2kg: calcCO2(dist, cabinClass),
+    schedDep: $('sched-dep').value, schedArr: $('sched-arr').value,
+    real: pendingTrack ? pendingTrack.real : existing?.real
   });
   if (flight.arrivalDate === flight.date) flight.arrivalDate = null;
   const label = `${from}-${to} du ${formatDate(flight.date)}`;
@@ -2698,12 +2723,25 @@ async function saveFlight(e) {
     } else if (!removePhoto && existing?.photo) {
       flight.photo = existing.photo;
     }
+    let trackUploaded = null;
+    if (pendingTrack) {
+      setStatus('busy', 'Envoi du trajet…');
+      trackUploaded = `traces/${id}-${Date.now().toString(36)}.json`;
+      await queue(() => putFile(trackUploaded, utf8ToB64(JSON.stringify(pendingTrack.file) + '\n'), `Trajet Flightradar24 du vol ${label}`));
+      flight.real = { ...pendingTrack.real, track: trackUploaded };
+    }
 
     const ok = await commitChange(() => {
       const idx = flights.findIndex(f => f.id === id);
       if (idx >= 0) flights[idx] = flight; else flights.push(flight);
     }, `${existing ? 'Modification' : 'Ajout'} du vol ${label}`);
-    if (!ok) { if (uploaded) deletePhoto(uploaded, `Retrait d'une photo non utilisée`); return; }
+    if (!ok) {
+      if (uploaded) deletePhoto(uploaded, `Retrait d'une photo non utilisée`);
+      if (trackUploaded) deletePhoto(trackUploaded, `Retrait d'un trajet non utilisé`);
+      return;
+    }
+    if (existing?.real?.track && existing.real.track !== flight.real?.track) deletePhoto(existing.real.track, `Retrait de l'ancien trajet du vol ${label}`);
+    pendingTrack = null;
 
     if (existing?.photo && existing.photo !== flight.photo) deletePhoto(existing.photo, `Retrait de l'ancienne photo du vol ${label}`);
     const alsoOther = !existing && $('also-other').checked;
@@ -2735,6 +2773,7 @@ async function deleteFlight(id) {
     const ok = await commitChange(() => { flights = flights.filter(x => x.id !== id); }, `Suppression du vol ${label}`);
     if (!ok) return;
     if (f.photo) deletePhoto(f.photo, `Retrait de la photo du vol ${label}`);
+    if (f.real?.track) deletePhoto(f.real.track, `Retrait du trajet du vol ${label}`);
     closeModal('detail-modal');
     showToast('🗑️ Vol supprimé.');
     renderAll();
@@ -2989,13 +3028,210 @@ async function readBoardingPass(input) {
     $('flight-number').value = leg.flightNumber;
     const airline = airlineForCode(leg.flightNumber);
     if (airline && !$('airline').value.trim()) $('airline').value = airline;
-    onFlightNumberInput();   // finds the airline name and the usual times of this flight
+    onFlightNumberInput();   // finds the airline name
   }
   const missing = [leg.from, leg.to].filter(c => !AIRPORTS[c]);
   setHint('bp-status', `✓ Carte lue : ${[leg.flightNumber, `${leg.from} → ${leg.to}`, leg.date && formatDate(leg.date), leg.seat && 'siège ' + leg.seat].filter(Boolean).join(', ')}.`
     + (legs.length > 1 ? ` La carte contient ${legs.length} vols : le premier est rempli.` : '')
     + (missing.length ? ` Aéroport inconnu : ${missing.join(', ')}.` : '')
     + ' Vérifiez avant d\'enregistrer.', 'green');
+}
+
+// ─── Flight detail: planned against real ───
+// Planned times are local; each one is placed on the day (before, same, after) closest to what really happened.
+function plannedUTC(f, time, tz, near) {
+  if (!time || !tz || !f.date) return null;
+  const days = [-1, 0, 1].map(d => localToUTCDate(addDays(f.date, d), time, tz));
+  return near ? days.sort((a, b) => Math.abs(a - near) - Math.abs(b - near))[0] : days[1];
+}
+const shortDur = m => (m < 60 ? `${m} min` : fmtDur(m));
+function gapText(min, late = 'de retard', early = 'd\'avance') {
+  if (min == null) return '';
+  if (Math.abs(min) <= 2) return '<span class="gap-early">à l\'heure</span>';
+  const v = shortDur(Math.abs(min));
+  return min > 0 ? `<span class="gap-late">${v} ${late}</span>` : `<span class="gap-early">${v} ${early}</span>`;
+}
+function planVsRealHTML(f) {
+  const r = f.real, A = AIRPORTS[f.from], B = AIRPORTS[f.to];
+  if (!r && !f.schedDep && !f.schedArr) return '';
+  const tA = A?.tz, tB = B?.tz;
+  const loc = (iso, tz) => iso && tz ? localParts(new Date(iso), tz).time : '–';
+  const offBlock = r?.offBlock ? new Date(r.offBlock) : null, takeoff = r ? new Date(r.takeoff) : null, landing = r ? new Date(r.landing) : null;
+  const sDep = plannedUTC(f, f.schedDep, tA, offBlock || takeoff);
+  let sArr = plannedUTC(f, f.schedArr, tB, landing);
+  if (sDep && sArr && !landing) while (sArr <= sDep) sArr = new Date(sArr.getTime() + 864e5);
+  const mins = (a, b) => (a && b ? Math.round((a - b) / 60000) : null);
+  const plannedDur = mins(sArr, sDep), airDur = mins(landing, takeoff);
+  const gc = getDistance(f.from, f.to);
+  const rows = [];
+  rows.push(['Départ', f.schedDep || '–', r ? `${r.offBlock ? `porte ${loc(r.offBlock, tA)}, ` : ''}décollage ${loc(r.takeoff, tA)}` : '–',
+    gapText(mins(offBlock, sDep)) + (offBlock && takeoff ? `<br><span class="muted">roulage ${shortDur(mins(takeoff, offBlock))}</span>` : '')]);
+  rows.push(['Arrivée', f.schedArr || '–', r ? `atterrissage ${loc(r.landing, tB)}` : '–', gapText(mins(landing, sArr))]);
+  rows.push(['Durée', plannedDur ? `${fmtDur(plannedDur)} <span class="muted">porte à porte</span>` : '–', airDur ? `${fmtDur(airDur)} <span class="muted">en vol</span>` : '–', '']);
+  if (gc || r?.km) rows.push(['Distance', gc ? `${formatDist(gc)} <span class="muted">ligne droite</span>` : '–', r?.km ? `${formatDist(r.km)} <span class="muted">parcourus</span>` : '–',
+    gc && r?.km ? `${r.km >= gc ? '+' : ''}${Math.round((r.km / gc - 1) * 100)} % de détour` : '']);
+  if (r?.km && airDur) rows.push(['Vitesse moyenne', '', `${fmtInt(Math.round(r.km / (airDur / 60)))} km/h`, '']);
+  if (r?.maxAltFt) rows.push(['Altitude maximale', '', `${fmtInt(r.maxAltFt)} pieds`, `${fmtInt(Math.round(r.maxAltFt * 0.3048 / 10) * 10)} m`]);
+  return `<div style="margin-top:20px">
+      <div class="section-label">🕒 Prévu et réel</div>
+      <table class="pr-table"><thead><tr><th></th><th>Prévu</th><th>Réel</th><th>Écart</th></tr></thead>
+        <tbody>${rows.map(c => `<tr>${c.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      <div class="pr-legend">Heures locales de chaque aéroport. Réel : d'après le trajet Flightradar24${r?.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte, quelques minutes après l'atterrissage.</div>
+      ${r?.track ? '<div class="pr-track" id="pr-track"><div class="detail-photo-msg" style="padding:16px">Chargement du trajet…</div></div><div class="pr-legend">Trait plein : trajet réel. Pointillés : ligne droite entre les aéroports.</div>' : ''}
+    </div>`;
+}
+const trackCache = new Map();
+async function drawRealTrack(f, stillOpen) {
+  let data = trackCache.get(f.real.track);
+  try {
+    if (!data) {
+      const r = await ghFetch(ghUrl(f.real.track) + refQuery(), {}, true);
+      data = JSON.parse(await r.text());
+      trackCache.set(f.real.track, data);
+    }
+  } catch (e) { if (stillOpen() && $('pr-track')) $('pr-track').innerHTML = '<div class="detail-photo-msg" style="padding:16px">Trajet indisponible.</div>'; return; }
+  if (!stillOpen() || !$('pr-track')) return;
+  const pts = (data.points || []).map(p => [p[0], p[1]]);
+  const A = AIRPORTS[f.from], B = AIRPORTS[f.to];
+  const gc = A && B ? greatCirclePoints(A.lat, A.lon, B.lat, B.lon, 64) : [];
+  // Longitudes kept continuous (a track across the 180° meridian), then framed with a margin
+  const all = [...pts, ...gc];
+  for (let i = 1; i < pts.length; i++) { while (pts[i][1] - pts[i - 1][1] > 180) pts[i][1] -= 360; while (pts[i][1] - pts[i - 1][1] < -180) pts[i][1] += 360; }
+  const lats = all.map(p => p[0]), lons = [...pts, ...gc].map(p => p[1]);
+  let x0 = Math.min(...lons), x1 = Math.max(...lons), y0 = Math.min(...lats), y1 = Math.max(...lats);
+  const padX = Math.max(1, (x1 - x0) * 0.08), padY = Math.max(1, (y1 - y0) * 0.12);
+  x0 -= padX; x1 += padX; y0 -= padY; y1 += padY;
+  // At least 2:1 wide, like the panel
+  const kx = Math.cos(((y0 + y1) / 2) * D2R) || 1;
+  let w = (x1 - x0) * kx, h = y1 - y0;
+  if (w < h * 2) { const add = (h * 2 - w) / kx / 2; x0 -= add; x1 += add; w = (x1 - x0) * kx; }
+  else { const add = (w / 2 - h) / 2; y0 -= add; y1 += add; h = y1 - y0; }
+  const X = lon => ((lon - x0) * kx).toFixed(3), Y = lat => (y1 - lat).toFixed(3);
+  const line = list => list.map((p, i) => (i ? 'L' : 'M') + X(p[1]) + ' ' + Y(p[0])).join('');
+  // Country shapes come from the passport map (equirectangular, 2 units per degree): rescaled here
+  const land = miniWorldPaths().map(p => `<path class="land" d="${p.d}"/>`).join('');
+  const m = MINI;
+  const t = `translate(${((m.x0 - x0) * kx).toFixed(3)} ${(y1 - m.y0).toFixed(3)}) scale(${(kx / m.k).toFixed(5)} ${(1 / m.k).toFixed(5)})`;
+  $('pr-track').innerHTML = `<svg viewBox="0 0 ${w.toFixed(3)} ${h.toFixed(3)}" role="img" aria-label="Trajet réel du vol">
+      <g transform="${t}">${land}</g>
+      <path class="gc" d="${line(gc)}"/><path class="trk" d="${line(pts)}"/>
+      ${[A, B].filter(Boolean).map(a => `<circle class="ap" cx="${X(a.lon)}" cy="${Y(a.lat)}" r="${(Math.max(w, h) / 120).toFixed(3)}"/>`).join('')}
+    </svg>`;
+}
+
+// ─── Flightradar24 track (CSV file downloaded from the flight's page) ───
+// Columns: Timestamp, UTC, Callsign, Position ("lat,lon"), Altitude (ft), Speed (kts), Direction.
+// Nothing is read from Flightradar24 itself: the file is the one downloaded with Arnaud's account.
+let pendingTrack = null;   // { real, file } read from a CSV, saved with the flight
+
+function parseFlightradarCSV(text) {
+  const lines = String(text || '').split(/\r?\n/).filter(Boolean);
+  const head = parseCSVLine(lines[0] || '').map(h => h.trim().toLowerCase());
+  const iT = head.indexOf('timestamp'), iP = head.indexOf('position'), iA = head.indexOf('altitude'), iS = head.indexOf('speed');
+  if ([iT, iP, iA, iS].some(i => i < 0)) return null;
+  const pts = [];
+  for (let i = 1; i < lines.length; i++) {
+    const c = parseCSVLine(lines[i]);
+    const [lat, lon] = String(c[iP] || '').split(',').map(Number);
+    const t = +c[iT], alt = +c[iA], spd = +c[iS];
+    if ([t, lat, lon, alt, spd].every(Number.isFinite)) pts.push({ t, lat, lon, alt, spd });
+  }
+  pts.sort((a, b) => a.t - b.t);
+  const firstAir = pts.findIndex(p => p.alt > 0);
+  if (firstAir < 0) return null;
+  let lastAir = pts.length - 1;
+  while (lastAir > firstAir && pts[lastAir].alt <= 0) lastAir--;
+  const air = pts.slice(firstAir, lastAir + 1);
+  // Leaving the gate: the first move, when the track starts with the aircraft standing still
+  const startMove = pts[0].spd === 0 ? pts.findIndex(p => p.spd > 0) : -1;
+  const offBlock = startMove > 0 && startMove <= firstAir ? pts[startMove].t : null;
+  // Landing: the first point on the ground after the last airborne one, else the last airborne point
+  const landing = pts[lastAir + 1] ? pts[lastAir + 1].t : pts[lastAir].t;
+  let km = 0;
+  for (let i = 1; i < air.length; i++) km += haversineKm(air[i - 1].lat, air[i - 1].lon, air[i].lat, air[i].lon);
+  return { pts, air, offBlock, takeoff: air[0].t, landing, km, maxAltFt: Math.max(...air.map(p => p.alt)) };
+}
+function haversineKm(la1, lo1, la2, lo2) {
+  const a = Math.sin((la2 - la1) * D2R / 2) ** 2 + Math.cos(la1 * D2R) * Math.cos(la2 * D2R) * Math.sin((lo2 - lo1) * D2R / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(a));
+}
+// Keeps the shape of the track with a few hundred points (Ramer-Douglas-Peucker on lat/lon)
+function simplifyTrack(pts, eps = 0.002) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const A = pts[a], B = pts[b], dx = B.lon - A.lon, dy = B.lat - A.lat, len = Math.hypot(dx, dy) || 1e-9;
+    let best = -1, bestD = 0;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs(dy * (pts[i].lon - A.lon) - dx * (pts[i].lat - A.lat)) / len;
+      if (d > bestD) { bestD = d; best = i; }
+    }
+    if (bestD > eps) { keep[best] = 1; stack.push([a, best], [best, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+const isoUTC = t => new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+// Local date and time ('YYYY-MM-DD', 'HH:MM') of a UTC moment in an IANA time zone
+function localParts(date, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(date).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+function nearestAirport(lat, lon) {
+  let best = null, bestD = 40;   // km
+  for (const [c, a] of Object.entries(AIRPORTS)) {
+    const d = haversineKm(lat, lon, a.lat, a.lon);
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best;
+}
+
+async function readFlightradarCSV(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  const tr = parseFlightradarCSV(await file.text());
+  if (!tr) { setHint('fr-status', 'Ce fichier n\'est pas un trajet Flightradar24 (CSV) lisible.', 'red'); return; }
+  // Airports: kept if already chosen, else the ones under the first and last points of the track
+  for (const [w, p] of [['from', tr.pts[0]], ['to', tr.pts[tr.pts.length - 1]]]) {
+    if (!$(w + '-code').value) { const c = nearestAirport(p.lat, p.lon); if (c) selectAirport(w, c); }
+  }
+  const from = $('from-code').value, to = $('to-code').value;
+  // Flight number from the file name (TG954_42c3e049.csv), when the field is empty
+  const m = file.name.match(/^([A-Z0-9]{2}\d{1,4}[A-Z]?)_([a-z0-9]{6,12})\.csv$/i);
+  if (m && !$('flight-number').value.trim()) { $('flight-number').value = m[1].toUpperCase(); onFlightNumberInput(); }
+  for (const c of [from, to]) if (c && !AIRPORTS[c]?.tz) await fetchAirportTimezone(c);
+  for (let i = 0; i < 60 && [from, to].some(c => tzPending.has(c)); i++) await new Promise(r => setTimeout(r, 100));
+  const A = AIRPORTS[from], B = AIRPORTS[to];
+  if (!A?.tz || !B?.tz) { setHint('fr-status', 'Choisissez d\'abord les deux aéroports (fuseau horaire inconnu).', 'red'); return; }
+  const dep = localParts(new Date(tr.takeoff * 1000), A.tz), arr = localParts(new Date(tr.landing * 1000), B.tz);
+  // Times already written and different: ask before replacing them
+  const before = [$('flight-date').value, $('departure-time').value, $('arrival-time').value];
+  // (the date alone is prefilled with today for a new flight: it does not count)
+  if ((before[1] || before[2]) && (before[0] !== dep.date || before[1] !== dep.time || before[2] !== arr.time)
+    && !confirm(`Remplacer les heures réelles du vol ?\n\nAvant : ${before[0] ? formatDate(before[0]) : '–'}, décollage ${before[1] || '–'}, atterrissage ${before[2] || '–'}\nFlightradar24 : ${formatDate(dep.date)}, décollage ${dep.time}, atterrissage ${arr.time}`)) {
+    setHint('fr-status', 'Import annulé : rien n\'a changé.');
+    return;
+  }
+  $('flight-date').value = dep.date;
+  $('departure-time').value = dep.time;
+  $('arrival-date').value = arr.date !== dep.date ? arr.date : '';
+  $('arrival-time').value = arr.time;
+  $('duration').value = fmtDur(Math.round((tr.landing - tr.takeoff) / 60));
+  $('duration').dataset.auto = '1';
+  setHint('duration-hint', 'Durée en vol réelle, d\'après Flightradar24 ✓', 'green');
+  const t0 = tr.air[0].t;
+  pendingTrack = {
+    real: { offBlock: tr.offBlock ? isoUTC(tr.offBlock) : null, takeoff: isoUTC(tr.takeoff), landing: isoUTC(tr.landing),
+      km: Math.round(tr.km), maxAltFt: tr.maxAltFt, fr24: m ? m[2].toLowerCase() : null, track: null },
+    file: { source: 'Flightradar24', fr24: m ? m[2].toLowerCase() : null, flight: m ? m[1].toUpperCase() : null, from, to,
+      takeoff: isoUTC(tr.takeoff), columns: ['lat', 'lon', 'altFt', 'sec'],
+      points: simplifyTrack(tr.air).map(p => [+p.lat.toFixed(4), +p.lon.toFixed(4), Math.round(p.alt / 100) * 100, p.t - t0]) }
+  };
+  setHint('fr-status', `✓ Trajet lu : décollage ${dep.time}, atterrissage ${arr.time} (heures locales), ${formatDist(Math.round(tr.km))} parcourus, `
+    + `${fmtInt(tr.maxAltFt)} pieds au plus haut. Ajoutez les heures prévues si vous les avez, puis enregistrez.`, 'green');
 }
 
 let fnTimer = null, fnFound = null;
@@ -3216,9 +3452,13 @@ function logbookSheets() {
       'Distance (km)': f.distKm || '',
       'CO2 (kg)': co2Of(f) || '',
       'Siège': f.seat, 'Voyagé avec': f.coTravelers, 'Notes': f.notes,
-      'Photo': f.photo ? f.photo.replace(/^photos\//, '') : ''
+      'Photo': f.photo ? f.photo.replace(/^photos\//, '') : '',
+      'Départ prévu': f.schedDep, 'Arrivée prévue': f.schedArr,
+      'Départ de la porte': f.real?.offBlock && AIRPORTS[f.from]?.tz ? localParts(new Date(f.real.offBlock), AIRPORTS[f.from].tz).time : '',
+      'Distance parcourue (km)': f.real?.km || '', 'Altitude maximale (pieds)': f.real?.maxAltFt || '',
+      'Flightradar24': f.real?.fr24 ? `https://www.flightradar24.com/data/playback/${f.real.fr24}` : ''
     }));
-    sheets.push(['Vols', rows, [12, 8, 16, 8, 16, 20, 10, 14, 22, 14, 10, 12, 10, 10, 12, 10, 6, 22, 40, 24]]);
+    sheets.push(['Vols', rows, [12, 8, 16, 8, 16, 20, 10, 14, 22, 14, 10, 12, 10, 10, 12, 10, 6, 22, 40, 24, 10, 10, 10, 12, 12, 50]]);
   }
   const legs = allLegs().sort((a, b) => b.n - a.n || b.km - a.km);
   if (hasHistory()) {
@@ -3302,16 +3542,20 @@ async function exportBackup() {
       docs[name] = doc;
       repo.file(CARNETS[name].file, JSON.stringify(doc, null, 2) + '\n');
     }
-    // Every file of the photos folder, including photos no flight uses any more
-    let list = [];
-    try { list = await (await ghFetch(ghUrl('photos') + refQuery())).json(); }
-    catch (e) { if (e.status !== 404) throw e; }
-    const files = (Array.isArray(list) ? list : []).filter(x => x.type === 'file');
+    // Every file of the photos and traces folders, including files no flight uses any more
+    const files = [];
+    for (const dir of ['photos', 'traces']) {
+      let list = [];
+      try { list = await (await ghFetch(ghUrl(dir) + refQuery())).json(); }
+      catch (e) { if (e.status !== 404) throw e; }
+      files.push(...(Array.isArray(list) ? list : []).filter(x => x.type === 'file'));
+    }
     for (let i = 0; i < files.length; i++) {
-      setStatus('busy', `Sauvegarde : photo ${i + 1} sur ${files.length}…`);
+      setStatus('busy', `Sauvegarde : fichier ${i + 1} sur ${files.length}…`);
       const r = await ghFetch(ghUrl(files[i].path) + refQuery(), {}, true);
       repo.file(files[i].path, await r.arrayBuffer());
     }
+    const nPhotos = files.filter(x => x.path.startsWith('photos/')).length, nTraces = files.length - nPhotos;
     setStatus('busy', 'Sauvegarde : fichier Excel…');
     const wb = XLSX.utils.book_new();
     for (const [name, doc] of Object.entries(docs)) addSheets(wb, withDoc(name, doc, logbookSheets), CARNETS[name].label + ' - ');
@@ -3327,7 +3571,8 @@ async function exportBackup() {
       '',
       'depot-de-donnees : une copie exacte du dépôt GitHub de données.',
       ...counts,
-      `- photos : ${files.length} photo(s)`,
+      `- photos : ${nPhotos} photo(s)`,
+      `- traces : ${nTraces} trajet(s) réel(s) Flightradar24`,
       '',
       'Pour tout restaurer : copier le contenu du dossier depot-de-donnees dans un dépôt GitHub privé,',
       'puis connecter le site à ce dépôt. Pour un seul carnet : menu ☰, « Importer un fichier », avec le fichier JSON.',
@@ -3336,7 +3581,7 @@ async function exportBackup() {
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     download(blob, `carnet-de-vol-sauvegarde-${todayISO()}.zip`);
     setStatus('ok');
-    showToast(`💾 Sauvegarde complète : ${Object.keys(docs).length} carnets et ${files.length} photo(s).`);
+    showToast(`💾 Sauvegarde complète : ${Object.keys(docs).length} carnets, ${nPhotos} photo(s) et ${nTraces} trajet(s).`);
   } catch (e) {
     setStatus('error', e.message);
     showToast(`Sauvegarde impossible. ${e.message || ''}`, true);

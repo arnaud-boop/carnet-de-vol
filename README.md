@@ -20,6 +20,12 @@ Deux carnets dans le meme depot de donnees, avec la meme cle :
   `known` garde les vols dont Arnaud se souvient (compagnie, annee, nombre de
   vols) : ils passent avant les compagnies deduites.
 
+Chaque vol peut garder ses heures prevues (`schedDep`, `schedArr`, heures
+locales) et ses donnees reelles (`real` : depart de la porte, decollage et
+atterrissage en UTC, distance parcourue, altitude maximale). Elles viennent du
+fichier CSV que Flightradar24 propose sur la page du vol. Le trajet exact est
+range dans `traces/`, et n'apparait que dans la fiche du vol.
+
 Le bouton Liv / Arnaud en haut de la page change de carnet. Chaque appareil
 retient le dernier carnet ouvert. Les adresses `#liv` et `#arnaud` ouvrent
 directement un carnet.
