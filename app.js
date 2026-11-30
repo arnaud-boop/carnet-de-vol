@@ -2263,60 +2263,109 @@ function renderJournal() {
 // ═══════════════════════════════════════
 let yearMode = 'flights';   // what the year chart shows: flights, km or hours
 
+// Statistics: the same sections for every logbook. With a history (Arnaud), the flights of the history count too.
+// A section that needs a date, a month, an aircraft or a seat uses only the flights where it is known,
+// and says how many they are: nothing is placed at random.
+const DIST_BUCKETS = [[0, 500, 'moins de 500'], [500, 1000, '500 à 1,000'], [1000, 2500, '1,000 à 2,500'], [2500, 5000, '2,500 à 5,000'], [5000, 10000, '5,000 à 10,000'], [10000, Infinity, 'plus de 10,000']];
+const HAULS = [['court', 'Court-courrier', 'moins de 1,500 km', 0, 1500, 'var(--accent)'], ['moyen', 'Moyen-courrier', '1,500 à 4,000 km', 1500, 4000, 'var(--yellow)'], ['long', 'Long-courrier', 'plus de 4,000 km', 4000, Infinity, 'var(--passport)']];
+const MONTHS_SHORT = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
+
 function renderAnalytics() {
   charts.forEach(c => c.destroy());
   charts = [];
   const container = $('charts-container');
-  if (hasHistory()) { renderAnalyticsHistory(container); return; }
-  if (!flights.length) {
+  const hist = hasHistory();
+  if (!flights.length && !hist) {
     container.innerHTML = '<div class="empty-state"><div class="emoji">📊</div><p>Ajoutez des vols pour voir les statistiques.</p></div>';
     return;
   }
+  const T = logTotals();
+  const legs = T.legs;
+  const pct = (x, t) => t ? Math.round(x / t * 100) : 0;
+  // "known for X flights out of Y", only when some are missing
+  const cov = (x, what) => x < T.n ? `<p class="muted st-cov">${what} pour ${fmtInt(x)} vols sur ${fmtInt(T.n)}.</p>` : '';
 
-  const byYear = {}, byAirline = {}, byAirport = {}, byRoute = {}, byAircraft = {}, byMonth = Array(12).fill(0);
-  flights.forEach(f => {
-    const y = f.date.slice(0, 4);
-    const Y = byYear[y] = byYear[y] || { flights: 0, km: 0, hours: 0 };
-    Y.flights++; Y.km += f.distKm || 0; Y.hours += (f.durationMin || 0) / 60;
-    byMonth[+f.date.slice(5, 7) - 1]++;
-    if (f.airline) byAirline[f.airline] = (byAirline[f.airline] || 0) + 1;
-    if (f.from) byAirport[f.from] = (byAirport[f.from] || 0) + 1;
-    if (f.to) byAirport[f.to] = (byAirport[f.to] || 0) + 1;
-    if (f.from && f.to) { const k = [f.from, f.to].sort().join('↔'); byRoute[k] = (byRoute[k] || 0) + 1; }
-    const ac = f.aircraftType || f.registration;
-    if (ac) byAircraft[ac] = (byAircraft[ac] || 0) + 1;
-  });
-  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]);   // full lists; the first 8 show, the rest behind "Voir tout"
-  // every year from the first flight to the last, even years without flights
+  // Flight time: the real one when known, else estimated from the distance
+  let estimated = 0;
+  const minsOf = f => { if (f.durationMin > 0) return f.durationMin; estimated++; return estFlightMin(f.distKm || 0); };
+  let totalMins = flights.reduce((s, f) => s + minsOf(f), 0);
+  routes.forEach(r => { totalMins += r.count * estFlightMin(r.distKm); estimated += r.count; });
+
+  // Per year: detailed flights, and flights of the history whose year is remembered
+  const byYear = {};
+  const addYear = (y, n, km, mins) => { const Y = byYear[y] = byYear[y] || { flights: 0, km: 0, hours: 0 }; Y.flights += n; Y.km += km; Y.hours += mins / 60; };
+  flights.forEach(f => addYear(f.date.slice(0, 4), 1, f.distKm || 0, f.durationMin > 0 ? f.durationMin : estFlightMin(f.distKm || 0)));
+  routes.forEach(r => (r.known || []).forEach(k => { if (k.year) addYear(String(k.year), k.n, k.n * r.distKm, k.n * estFlightMin(r.distKm)); }));
   const ys = Object.keys(byYear).map(Number);
   const years = [];
-  for (let y = Math.min(...ys); y <= Math.max(...ys); y++) years.push(String(y));
-  const topAirlines = top(byAirline), topAirports = top(byAirport), topAircraft = top(byAircraft), topRoutes = top(byRoute);
+  if (ys.length) for (let y = Math.min(...ys); y <= Math.max(...ys); y++) years.push(String(y));
+  const withYear = Object.values(byYear).reduce((s, Y) => s + Y.flights, 0);
 
-  const km = flights.reduce((s, f) => s + (f.distKm || 0), 0);
-  const timed = flights.filter(f => f.durationMin > 0);
-  const avgDur = timed.length ? Math.round(timed.reduce((s, f) => s + f.durationMin, 0) / timed.length) : 0;
-  const perYear = flights.length / years.length;
-  const MONTHS = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
-  const MONTHS_LONG = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  // Per month: detailed flights, and remembered flights whose month is known
+  const byMonth = Array(12).fill(0);
+  flights.forEach(f => { byMonth[+f.date.slice(5, 7) - 1]++; });
+  memoryTrips.forEach(t => t.legs.forEach(l => { const m = l.date ? +l.date.slice(5, 7) : l.month; if (m) byMonth[m - 1]++; }));
+  const withMonth = byMonth.reduce((s, n) => s + n, 0);
   const maxMonth = Math.max(...byMonth), topMonth = byMonth.indexOf(maxMonth);
+
+  const buckets = DIST_BUCKETS.map(([lo, hi]) => legs.filter(l => l.km >= lo && l.km < hi).reduce((s, l) => s + l.n, 0));
+  const maxB = Math.max(...buckets), topB = buckets.indexOf(maxB);
+  const hauls = HAULS.map(([k, name, range, lo, hi, color]) => {
+    const ls = legs.filter(l => l.km >= lo && l.km < hi);
+    return { k, name, range, color, n: ls.reduce((s, l) => s + l.n, 0), km: ls.reduce((s, l) => s + l.n * l.km, 0) };
+  });
+
+  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]);
+  const passages = airportPassages();
+  const byCountry = {};
+  Object.entries(passages).forEach(([c, n]) => { const cc = AIRPORTS[c]?.country; if (cc) byCountry[cc] = (byCountry[cc] || 0) + n; });
+  const topAirports = top(passages).filter(([c]) => AIRPORTS[c]);
+  const topRoutes = [...legs].sort((a, b) => b.n - a.n || b.km - a.km);
+  const topCountries = top(byCountry);
+  // Airlines: flights of each one (detailed, remembered or deduced) ...
+  const alFlights = {};
+  legs.forEach(l => Object.entries(l.al).forEach(([a, v]) => { alFlights[a] = (alFlights[a] || 0) + v.n; }));
+  const withAl = Object.values(alFlights).reduce((s, n) => s + n, 0);
+  // ... or, with the Excel lists, in how many airports each one was taken or left
+  const alAirports = {};
+  if (hist) {
+    const addAl = (name, code) => { (alAirports[name] = alAirports[name] || new Set()).add(code); };
+    Object.entries(airportAirlines).forEach(([c, list]) => list.forEach(a => addAl(a, c)));
+    flights.forEach(f => { if (f.airline) { addAl(f.airline, f.from); addAl(f.airline, f.to); } });
+    airlinesList.forEach(a => { alAirports[a] = alAirports[a] || new Set(); });
+  }
+  const byAirports = hist && airlineSort === 'airports';
+  const topAirlines = byAirports
+    ? Object.entries(alAirports).map(([a, set]) => [a, set.size]).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'fr'))
+    : Object.entries(alFlights).filter(([, n]) => n).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'fr'));
+  const nAirlines = hist ? Object.keys(alAirports).length : topAirlines.length;
+  const byAircraft = {};
+  flights.forEach(f => { const ac = f.aircraftType || f.registration; if (ac) byAircraft[ac] = (byAircraft[ac] || 0) + 1; });
+  const topAircraft = top(byAircraft);
+  const withAircraft = topAircraft.reduce((s, [, n]) => s + n, 0);
+
   const first = flights.reduce((m, f) => f.date < m ? f.date : m, '9999');
-  const rankCard = (id, title, sub, wide) => `<section class="st-card${wide ? ' st-wide' : ''}"><div class="st-card-head"><h2>${title}</h2><span>${sub}</span></div><ol class="top-list" id="${id}"></ol></section>`;
+  const span = !years.length ? 0 : hist ? new Date().getFullYear() - +years[0] + 1 : years.length;   // with a history: since the first known year
+  const rankCard = (id, title, sub, extra = '') => `<section class="st-card"><div class="st-card-head"><h2>${title}</h2><span>${sub}</span></div>${extra}<ol class="top-list" id="${id}"></ol>`;
 
   container.innerHTML = `
     <div class="st-head">
       <h1 class="fl-title">Statistiques</h1>
-      <span class="muted">${plural(flights.length, 'vol', 'vols')} depuis le ${formatDate(first)}</span>
+      <span class="muted">${hist
+        ? `${fmtInt(T.n)} vols · ${plural(legs.length, 'trajet', 'trajets')}${historyUntil ? ` · historique jusqu'au ${formatDate(historyUntil)}` : ''}${flights.length ? ` · dont ${plural(flights.length, 'vol daté', 'vols datés')}` : ''}`
+        : `${plural(flights.length, 'vol', 'vols')} depuis le ${formatDate(first)}`}</span>
     </div>
 
-    <div class="st-avg">
-      <div><b>${fmtInt(km / flights.length)} km</b><span>par vol en moyenne</span></div>
-      <div><b>${avgDur ? fmtDur(avgDur) : '–'}</b><span>de vol en moyenne</span></div>
-      <div><b>${perYear.toFixed(1)}</b><span>vols par an</span></div>
-      <div><b>${MONTHS_LONG[topMonth]}</b><span>mois le plus fréquent (${maxMonth} vols)</span></div>
+    <div class="st-avg st-avg6">
+      <div><b>${fmtInt(T.km / T.n)} km</b><span>par vol en moyenne</span></div>
+      <div><b>${T.n ? fmtDur(Math.round(totalMins / T.n)) : '–'}</b><span>de vol en moyenne${estimated ? (estimated === T.n ? ' (estimé)' : ' (en partie estimé)') : ''}</span></div>
+      <div><b>${span ? (T.n / span).toFixed(1) : '–'}</b><span>vols par an${hist && years.length ? ` depuis ${years[0]}` : ''}</span></div>
+      <div><b>${legs.length}</b><span>trajets différents</span></div>
+      <div><b>${pct(hauls[2].km, T.km)} %</b><span>des kilomètres en long-courrier</span></div>
+      <div><b>${withMonth ? MONTHS[topMonth] : '–'}</b><span>mois le plus fréquent${withMonth ? ` (${maxMonth} vols)` : ''}</span></div>
     </div>
 
-    <section class="st-card st-wide">
+    ${years.length ? `<section class="st-card st-wide">
       <div class="st-card-head">
         <h2>Au fil des années</h2>
         <div class="seg" role="tablist" aria-label="Valeur affichée">
@@ -2324,122 +2373,15 @@ function renderAnalytics() {
         </div>
       </div>
       <div class="st-chart"><canvas id="chart-year"></canvas></div>
-    </section>
+      ${cov(withYear, 'Année connue')}
+    </section>` : ''}
 
     <section class="st-card st-wide">
-      <div class="st-card-head"><h2>Mois de départ</h2><span>tous les vols, toutes années</span></div>
-      <div class="months">${byMonth.map((n, i) => `<div class="month${i === topMonth ? ' top' : ''}" title="${MONTHS_LONG[i]} : ${plural(n, 'vol', 'vols')}">
-          <span class="mv">${n || ''}</span><span class="mb" style="height:${maxMonth ? Math.max(n ? 6 : 2, Math.round(n / maxMonth * 100)) : 2}%"></span><span class="ml">${MONTHS[i]}</span></div>`).join('')}</div>
+      <div class="st-card-head"><h2>Mois de départ</h2><span>toutes années</span></div>
+      <div class="months">${byMonth.map((n, i) => `<div class="month${n && i === topMonth ? ' top' : ''}" title="${MONTHS[i]} : ${plural(n, 'vol', 'vols')}">
+          <span class="mv">${n || ''}</span><span class="mb" style="height:${maxMonth ? Math.max(n ? 6 : 2, Math.round(n / maxMonth * 100)) : 2}%"></span><span class="ml">${MONTHS_SHORT[i]}</span></div>`).join('')}</div>
+      ${cov(withMonth, 'Mois connu')}
     </section>
-
-    <div class="st-grid">
-      ${rankCard('top-airports', 'Aéroports', 'passages')}
-      ${rankCard('top-routes', 'Trajets', 'vols, aller et retour')}
-      ${topAirlines.length ? rankCard('top-airlines', 'Compagnies', 'vols') : ''}
-      ${topAircraft.length ? rankCard('top-aircraft', 'Types d\'avion', 'vols') : ''}
-    </div>
-
-    <section class="st-card st-wide"><div class="st-card-head"><h2>Places à bord</h2><span>d'après le numéro de siège</span></div><div id="seat-summary"></div></section>`;
-
-  if (typeof Chart !== 'undefined') {
-    const val = y => Math.round((byYear[y] || {})[yearMode] || 0);
-    charts.push(new Chart($('chart-year'), {
-      type: 'bar',
-      data: { labels: years, datasets: [{ data: years.map(val), backgroundColor: cssVar('--accent'), hoverBackgroundColor: cssVar('--passport'), borderRadius: 6, maxBarThickness: 46 }] },
-      options: {
-        responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${fmtInt(c.raw)} ${{ flights: 'vols', km: 'km', hours: 'h' }[yearMode]}` } } },
-        scales: {
-          x: { ticks: { color: cssVar('--text3'), font: { family: 'IBM Plex Mono' } }, grid: { display: false } },
-          y: { ticks: { color: cssVar('--text3'), precision: 0, callback: v => fmtInt(v) }, grid: { color: cssVar('--border') }, border: { display: false }, beginAtZero: true }
-        }
-      }
-    }));
-  }
-
-  const bar = (n, max, color) => `<div class="bar-wrap"><div class="bar" style="width:${(n / max * 100).toFixed(0)}%;background:${color}"></div></div>`;
-  $('top-airports').innerHTML = topAirports.map(([c, n], i) => `<li>
-      <span class="rank">${i + 1}</span>
-      <span class="rk-code">${esc(c)}</span>
-      <span class="rk-name">${esc(AIRPORTS[c]?.city || '')}</span>
-      ${bar(n, topAirports[0][1], 'var(--accent)')}<span class="count">${n}</span>
-    </li>`).join('');
-  $('top-routes').innerHTML = topRoutes.map(([key, n], i) => {
-    const [a, b] = key.split('↔');
-    return `<li>
-      <span class="rank">${i + 1}</span>
-      <span class="rk-code">${esc(a)} ↔ ${esc(b)}</span>
-      <span class="rk-name">${esc(city(a))} · ${esc(city(b))}</span>
-      ${bar(n, topRoutes[0][1], 'var(--yellow)')}<span class="count">${n}</span>
-    </li>`;
-  }).join('');
-  const simple = (id, data, color) => {
-    if ($(id)) $(id).innerHTML = data.map(([name, n], i) => `<li>
-      <span class="rank">${i + 1}</span><span class="rk-name rk-main">${esc(name)}</span>
-      ${bar(n, data[0][1], color)}<span class="count">${n}</span>
-    </li>`).join('');
-  };
-  simple('top-airlines', topAirlines, 'var(--green)');
-  simple('top-aircraft', topAircraft, 'var(--purple)');
-  ['top-airports', 'top-routes', 'top-airlines', 'top-aircraft'].forEach(id => addShowMore(id, 8));
-  renderSeatSummary();
-}
-
-// Statistics of a logbook with a history: no dates, so no years, months, seats or aircraft.
-// Everything here counts the history and the detailed flights together.
-const DIST_BUCKETS = [[0, 500, 'moins de 500'], [500, 1000, '500 à 1,000'], [1000, 2500, '1,000 à 2,500'], [2500, 5000, '2,500 à 5,000'], [5000, 10000, '5,000 à 10,000'], [10000, Infinity, 'plus de 10,000']];
-const HAULS = [['court', 'Court-courrier', 'moins de 1,500 km', 0, 1500, 'var(--accent)'], ['moyen', 'Moyen-courrier', '1,500 à 4,000 km', 1500, 4000, 'var(--yellow)'], ['long', 'Long-courrier', 'plus de 4,000 km', 4000, Infinity, 'var(--passport)']];
-
-function renderAnalyticsHistory(container) {
-  const T = logTotals();
-  const legs = T.legs;
-  const buckets = DIST_BUCKETS.map(([lo, hi]) => legs.filter(l => l.km >= lo && l.km < hi).reduce((s, l) => s + l.n, 0));
-  const maxB = Math.max(...buckets), topB = buckets.indexOf(maxB);
-  // Flights per year, when the year is known (remembered flights and detailed flights), every year in between shown
-  const perYear = {};
-  legs.forEach(l => Object.entries(l.years).forEach(([y, n]) => { perYear[y] = (perYear[y] || 0) + n; }));
-  const yKeys = Object.keys(perYear).map(Number).sort((a, b) => a - b);
-  const yearList = yKeys.length ? Array.from({ length: yKeys[yKeys.length - 1] - yKeys[0] + 1 }, (_, i) => yKeys[0] + i) : [];
-  const withYear = Object.values(perYear).reduce((s, n) => s + n, 0);
-  const maxY = Math.max(0, ...Object.values(perYear)), topY = yearList.find(y => perYear[y] === maxY);
-  const hauls = HAULS.map(([k, name, range, lo, hi, color]) => {
-    const ls = legs.filter(l => l.km >= lo && l.km < hi);
-    return { k, name, range, color, n: ls.reduce((s, l) => s + l.n, 0), km: ls.reduce((s, l) => s + l.n * l.km, 0) };
-  });
-  const pct = (x, t) => t ? Math.round(x / t * 100) : 0;
-  const passages = airportPassages();
-  const byCountry = {};
-  Object.entries(passages).forEach(([c, n]) => { const cc = AIRPORTS[c]?.country; if (cc) byCountry[cc] = (byCountry[cc] || 0) + n; });
-  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]);
-  const topAirports = top(passages).filter(([c]) => AIRPORTS[c]);
-  const topRoutes = [...legs].sort((a, b) => b.n - a.n || b.km - a.km);
-  const topCountries = top(byCountry);
-  // Airlines: in how many airports each one was taken or left (the Excel per airport, plus the detailed flights)
-  const alAirports = {};
-  const addAl = (name, code) => { (alAirports[name] = alAirports[name] || new Set()).add(code); };
-  Object.entries(airportAirlines).forEach(([c, list]) => list.forEach(a => addAl(a, c)));
-  flights.forEach(f => { if (f.airline) { addAl(f.airline, f.from); addAl(f.airline, f.to); } });
-  airlinesList.forEach(a => { alAirports[a] = alAirports[a] || new Set(); });
-  // ... and how many flights each one made: detailed flights plus the routes whose airline is deduced
-  const alFlights = {};
-  legs.forEach(l => Object.entries(l.al).forEach(([a, v]) => { alFlights[a] = (alFlights[a] || 0) + v.n; }));
-  const withAl = Object.values(alFlights).reduce((s, n) => s + n, 0);
-  const byFlights = airlineSort === 'flights';
-  const topAirlines = Object.entries(alAirports).map(([a, set]) => [a, byFlights ? alFlights[a] || 0 : set.size])
-    .filter(([, n]) => !byFlights || n).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'fr'));
-  const rankCard = (id, title, sub) => `<section class="st-card"><div class="st-card-head"><h2>${title}</h2><span>${sub}</span></div><ol class="top-list" id="${id}"></ol></section>`;
-
-  container.innerHTML = `
-    <div class="st-head">
-      <h1 class="fl-title">Statistiques</h1>
-      <span class="muted">${fmtInt(T.n)} vols · ${plural(legs.length, 'trajet', 'trajets')}${historyUntil ? ` · historique jusqu'au ${formatDate(historyUntil)}` : ''}${flights.length ? ` · ${plural(flights.length, 'vol saisi', 'vols saisis')} ensuite` : ''}</span>
-    </div>
-
-    <div class="st-avg">
-      <div><b>${fmtInt(T.km / T.n)} km</b><span>par vol en moyenne</span></div>
-      <div><b>${fmtInt(T.mins / 60)} h</b><span>en vol (estimé)</span></div>
-      <div><b>${legs.length}</b><span>trajets différents</span></div>
-      <div><b>${pct(hauls[2].km, T.km)} %</b><span>des kilomètres en long-courrier</span></div>
-    </div>
 
     <section class="st-card st-wide">
       <div class="st-card-head"><h2>Court, moyen et long-courrier</h2><span>part des vols et des kilomètres</span></div>
@@ -2453,33 +2395,40 @@ function renderAnalyticsHistory(container) {
 
     <section class="st-card st-wide">
       <div class="st-card-head"><h2>Distance des vols</h2><span>nombre de vols, en km</span></div>
-      <div class="months buckets">${buckets.map((n, i) => `<div class="month${i === topB ? ' top' : ''}" title="${DIST_BUCKETS[i][2]} km : ${plural(n, 'vol', 'vols')}">
+      <div class="months buckets">${buckets.map((n, i) => `<div class="month${n && i === topB ? ' top' : ''}" title="${DIST_BUCKETS[i][2]} km : ${plural(n, 'vol', 'vols')}">
           <span class="mv">${n || ''}</span><span class="mb" style="height:${maxB ? Math.max(n ? 6 : 2, Math.round(n / maxB * 100)) : 2}%"></span><span class="ml">${DIST_BUCKETS[i][2]}</span></div>`).join('')}</div>
     </section>
 
-    ${yearList.length ? `<section class="st-card st-wide">
-      <div class="st-card-head"><h2>Vols par année</h2><span>année connue pour ${fmtInt(withYear)} vols sur ${fmtInt(T.n)}</span></div>
-      <div class="months buckets">${yearList.map(y => { const n = perYear[y] || 0; return `<div class="month${y === topY ? ' top' : ''}" title="${y} : ${plural(n, 'vol', 'vols')}">
-          <span class="mv">${n || ''}</span><span class="mb" style="height:${maxY ? Math.max(n ? 6 : 2, Math.round(n / maxY * 100)) : 2}%"></span><span class="ml">${yearList.length > 12 ? `'${String(y).slice(2)}` : y}</span></div>`; }).join('')}</div>
-      <p class="muted" style="font-size:12px;margin-top:10px">Vols saisis en détail, et vols de l'historique dont vous vous souvenez de l'année.</p>
-    </section>` : ''}
-
     <div class="st-grid">
-      ${rankCard('top-airports', 'Aéroports', 'passages')}
-      ${rankCard('top-routes', 'Trajets', 'vols, aller et retour')}
-      ${rankCard('top-countries', 'Pays', 'passages dans les aéroports')}
-      <section class="st-card"><div class="st-card-head"><h2>Compagnies</h2><span>${Object.keys(alAirports).length} différentes</span></div>
-        <div class="pills" role="group" aria-label="Classer les compagnies">${[['flights', 'Par vols'], ['airports', 'Par aéroports']].map(([k, label]) =>
-          `<button type="button" class="pill${k === airlineSort ? ' on' : ''}" data-airline-sort="${k}" aria-pressed="${k === airlineSort}">${label}</button>`).join('')}</div>
-        <ol class="top-list" id="top-airlines"></ol>
-        <p class="muted" style="font-size:12px;margin-top:10px">${byFlights
-          ? `Compagnie connue pour ${fmtInt(withAl)} vols sur ${fmtInt(T.n)} : saisie, de mémoire, ou déduite des compagnies de chaque aéroport dans l'Excel. Les autres trajets avaient plusieurs compagnies possibles.`
-          : `Nombre d'aéroports où vous avez pris ou quitté chaque compagnie.`}</p>
-      </section>
+      ${rankCard('top-airports', 'Aéroports', 'passages')}</section>
+      ${rankCard('top-routes', 'Trajets', 'vols, aller et retour')}</section>
+      ${rankCard('top-countries', 'Pays', 'passages dans les aéroports')}</section>
+      ${rankCard('top-airlines', 'Compagnies', `${nAirlines} différentes`, hist ? `<div class="pills" role="group" aria-label="Classer les compagnies">${[['flights', 'Par vols'], ['airports', 'Par aéroports']].map(([k, label]) =>
+          `<button type="button" class="pill${k === airlineSort ? ' on' : ''}" data-airline-sort="${k}" aria-pressed="${k === airlineSort}">${label}</button>`).join('')}</div>` : '')}
+        ${byAirports ? '<p class="muted st-cov">Nombre d\'aéroports où vous avez pris ou quitté chaque compagnie.</p>'
+          : hist && withAl < T.n ? `<p class="muted st-cov">Compagnie connue pour ${fmtInt(withAl)} vols sur ${fmtInt(T.n)} : saisie, de mémoire, ou déduite des compagnies de chaque aéroport dans l'Excel. Les autres trajets avaient plusieurs compagnies possibles.</p>`
+          : cov(withAl, 'Compagnie connue')}</section>
+      ${rankCard('top-aircraft', 'Types d\'avion', 'vols')}${topAircraft.length ? '' : '<p class="muted st-cov">Aucun type d\'avion enregistré.</p>'}${topAircraft.length ? cov(withAircraft, 'Type d\'avion connu') : ''}</section>
     </div>
-    <p class="muted" style="font-size:12px;margin-top:16px">Les mois, les sièges et les avions demandent des vols datés. Ils apparaîtront avec les vols saisis en détail.</p>`;
 
-  const bar = (n, max, color) => `<div class="bar-wrap"><div class="bar" style="width:${(n / max * 100).toFixed(0)}%;background:${color}"></div></div>`;
+    <section class="st-card st-wide"><div class="st-card-head"><h2>Places à bord</h2><span>d'après le numéro de siège</span></div><div id="seat-summary"></div></section>`;
+
+  if (years.length && typeof Chart !== 'undefined') {
+    const val = y => Math.round((byYear[y] || {})[yearMode] || 0);
+    charts.push(new Chart($('chart-year'), {
+      type: 'bar',
+      data: { labels: years, datasets: [{ data: years.map(val), backgroundColor: cssVar('--accent'), hoverBackgroundColor: cssVar('--passport'), borderRadius: 6, maxBarThickness: 46 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${fmtInt(c.raw)} ${{ flights: 'vols', km: 'km', hours: 'h' }[yearMode]}` } } },
+        scales: {
+          x: { ticks: { color: cssVar('--text3'), font: { family: 'IBM Plex Mono' }, autoSkip: true, maxRotation: 0 }, grid: { display: false } },
+          y: { ticks: { color: cssVar('--text3'), precision: 0, callback: v => fmtInt(v) }, grid: { color: cssVar('--border') }, border: { display: false }, beginAtZero: true }
+        }
+      }
+    }));
+  }
+
+  const bar = (n, max, color) => `<div class="bar-wrap"><div class="bar" style="width:${(n / (max || 1) * 100).toFixed(0)}%;background:${color}"></div></div>`;
   $('top-airports').innerHTML = topAirports.map(([c, n], i) => `<li>
       <span class="rank">${i + 1}</span><span class="rk-code">${esc(c)}</span><span class="rk-name">${esc(city(c))}</span>
       ${bar(n, topAirports[0][1], 'var(--accent)')}<span class="count">${n}</span></li>`).join('');
@@ -2492,8 +2441,12 @@ function renderAnalyticsHistory(container) {
       ${bar(n, topCountries[0][1], 'var(--green)')}<span class="count">${n}</span></li>`).join('');
   $('top-airlines').innerHTML = topAirlines.map(([a, n], i) => `<li>
       <span class="rank">${i + 1}</span><span class="rk-name rk-main">${esc(a)}</span>
-      ${bar(n, topAirlines[0][1] || 1, 'var(--accent2)')}<span class="count">${n}</span></li>`).join('');
-  ['top-airports', 'top-routes', 'top-countries', 'top-airlines'].forEach(id => addShowMore(id, 8));
+      ${bar(n, topAirlines[0][1], 'var(--accent2)')}<span class="count">${n}</span></li>`).join('');
+  $('top-aircraft').innerHTML = topAircraft.map(([a, n], i) => `<li>
+      <span class="rank">${i + 1}</span><span class="rk-name rk-main">${esc(a)}</span>
+      ${bar(n, topAircraft[0][1], 'var(--purple)')}<span class="count">${n}</span></li>`).join('');
+  ['top-airports', 'top-routes', 'top-countries', 'top-airlines', 'top-aircraft'].forEach(id => addShowMore(id, 8));
+  renderSeatSummary();
 }
 
 // Shows the first items of a list and a button for the rest. The choice is kept while the page is open.
