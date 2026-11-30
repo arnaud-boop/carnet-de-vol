@@ -2530,6 +2530,7 @@ function openModal(id) {
   ['from-list', 'to-list'].forEach(i => $(i).classList.remove('open'));
   setHint('duration-hint', ''); setHint('reg-status', ''); setHint('date-hint', '');
   setHint('fn-status', ''); clearTimeout(fnTimer); fnFound = null;
+  setHint('bp-status', '');
   $('flight-date').removeAttribute('min');
   $('remove-photo').value = '0';
   $('photo-preview').innerHTML = '';
@@ -2542,6 +2543,7 @@ function openModal(id) {
   $('modal-title').textContent = f ? 'Modifier le vol' : `Ajouter un vol · ${CARNETS[carnet].label}`;
   // A new flight can also go to the other logbook (a flight taken together)
   $('also-other-wrap').hidden = !!f;
+  $('bp-wrap').hidden = !!f;
   $('also-other').checked = false;
   $('also-other-label').textContent = `Ajouter aussi au carnet ${CARNETS[otherCarnet()].of}`;
   $('co-travelers').placeholder = carnet === 'liv' ? 'ex. Papa, Maman' : 'ex. Liv';
@@ -2882,6 +2884,120 @@ const TYPE_NAMES = {
 // ═══════════════════════════════════════
 // adsbdb.com gives the route a flight number flies today. It fills only
 // empty fields: an old flight may have used another route.
+// ─── Boarding pass: reads its barcode (IATA BCBP standard) from a photo or a screenshot ───
+// Everything happens on this device. The passenger name and the booking reference are not kept.
+async function needZXing() {
+  if (typeof ZXing !== 'undefined') return true;
+  try { await loadScript('https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'); return typeof ZXing !== 'undefined'; }
+  catch (e) { return false; }
+}
+
+async function decodeBarcode(file) {
+  let img;
+  try { img = await createImageBitmap(file); }
+  catch (e) {
+    img = await new Promise((resolve, reject) => {
+      const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = URL.createObjectURL(file);
+    });
+  }
+  // The browser's own reader when it has one (Chrome on Android), else the ZXing library
+  if ('BarcodeDetector' in window) {
+    try {
+      const found = await new BarcodeDetector({ formats: ['pdf417', 'aztec', 'qr_code', 'data_matrix'] }).detect(img);
+      const text = found.map(b => b.rawValue).find(v => /^M[1-9]/.test(v || ''));
+      if (text) return text;
+    } catch (e) {}
+  }
+  if (!await needZXing()) throw new Error('Le lecteur de code-barres ne se charge pas. Vérifiez la connexion internet.');
+  const hints = new Map([
+    [ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.PDF_417, ZXing.BarcodeFormat.AZTEC, ZXing.BarcodeFormat.QR_CODE, ZXing.BarcodeFormat.DATA_MATRIX]],
+    [ZXing.DecodeHintType.TRY_HARDER, true]
+  ]);
+  const reader = new ZXing.MultiFormatReader();
+  reader.setHints(hints);
+  const w = img.width, h = img.height;
+  // Several sizes and both orientations: a photo is rarely as clean as a screenshot
+  for (const max of [1600, 1000, 2400]) {
+    const k = Math.min(1, max / Math.max(w, h));
+    for (const turn of [false, true]) {
+      const c = document.createElement('canvas');
+      const cw = Math.round(w * k), ch = Math.round(h * k);
+      c.width = turn ? ch : cw; c.height = turn ? cw : ch;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      if (turn) { g.translate(ch, 0); g.rotate(Math.PI / 2); }
+      g.drawImage(img, 0, 0, cw, ch);
+      try {
+        const text = reader.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c)))).getText();
+        if (text) return text;
+      } catch (e) {}
+    }
+  }
+  return null;
+}
+
+// IATA Resolution 792: 'M', number of legs, name (20), e-ticket flag, then for each leg 37 fixed characters
+// (booking reference 7, from 3, to 3, airline 3, flight 5, day of the year 3, cabin 1, seat 4, sequence 5,
+// status 1, size of the variable part 2 in hexadecimal) followed by that variable part.
+function parseBoardingPass(text) {
+  const s = String(text || '');
+  if (!/^M[1-9]/.test(s) || s.length < 60) return null;
+  const legs = [];
+  let pos = 23;
+  for (let i = 0; i < +s[1]; i++) {
+    const seg = s.slice(pos, pos + 37);
+    if (seg.length < 37) break;
+    const from = seg.slice(7, 10).trim().toUpperCase(), to = seg.slice(10, 13).trim().toUpperCase();
+    const carrier = seg.slice(13, 16).trim().toUpperCase();
+    const num = seg.slice(16, 21).trim().toUpperCase().match(/^0*(\d+)([A-Z]?)$/);
+    const day = parseInt(seg.slice(21, 24), 10);
+    if (/^[A-Z]{3}$/.test(from) && /^[A-Z]{3}$/.test(to)) legs.push({
+      from, to,
+      flightNumber: carrier && num ? carrier + num[1] + num[2] : '',
+      date: day >= 1 && day <= 366 ? boardingPassDate(day) : '',
+      cabin: { F: 'first', A: 'first', P: 'first', J: 'business', C: 'business', D: 'business', I: 'business', Z: 'business', R: 'business', W: 'premium', E: 'premium' }[seg[24].toUpperCase()] || 'economy',
+      seat: seg.slice(25, 29).trim().replace(/^0+/, '')
+    });
+    pos += 37 + (parseInt(seg.slice(35, 37), 16) || 0);
+  }
+  return legs.length ? legs : null;
+}
+
+// The barcode gives the day of the year only. A logbook records past flights and the next few:
+// the year chosen gives the latest date that is at most 60 days after today.
+function boardingPassDate(day) {
+  const now = new Date(), y = now.getFullYear(), limit = now.getTime() + 60 * 864e5;
+  const dates = [y + 1, y, y - 1].map(year => new Date(Date.UTC(year, 0, day)));
+  return (dates.find(d => d.getTime() <= limit) || dates[2]).toISOString().slice(0, 10);
+}
+
+async function readBoardingPass(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  setHint('bp-status', '🔍 Lecture du code-barres…', 'loading');
+  let legs = null;
+  try { legs = parseBoardingPass(await decodeBarcode(file)); }
+  catch (e) { setHint('bp-status', e.message || 'Lecture impossible.'); return; }
+  if (!legs) { setHint('bp-status', 'Aucun code-barres de carte d\'embarquement trouvé. Essayez une image plus nette, avec le code-barres en entier.'); return; }
+  const leg = legs[0];
+  if ([leg.from, leg.to].some(c => !AIRPORTS[c])) await loadExtAirDb();
+  ['from', 'to'].forEach(w => { if (AIRPORTS[leg[w]]) selectAirport(w, leg[w]); });
+  if (leg.date) { $('flight-date').value = leg.date; recalcDuration(); }
+  $('cabin-class').value = leg.cabin;
+  if (leg.seat) $('seat').value = leg.seat;
+  if (leg.flightNumber) {
+    $('flight-number').value = leg.flightNumber;
+    const airline = airlineForCode(leg.flightNumber);
+    if (airline && !$('airline').value.trim()) $('airline').value = airline;
+    onFlightNumberInput();   // finds the airline name and the usual times of this flight
+  }
+  const missing = [leg.from, leg.to].filter(c => !AIRPORTS[c]);
+  setHint('bp-status', `✓ Carte lue : ${[leg.flightNumber, `${leg.from} → ${leg.to}`, leg.date && formatDate(leg.date), leg.seat && 'siège ' + leg.seat].filter(Boolean).join(', ')}.`
+    + (legs.length > 1 ? ` La carte contient ${legs.length} vols : le premier est rempli.` : '')
+    + (missing.length ? ` Aéroport inconnu : ${missing.join(', ')}.` : '')
+    + ' Vérifiez avant d\'enregistrer.', 'green');
+}
+
 let fnTimer = null, fnFound = null;
 
 function normFlightNumber(v) { return String(v || '').toUpperCase().replace(/\s+/g, ''); }
