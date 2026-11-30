@@ -198,7 +198,7 @@ function normalizeFlight(f) {
     arrivalTime: time(f.arrivalTime),
     durationMin: Number.isFinite(f.durationMin) && f.durationMin > 0 ? Math.round(f.durationMin) : parseDuration(f.duration),
     airline: s(f.airline), flightNumber: s(f.flightNumber), cabinClass: cabin,
-    registration: s(f.registration).toUpperCase(), aircraftType: s(f.aircraftType),
+    registration: s(f.registration).toUpperCase(), aircraftType: aircraftName(s(f.aircraftType)),
     seat: s(f.seat), coTravelers: s(f.coTravelers), notes: s(f.notes),
     distKm: num(f.distKm), co2kg: num(f.co2kg), photo,
     // Planned times (local, from the boarding pass or the airline) and real data (Flightradar24 track)
@@ -2719,7 +2719,7 @@ async function saveFlight(e) {
     arrivalTime: $('arrival-time').value,
     durationMin,
     airline: $('airline').value, flightNumber: normFlightNumber($('flight-number').value), cabinClass,
-    registration: $('registration').value, aircraftType: $('aircraft-type').value,
+    registration: $('registration').value, aircraftType: aircraftName($('aircraft-type').value),
     seat: $('seat').value.toUpperCase(), coTravelers: $('co-travelers').value, notes: $('notes').value,
     distKm: dist, co2kg: calcCO2(dist, cabinClass),
     schedDep: $('sched-dep').value, schedArr: $('sched-arr').value,
@@ -2926,19 +2926,48 @@ async function fetchAirportTimezone(code) {
 const TYPE_NAMES = {
   A318: 'Airbus A318', A319: 'Airbus A319', A320: 'Airbus A320', A321: 'Airbus A321',
   A19N: 'Airbus A319neo', A20N: 'Airbus A320neo', A21N: 'Airbus A321neo',
-  A332: 'Airbus A330-2', A333: 'Airbus A330-3', A338: 'Airbus A330-8neo', A339: 'Airbus A330-9neo',
-  A343: 'Airbus A340-3', A346: 'Airbus A340-6', A359: 'Airbus A350-9', A35K: 'Airbus A350-10',
-  A388: 'Airbus A380-8', BCS1: 'Airbus A220-1', BCS3: 'Airbus A220-3',
-  B737: 'Boeing B737-7', B738: 'Boeing B737-8', B739: 'Boeing B737-9',
-  B37M: 'Boeing B737-7 MAX', B38M: 'Boeing B737-8 MAX', B39M: 'Boeing B737-9 MAX',
-  B744: 'Boeing B747-4', B748: 'Boeing B747-8', B752: 'Boeing B757-2', B753: 'Boeing B757-3',
-  B763: 'Boeing B767-3', B764: 'Boeing B767-4', B772: 'Boeing B777-2', B77L: 'Boeing B777-2LR',
-  B773: 'Boeing B777-3', B77W: 'Boeing B777-3ER', B788: 'Boeing B787-8', B789: 'Boeing B787-9', B78X: 'Boeing B787-10',
+  A332: 'Airbus A330-200', A333: 'Airbus A330-300', A338: 'Airbus A330-800neo', A339: 'Airbus A330-900neo',
+  A343: 'Airbus A340-300', A346: 'Airbus A340-600', A359: 'Airbus A350-900', A35K: 'Airbus A350-1000',
+  A388: 'Airbus A380', BCS1: 'Airbus A220-100', BCS3: 'Airbus A220-300',
+  B736: 'Boeing 737-600', B737: 'Boeing 737-700', B738: 'Boeing 737-800', B739: 'Boeing 737-900',
+  B37M: 'Boeing 737 MAX 7', B38M: 'Boeing 737 MAX 8', B39M: 'Boeing 737 MAX 9',
+  B744: 'Boeing 747-400', B748: 'Boeing 747-8', B752: 'Boeing 757-200', B753: 'Boeing 757-300',
+  B763: 'Boeing 767-300', B764: 'Boeing 767-400', B772: 'Boeing 777-200', B77L: 'Boeing 777-200LR',
+  B773: 'Boeing 777-300', B77W: 'Boeing 777-300ER', B788: 'Boeing 787-8', B789: 'Boeing 787-9', B78X: 'Boeing 787-10',
   E170: 'Embraer E170', E75L: 'Embraer E175', E75S: 'Embraer E175', E190: 'Embraer E190', E195: 'Embraer E195',
   E290: 'Embraer E190-E2', E295: 'Embraer E195-E2',
   AT72: 'ATR 72', AT75: 'ATR 72-500', AT76: 'ATR 72-600', AT45: 'ATR 42-500', AT46: 'ATR 42-600',
   DH8D: 'De Havilland Dash 8-400', CRJ9: 'Bombardier CRJ900', CRJX: 'Bombardier CRJ1000'
 };
+// One name per aircraft type, whatever the source wrote: an ICAO code (B738), a maker's model
+// (Airbus A320-251N, Boeing 737-8JP, Embraer E195LR) or an older name of this logbook (Boeing B737-8 = a 737-800).
+// A name it does not know is kept as written.
+const AIRCRAFT_RULES = [
+  [/A318/, 'A318'], [/A319(NEO|N$|-1[5-7]\dN)|A19N/, 'A319neo'], [/A319/, 'A319'],
+  [/A320(NEO|-2[5-7]\dN)|A20N/, 'A320neo'], [/A320/, 'A320'],
+  [/A321(NEO|-2[5-7]\dN)|A21N/, 'A321neo'], [/A321/, 'A321'],
+  [/A3(50|5)-?(10|1000|1041)\b|A35K/, 'A350-1000'], [/A350|A359/, 'A350-900'], [/A380|A388/, 'A380'],
+  [/A330-?(9|900)NEO|A339/, 'A330-900neo'], [/A330-?(3|300|3\d\d)\b|A333/, 'A330-300'], [/A330-?(2|200|2\d\d)\b|A332/, 'A330-200'],
+  [/737-?(8|800)?\s*MAX\s*8?|MAX\s*8|B38M|737-8-200/, '737 MAX 8'], [/737-?7\s*MAX|MAX\s*7|B37M/, '737 MAX 7'], [/737-?9\s*MAX|MAX\s*9|B39M/, '737 MAX 9'],
+  [/737-?(800|8[0-9A-Z]{2}|8)\b|B738/, '737-800'], [/737-?(700|7[0-9A-Z]{2}|7)\b|B737\b/, '737-700'], [/737-?(900|9[0-9A-Z]{2}|9)(ER)?\b|B739/, '737-900'],
+  [/747-?8|B748/, '747-8'], [/747-?4|B744/, '747-400'],
+  [/777-?3\w*\(?ER|B77W/, '777-300ER'], [/777-?2\w*LR|B77L/, '777-200LR'], [/\b777\b/, '777'], [/787-?10|B78X/, '787-10'], [/787-?9|B789/, '787-9'], [/787-?8|B788/, '787-8'],
+  [/E-?190-?E2|E290/, 'E190-E2'], [/E-?195-?E2|E295/, 'E195-E2'],
+  [/(EMBRAER|ERJ|^E)-?\s*170|E170/, 'E170'], [/(EMBRAER|ERJ|^E)-?\s*175|E75/, 'E175'],
+  [/(EMBRAER|ERJ|^E)-?\s*190|E190/, 'E190'], [/(EMBRAER|ERJ|^E)-?\s*195|E195/, 'E195']
+];
+function aircraftName(v) {
+  const t = String(v || '').trim();
+  if (!t) return '';
+  if (TYPE_NAMES[t.toUpperCase()]) return TYPE_NAMES[t.toUpperCase()];
+  const u = t.toUpperCase().replace(/\bB(?=7\d7)/, '');   // "B737" written for "737"
+  for (const [re, model] of AIRCRAFT_RULES) {
+    if (!re.test(u)) continue;
+    const maker = /^A\d/.test(model) ? 'Airbus' : /^E\d/.test(model) ? 'Embraer' : 'Boeing';
+    return `${maker} ${model}`;
+  }
+  return t;
+}
 
 // ═══════════════════════════════════════
 //  ROUTE FROM FLIGHT NUMBER
@@ -3338,6 +3367,7 @@ async function lookupAircraft(reg) {
   const apply = (type, source) => {
     if (!current()) return;
     const field = $('aircraft-type');
+    type = aircraftName(type);
     foundType = type;
     if (!field.value.trim() || field.dataset.auto === '1' || field.value.trim() === type) {
       field.value = type; field.dataset.auto = '1';
