@@ -648,8 +648,8 @@ function updateCarnetUI() {
     b.setAttribute('aria-pressed', String(on));
   });
   const tab = document.querySelector('.nav-tab[data-view="flights"]');
-  tab.querySelector('.lg').textContent = hasHistory() ? 'Trajets' : 'Mes vols';
-  tab.querySelector('.sh').textContent = hasHistory() ? 'Trajets' : 'Vols';
+  tab.querySelector('.lg').textContent = 'Mes vols';
+  tab.querySelector('.sh').textContent = 'Vols';
   document.title = `Carnet de vol · ${CARNETS[carnet].label}`;
 }
 function openWhoModal() { $('who-modal').classList.add('open'); }
@@ -1221,8 +1221,11 @@ const ROUTE_SORTS = {
   code: { label: 'A → Z', val: null }
 };
 let routeSort = 'count';
+let flightsView = 'flights';   // logbook with a history: 'flights' (dated flights, as in Liv's logbook) or 'routes' (every route, history included)
 let airlineSort = 'flights';   // statistics of a logbook with a history: airlines ranked by 'flights' or by 'airports'
 
+// Airlines of a route, most flights first (taken, remembered or deduced): "Air France, Lufthansa"
+const routeAirlines = l => Object.entries(l.al).sort((a, b) => b[1].n - a[1].n).map(([a]) => a).join(', ');
 function routeRow(l) {
   const loop = l.a === l.b;
   const A = AIRPORTS[l.a] || {}, B = AIRPORTS[l.b] || {};
@@ -1236,7 +1239,7 @@ function routeRow(l) {
     </div>
     <div class="fl-air">
       <div>${countries}</div>
-      <div class="fl-sub">${l.flights ? `dont ${plural(l.flights, 'vol saisi', 'vols saisis')} en détail` : ' '}</div>
+      <div class="fl-sub">${esc([routeAirlines(l), l.flights ? `dont ${plural(l.flights, 'vol daté', 'vols datés')}` : ''].filter(Boolean).join(' · ')) || ' '}</div>
     </div>
     <div class="fl-num">
       <div>${formatDist(l.km)}</div>
@@ -1252,34 +1255,42 @@ function renderRoutesTable() {
   const legs = all.filter(l => {
     if (!search) return true;
     const A = AIRPORTS[l.a] || {}, B = AIRPORTS[l.b] || {};
-    return norm([l.a, l.b, A.city, B.city, A.name, B.name, countryName(A.country || ''), countryName(B.country || '')].join(' ')).includes(search);
+    return norm([l.a, l.b, A.city, B.city, A.name, B.name, countryName(A.country || ''), countryName(B.country || ''), ...Object.keys(l.al)].join(' ')).includes(search);
   });
   const s = ROUTE_SORTS[routeSort];
   legs.sort((a, b) => s.val ? (s.val(b) - s.val(a)) || a.key.localeCompare(b.key) : a.key.localeCompare(b.key));
   const n = legs.reduce((t, l) => t + l.n, 0), km = legs.reduce((t, l) => t + l.n * l.km, 0);
   $('flights-count').textContent = `${plural(legs.length, 'trajet', 'trajets')} · ${fmtInt(n)} vols · ${fmtInt(km)} km${legs.length !== all.length ? ` (sur ${all.length} trajets)` : ''}`;
-  const pills = `<div class="pills" role="group" aria-label="Trier">${Object.entries(ROUTE_SORTS).map(([k, v]) =>
-    `<button type="button" class="pill${k === routeSort ? ' on' : ''}" data-route-sort="${k}" aria-pressed="${k === routeSort}">${v.label}</button>`).join('')}</div>`;
-  const detailed = [...flights].filter(f => {
-    if (!search) return true;
-    const a = AIRPORTS[f.from] || {}, b = AIRPORTS[f.to] || {};
-    return norm([f.from, f.to, f.airline, f.flightNumber, a.city, b.city, f.coTravelers].join(' ')).includes(search);
-  }).sort(byDateDesc);
-  $('flights-table').innerHTML = pills
-    + (legs.length ? `<ol class="fl-list">${legs.map(routeRow).join('')}</ol>` : '<div class="empty-state"><div class="emoji">🔍</div><p>Aucun trajet ne correspond à cette recherche.</p></div>')
-    + `<section class="fl-year" style="margin-top:26px">
-        <div class="fl-year-head"><h2>Vols saisis en détail</h2><span>${historyUntil ? `après le ${formatDate(historyUntil)}` : ''}</span></div>
-        ${detailed.length ? `<ol class="fl-list">${detailed.map(f => flightTicket(f, true)).join('')}</ol>`
-          : `<div class="empty-state" style="padding:28px 20px"><p>Les prochains vols se saisissent avec « + Ajouter un vol ». Ils comptent aussi dans les trajets ci-dessus.</p></div>`}
-      </section>`;
+  $('flights-table').innerHTML = legs.length ? `<ol class="fl-list">${legs.map(routeRow).join('')}</ol>`
+    : '<div class="empty-state"><div class="emoji">🔍</div><p>Aucun trajet ne correspond à cette recherche.</p></div>';
 }
 
+let flightSortOptions = null;   // the sort menu of the flights, kept while the routes use it
 function renderFlightsTable() {
-  const H = hasHistory();
-  $('view-flights').querySelector('.fl-title').textContent = H ? 'Trajets' : 'Mes vols';
-  $('search-input').placeholder = H ? 'Aéroport, ville, pays…' : 'Aéroport, ville, compagnie, avion, accompagnant…';
-  $('filter-year').hidden = H; $('sort-select').hidden = H;
-  if (H) { $('filter-class').hidden = true; renderRoutesTable(); return; }
+  const H = hasHistory(), routesView = H && flightsView === 'routes';
+  const sw = $('flights-switch');
+  sw.hidden = !H;
+  if (H) {
+    const nDated = flights.length, nRoutes = allLegs().length;
+    sw.innerHTML = [['flights', `Vols datés (${nDated})`], ['routes', `Tous les trajets (${nRoutes})`]].map(([k, l]) =>
+      `<button type="button" role="tab" data-flights-view="${k}" aria-selected="${flightsView === k}" class="${flightsView === k ? 'on' : ''}">${l}</button>`).join('');
+  }
+  const sel = $('sort-select');
+  flightSortOptions = flightSortOptions || sel.innerHTML;
+  $('search-input').placeholder = routesView ? 'Aéroport, ville, pays, compagnie…' : 'Aéroport, ville, compagnie, avion, accompagnant…';
+  $('filter-year').hidden = routesView;
+  if (routesView) {
+    $('filter-class').hidden = true;
+    if (sel.dataset.mode !== 'routes') {
+      sel.innerHTML = Object.entries(ROUTE_SORTS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
+      sel.dataset.mode = 'routes';
+      sel.value = routeSort;
+    }
+    routeSort = ROUTE_SORTS[sel.value] ? sel.value : routeSort;
+    renderRoutesTable();
+    return;
+  }
+  if (sel.dataset.mode === 'routes') { sel.innerHTML = flightSortOptions; sel.dataset.mode = ''; sel.value = sortMode; }
   updateYearFilter();
   // The class filter appears only when the logbook has more than one class
   const multiClass = new Set(flights.map(f => f.cabinClass)).size > 1;
@@ -3802,9 +3813,11 @@ $('charts-container').addEventListener('click', e => {
   const al = e.target.closest('[data-airline-sort]');
   if (al && al.dataset.airlineSort !== airlineSort) { airlineSort = al.dataset.airlineSort; renderAnalytics(); }
 });
+$('flights-switch').addEventListener('click', e => {
+  const view = e.target.closest('[data-flights-view]');
+  if (view && view.dataset.flightsView !== flightsView) { flightsView = view.dataset.flightsView; renderFlightsTable(); }
+});
 $('flights-table').addEventListener('click', e => {
-  const sort = e.target.closest('[data-route-sort]');
-  if (sort) { routeSort = sort.dataset.routeSort; renderRoutesTable(); return; }
   const route = e.target.closest('[data-route]');
   if (route) { openRouteOnMap(route.dataset.route); return; }
   const item = e.target.closest('.fl[data-flight]');
