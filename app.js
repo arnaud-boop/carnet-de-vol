@@ -271,6 +271,7 @@ function applyDoc(doc) {
     legs: (Array.isArray(t?.legs) ? t.legs : []).map(l => ({
       from: String(l?.from || '').toUpperCase(), to: String(l?.to || '').toUpperCase(), airline: String(l?.airline || '').trim(),
       year: Number.isInteger(l?.year) ? l.year : null, month: Number.isInteger(l?.month) && l.month >= 1 && l.month <= 12 ? l.month : null,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(l?.date || '') ? l.date : null,   // exact day, when a source gives it
       connection: !!l?.connection
     })).filter(l => /^[A-Z0-9]{3,4}$/.test(l.from) && /^[A-Z0-9]{3,4}$/.test(l.to))
   })).filter(t => t.year && t.legs.length);
@@ -308,6 +309,7 @@ function buildDoc() {
     if (memoryTrips.length) doc.memoryTrips = memoryTrips.map(t => ({ ...t, legs: t.legs.map(l => {
       const x = { from: l.from, to: l.to, airline: l.airline, year: l.year };
       if (l.month) x.month = l.month;
+      if (l.date) x.date = l.date;
       if (l.connection) x.connection = true;
       return x;
     }) }));
@@ -2163,7 +2165,7 @@ function memoryJournalTrips() {
 // A connection is drawn lighter: the next flight gets the same pretend day, any other one a new day
 function memoryItinerary(legs) {
   let day = 0;
-  return legs.map(l => { const x = { ...l, date: 'j' + day, arrivalDate: null }; if (!l.connection) day++; return x; });
+  return legs.map(l => { const x = { ...l, date: 'j' + day, arrivalDate: null }; if (!l.connection) day++; return x; });   // only for drawing connections
 }
 function memoryTripHTML(t) {
   return `<article class="j-trip j-memory">
@@ -2172,7 +2174,7 @@ function memoryTripHTML(t) {
       <div class="j-itin">${itineraryHTML(memoryItinerary(t.flights))}</div>
       <div class="j-chips">
         <span>${esc(t.when)}</span>
-        <span class="memo">de mémoire · dates inconnues</span>
+        <span class="memo">${t.flights.every(l => l.date) ? 'de mémoire' : t.flights.some(l => l.date) ? 'de mémoire · dates en partie connues' : 'de mémoire · dates inconnues'}</span>
         <span>${plural(t.flights.length, 'vol', 'vols')}</span>
         <span>${fmtInt(t.km)} km</span>
       </div>
@@ -2182,7 +2184,7 @@ function memoryTripHTML(t) {
       const km = routes.find(r => routeKey(r.from, r.to) === routeKey(l.from, l.to))?.distKm || getDistance(l.from, l.to) || 0;
       return `<li class="pass j-flight j-memo-flight" data-route="${esc(routeKey(l.from, l.to))}" tabindex="0" role="button" aria-label="Voir le trajet ${esc(l.from)} vers ${esc(l.to)} sur la carte">
         <div class="pass-main">
-          <div class="pass-top"><span>${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || ''}${l.connection ? ' · correspondance' : ''}</span><span>${esc(l.airline)}</span></div>
+          <div class="pass-top"><span>${l.date ? formatDate(l.date) : (l.month ? MONTHS[l.month - 1] + ' ' : '') + (l.year || '')}${l.connection ? ' · correspondance' : ''}</span><span>${esc(l.airline)}</span></div>
           <div class="pass-route"><b>${esc(l.from)}</b><span class="line"></span><b>${esc(l.to)}</b></div>
           <div class="pass-cities"><span>${esc(city(l.from))}</span><span>${esc(city(l.to))}</span></div>
         </div>
