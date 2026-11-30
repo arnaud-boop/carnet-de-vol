@@ -32,6 +32,7 @@ let routes = [];                      // history without dates: { from, to, coun
                                       // known: [{ airline, year, n }] flights Arnaud remembers (they win over the deduction)
 let airlinesList = [];                // airlines of the history, without counts
 let airportAirlines = {};             // history: airport code -> airlines taken there
+let memoryTrips = [];                 // history: trips Arnaud remembers, flight by flight, without dates (Journal only)
 let historyUntil = '';                // last day covered by the history (YYYY-MM-DD)
 let countryStatus = {};               // passport: country code -> 'visited' | 'stopover' | 'land'
 let dataSha = null;                  // version of the data file this device last saw
@@ -264,6 +265,15 @@ function applyDoc(doc) {
     return x;
   }).filter(r => /^[A-Z0-9]{3,4}$/.test(r.from) && /^[A-Z0-9]{3,4}$/.test(r.to) && r.count > 0);
   airlinesList = (Array.isArray(obj.airlines) ? obj.airlines : []).map(s => String(s || '').trim()).filter(Boolean);
+  memoryTrips = (Array.isArray(obj.memoryTrips) ? obj.memoryTrips : []).map(t => ({
+    title: String(t?.title || '').trim(), when: String(t?.when || '').trim(), note: String(t?.note || '').trim(),
+    year: Number.isInteger(t?.year) ? t.year : null, sort: /^\d{4}(-\d{2})?$/.test(t?.sort || '') ? t.sort : '',
+    legs: (Array.isArray(t?.legs) ? t.legs : []).map(l => ({
+      from: String(l?.from || '').toUpperCase(), to: String(l?.to || '').toUpperCase(), airline: String(l?.airline || '').trim(),
+      year: Number.isInteger(l?.year) ? l.year : null, month: Number.isInteger(l?.month) && l.month >= 1 && l.month <= 12 ? l.month : null,
+      connection: !!l?.connection
+    })).filter(l => /^[A-Z0-9]{3,4}$/.test(l.from) && /^[A-Z0-9]{3,4}$/.test(l.to))
+  })).filter(t => t.year && t.legs.length);
   airportAirlines = {};
   const aa = obj.airportAirlines;
   if (aa && typeof aa === 'object') {
@@ -295,6 +305,12 @@ function buildDoc() {
     doc.routes = routes;
     if (airlinesList.length) doc.airlines = airlinesList;
     if (Object.keys(airportAirlines).length) doc.airportAirlines = airportAirlines;
+    if (memoryTrips.length) doc.memoryTrips = memoryTrips.map(t => ({ ...t, legs: t.legs.map(l => {
+      const x = { from: l.from, to: l.to, airline: l.airline, year: l.year };
+      if (l.month) x.month = l.month;
+      if (l.connection) x.connection = true;
+      return x;
+    }) }));
     if (historyUntil) doc.historyUntil = historyUntil;
   }
   const cs = Object.keys(countryStatus).sort();
@@ -643,7 +659,7 @@ async function switchCarnet(name) {
   try { history.replaceState(null, '', location.pathname + location.search + '#' + name); } catch (e) {}
   if (name === carnet) { updateCarnetUI(); return; }
   carnet = name;
-  flights = []; routes = []; airlinesList = []; airportAirlines = {}; historyUntil = ''; countryStatus = {}; dataSha = null;
+  flights = []; routes = []; airlinesList = []; airportAirlines = {}; memoryTrips = []; historyUntil = ''; countryStatus = {}; dataSha = null;
   mapYear = ''; journalYear = ''; fittedFor = '';
   closeMapPanel();
   $('search-input').value = ''; $('filter-year').value = ''; $('filter-class').value = '';
@@ -2130,9 +2146,58 @@ function itineraryHTML(list) {
   return parts.join('<i aria-hidden="true">→</i>');
 }
 
+// Remembered trips shaped like the trips of the Journal (no dates: a year, a text, an order)
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+function memoryJournalTrips() {
+  return memoryTrips.map(t => {
+    const origin = t.legs[0].from, stops = [];
+    t.legs.forEach(l => { if (!l.connection && l.to !== origin && !stops.includes(l.to)) stops.push(l.to); });
+    const km = t.legs.reduce((s, l) => s + (routes.find(r => routeKey(r.from, r.to) === routeKey(l.from, l.to))?.distKm || getDistance(l.from, l.to) || 0), 0);
+    return {
+      memory: true, title: t.title, when: t.when, note: t.note, flights: t.legs,
+      places: t.title ? [t.title] : stops.map(city), countries: [...new Set(stops.map(c => AIRPORTS[c]?.country).filter(Boolean))],
+      people: [], start: (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year), km
+    };
+  });
+}
+// A connection is drawn lighter: the next flight gets the same pretend day, any other one a new day
+function memoryItinerary(legs) {
+  let day = 0;
+  return legs.map(l => { const x = { ...l, date: 'j' + day, arrivalDate: null }; if (!l.connection) day++; return x; });
+}
+function memoryTripHTML(t) {
+  return `<article class="j-trip j-memory">
+    <div class="j-trip-head">
+      <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.places.join(' · '))}</div>
+      <div class="j-itin">${itineraryHTML(memoryItinerary(t.flights))}</div>
+      <div class="j-chips">
+        <span>${esc(t.when)}</span>
+        <span class="memo">de mémoire · dates inconnues</span>
+        <span>${plural(t.flights.length, 'vol', 'vols')}</span>
+        <span>${fmtInt(t.km)} km</span>
+      </div>
+      ${t.note ? `<p class="j-notes" style="margin-top:8px">${esc(t.note)}</p>` : ''}
+    </div>
+    <ol class="j-flights">${t.flights.map(l => {
+      const km = routes.find(r => routeKey(r.from, r.to) === routeKey(l.from, l.to))?.distKm || getDistance(l.from, l.to) || 0;
+      return `<li class="pass j-flight j-memo-flight" data-route="${esc(routeKey(l.from, l.to))}" tabindex="0" role="button" aria-label="Voir le trajet ${esc(l.from)} vers ${esc(l.to)} sur la carte">
+        <div class="pass-main">
+          <div class="pass-top"><span>${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || ''}${l.connection ? ' · correspondance' : ''}</span><span>${esc(l.airline)}</span></div>
+          <div class="pass-route"><b>${esc(l.from)}</b><span class="line"></span><b>${esc(l.to)}</b></div>
+          <div class="pass-cities"><span>${esc(city(l.from))}</span><span>${esc(city(l.to))}</span></div>
+        </div>
+        <div class="stub">
+          <div><div class="k">distance</div><div class="v sm">${fmtInt(km)} km</div></div>
+          <div><div class="k">durée</div><div class="v sm">≈ ${fmtDur(Math.round(estFlightMin(km)))}</div></div>
+        </div>
+      </li>`;
+    }).join('')}</ol>
+  </article>`;
+}
+
 function renderJournal() {
   const el = $('journal');
-  if (!flights.length) {
+  if (!flights.length && !memoryTrips.length) {
     $('journal-summary').textContent = '';
     $('journal-years').innerHTML = '';
     el.innerHTML = hasHistory()
@@ -2140,16 +2205,17 @@ function renderJournal() {
       : '<div class="empty-state"><div class="emoji">📔</div><p>Aucun vol pour l\'instant.</p><button class="btn btn-primary" onclick="openModal()">+ Ajouter le premier vol</button></div>';
     return;
   }
-  const all = buildTrips().reverse();   // most recent trip first; flights inside a trip stay in order
-  const years = [...new Set(all.map(t => t.start.slice(0, 4)))];
+  // Most recent trip first; flights inside a trip stay in order. Remembered trips take their place by year.
+  const all = [...buildTrips(), ...memoryJournalTrips()].sort((a, b) => a.start.localeCompare(b.start)).reverse();
+  const years = [...new Set(all.map(t => t.year || t.start.slice(0, 4)))].sort().reverse();
   if (journalYear && !years.includes(journalYear)) journalYear = '';
-  const trips = journalYear ? all.filter(t => t.start.startsWith(journalYear)) : all;
+  const trips = journalYear ? all.filter(t => (t.year || t.start.slice(0, 4)) === journalYear) : all;
   const nFlights = trips.reduce((s, t) => s + t.flights.length, 0);
   $('journal-summary').textContent = `${plural(trips.length, 'voyage', 'voyages')} · ${plural(nFlights, 'vol', 'vols')}${journalYear ? ' en ' + journalYear : ''}`;
   $('journal-years').innerHTML = ['', ...years].map(y => `<button type="button" class="pill${y === journalYear ? ' on' : ''}" data-journal-year="${esc(y)}" aria-pressed="${y === journalYear}">${y ? esc(y) : 'Toutes les années'}</button>`).join('');
 
   const byYear = {};
-  trips.forEach(t => { (byYear[t.start.slice(0, 4)] = byYear[t.start.slice(0, 4)] || []).push(t); });
+  trips.forEach(t => { const y = t.year || t.start.slice(0, 4); (byYear[y] = byYear[y] || []).push(t); });
 
   el.innerHTML = Object.keys(byYear).sort().reverse().map(year => {
     const list = byYear[year];
@@ -2157,6 +2223,7 @@ function renderJournal() {
     const km = list.reduce((s, t) => s + t.km, 0);
     return `<div class="j-year"><h2>${esc(year)}</h2><span>${plural(list.length, 'voyage', 'voyages')} · ${plural(n, 'vol', 'vols')} · ${fmtInt(km)} km</span></div>
       ${list.map(t => {
+        if (t.memory) return memoryTripHTML(t);
         const days = daysBetween(t.start, t.end) + 1;
         const dates = t.start === t.end ? formatDate(t.start) : `${formatDate(t.start)} → ${formatDate(t.end)}`;
         return `<article class="j-trip">
@@ -3735,13 +3802,15 @@ $('flights-table').addEventListener('keydown', e => {
   const item = e.target.closest('.fl[data-flight]');
   if (item) { e.preventDefault(); openFlightDetail(item.dataset.flight); }
 });
+// A detailed flight opens its card; a remembered flight opens its route on the map
+const openJournalItem = item => item.dataset.flight ? openFlightDetail(item.dataset.flight) : item.dataset.route && openRouteOnMap(item.dataset.route);
 $('journal').addEventListener('click', e => {
   const item = e.target.closest('.j-flight');
-  if (item) openFlightDetail(item.dataset.flight);
+  if (item) openJournalItem(item);
 });
 $('journal').addEventListener('keydown', e => {
   const item = e.target.closest('.j-flight');
-  if (item && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openFlightDetail(item.dataset.flight); }
+  if (item && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openJournalItem(item); }
 });
 $('map-panel').addEventListener('click', e => {
   const t = e.target.closest('[data-flight],[data-route],[data-airport],.mp-close');

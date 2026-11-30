@@ -19,6 +19,8 @@ Deux carnets dans le meme depot de donnees, avec la meme cle :
   trajet entre plusieurs compagnies, quand on peut les deduire par elimination.
   `known` garde les vols dont Arnaud se souvient (compagnie, annee, nombre de
   vols) : ils passent avant les compagnies deduites.
+  `memoryTrips` range ces souvenirs en voyages, vol par vol et dans l'ordre :
+  ils apparaissent dans le Journal, sans dates, et ne comptent pas deux fois.
 
 Chaque vol peut garder ses heures prevues (`schedDep`, `schedArr`, heures
 locales) et ses donnees reelles (`real` : depart de la porte, decollage et
