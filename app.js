@@ -2168,8 +2168,9 @@ function memoryItinerary(legs) {
   return legs.map(l => { const x = { ...l, date: 'j' + day, arrivalDate: null }; if (!l.connection) day++; return x; });   // only for drawing connections
 }
 function memoryTripHTML(t) {
-  return `<article class="j-trip j-memory">
-    <div class="j-trip-head">
+  const key = tripKey(t);
+  return `<details class="j-trip j-memory" data-trip="${esc(key)}"${openTrips.has(key) ? ' open' : ''}>
+    <summary class="j-trip-head">
       <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.places.join(' · '))}</div>
       <div class="j-itin">${itineraryHTML(memoryItinerary(t.flights))}</div>
       <div class="j-chips">
@@ -2179,7 +2180,8 @@ function memoryTripHTML(t) {
         <span>${fmtInt(t.km)} km</span>
       </div>
       ${t.note ? `<p class="j-notes" style="margin-top:8px">${esc(t.note)}</p>` : ''}
-    </div>
+      ${tripToggleHTML(t.flights.length)}
+    </summary>
     <ol class="j-flights">${t.flights.map(l => {
       const km = routes.find(r => routeKey(r.from, r.to) === routeKey(l.from, l.to))?.distKm || getDistance(l.from, l.to) || 0;
       return `<li class="pass j-flight j-memo-flight" data-route="${esc(routeKey(l.from, l.to))}" tabindex="0" role="button" aria-label="Voir le trajet ${esc(l.from)} vers ${esc(l.to)} sur la carte">
@@ -2194,7 +2196,19 @@ function memoryTripHTML(t) {
         </div>
       </li>`;
     }).join('')}</ol>
-  </article>`;
+  </details>`;
+}
+// Journal: each trip shows its head only; its flights open with a click. Open trips stay open while the page is open.
+const openTrips = new Set();
+const tripKey = t => t.memory ? `m${t.year}-${t.title}-${t.flights[0].from}${t.flights[0].to}` : `d${t.flights[0].id}`;
+const tripToggleHTML = n => `<span class="j-toggle" aria-hidden="true"><span class="j-show">Voir ${n > 1 ? `les ${n} vols` : 'le vol'} ▾</span><span class="j-hide">Masquer ${n > 1 ? 'les vols' : 'le vol'} ▴</span></span>`;
+function updateJournalAllButton() {
+  const b = $('journal-all'), all = [...document.querySelectorAll('#journal .j-trip')];
+  if (!b) return;
+  b.hidden = !all.length;
+  const allOpen = all.length && all.every(d => d.open);
+  b.textContent = allOpen ? 'Tout replier' : 'Tout déplier';
+  b.setAttribute('aria-pressed', String(!!allOpen));
 }
 
 function renderJournal() {
@@ -2219,7 +2233,8 @@ function renderJournal() {
   const byYear = {};
   trips.forEach(t => { const y = t.year || t.start.slice(0, 4); (byYear[y] = byYear[y] || []).push(t); });
 
-  el.innerHTML = Object.keys(byYear).sort().reverse().map(year => {
+  el.innerHTML = '<div class="j-tools"><button type="button" class="pill" id="journal-all">Tout déplier</button></div>'
+    + Object.keys(byYear).sort().reverse().map(year => {
     const list = byYear[year];
     const n = list.reduce((s, t) => s + t.flights.length, 0);
     const km = list.reduce((s, t) => s + t.km, 0);
@@ -2228,8 +2243,9 @@ function renderJournal() {
         if (t.memory) return memoryTripHTML(t);
         const days = daysBetween(t.start, t.end) + 1;
         const dates = t.start === t.end ? formatDate(t.start) : `${formatDate(t.start)} → ${formatDate(t.end)}`;
-        return `<article class="j-trip">
-          <div class="j-trip-head">
+        const key = tripKey(t);
+        return `<details class="j-trip" data-trip="${esc(key)}"${openTrips.has(key) ? ' open' : ''}>
+          <summary class="j-trip-head">
             <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.places.join(' · '))}</div>
             <div class="j-itin">${itineraryHTML(t.flights)}</div>
             <div class="j-chips">
@@ -2239,7 +2255,8 @@ function renderJournal() {
               <span>${fmtInt(t.km)} km</span>
               ${t.people.map(p => `<span class="person">${esc(p)}</span>`).join('')}
             </div>
-          </div>
+            ${tripToggleHTML(t.flights.length)}
+          </summary>
           <ol class="j-flights">${t.flights.map(f => `<li class="pass j-flight" data-flight="${esc(f.id)}" tabindex="0" role="button" aria-label="Voir le vol ${esc(f.from)} vers ${esc(f.to)} du ${formatDate(f.date)}">
               <div class="pass-main">
                 <div class="pass-top"><span>${formatDate(f.date)}${f.departureTime ? ' · ' + esc(f.departureTime) : ''}${f.photo ? ' <span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span>${esc([f.airline, f.flightNumber].filter(Boolean).join(' '))}</span></div>
@@ -2253,9 +2270,10 @@ function renderJournal() {
                 ${f.aircraftType ? `<div><div class="k">avion</div><div class="t">${esc(f.aircraftType)}</div></div>` : ''}
               </div>
             </li>`).join('')}</ol>
-        </article>`;
+        </details>`;
       }).join('')}`;
   }).join('');
+  updateJournalAllButton();
 }
 
 // ═══════════════════════════════════════
@@ -3758,8 +3776,20 @@ $('stat-popup-body').addEventListener('click', e => {
 });
 $('view-journal').addEventListener('click', e => {
   const y = e.target.closest('[data-journal-year]');
-  if (y) { journalYear = y.dataset.journalYear; renderJournal(); }
+  if (y) { journalYear = y.dataset.journalYear; renderJournal(); return; }
+  if (e.target.closest('#journal-all')) {
+    const all = [...document.querySelectorAll('#journal .j-trip')], open = !all.every(d => d.open);
+    all.forEach(d => { d.open = open; if (open) openTrips.add(d.dataset.trip); else openTrips.delete(d.dataset.trip); });
+    updateJournalAllButton();
+  }
 });
+// A trip opened or closed by hand ('toggle' does not bubble: listened to on the way down)
+$('journal').addEventListener('toggle', e => {
+  const d = e.target;
+  if (!d.matches?.('.j-trip')) return;
+  if (d.open) openTrips.add(d.dataset.trip); else openTrips.delete(d.dataset.trip);
+  updateJournalAllButton();
+}, true);
 $('view-map').addEventListener('click', e => {
   const y = e.target.closest('[data-map-year]');
   if (y) { mapYear = y.dataset.mapYear; closeMapPanel(); renderMap(); return; }
