@@ -17,6 +17,8 @@ Deux carnets dans le meme depot de donnees, avec la meme cle :
   donne la compagnie d'un trajet quand elle se deduit de ces listes
   (`airlineEst` : seulement probable). `airlineMix` repartit les vols d'un
   trajet entre plusieurs compagnies, quand on peut les deduire par elimination.
+  `known` garde les vols dont Arnaud se souvient (compagnie, annee, nombre de
+  vols) : ils passent avant les compagnies deduites.
 
 Le bouton Liv / Arnaud en haut de la page change de carnet. Chaque appareil
 retient le dernier carnet ouvert. Les adresses `#liv` et `#arnaud` ouvrent

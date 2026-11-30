@@ -29,6 +29,7 @@ let routes = [];                      // history without dates: { from, to, coun
                                       // ab: flights from -> to (the others go to -> from); abEst: that split is an estimate
                                       // airline: deduced from the airlines per airport; airlineMix: { airline: flights } when
                                       // several airlines share the flights of a route; airlineEst: only probable
+                                      // known: [{ airline, year, n }] flights Arnaud remembers (they win over the deduction)
 let airlinesList = [];                // airlines of the history, without counts
 let airportAirlines = {};             // history: airport code -> airlines taken there
 let historyUntil = '';                // last day covered by the history (YYYY-MM-DD)
@@ -235,6 +236,15 @@ function applyDoc(doc) {
     if (al) x.airline = al;
     else if (mixTotal && mixTotal <= x.count) x.airlineMix = mix;
     if ((x.airline || x.airlineMix) && r.airlineEst) x.airlineEst = true;
+    if (Array.isArray(r?.known)) {
+      let left = x.count;
+      const known = r.known.map(k => ({
+        airline: String(k?.airline || '').trim(),
+        year: Number.isInteger(k?.year) && k.year > 1900 && k.year < 2100 ? k.year : null,
+        n: Number.isInteger(k?.n) && k.n > 0 ? k.n : 1
+      })).filter(k => (k.airline || k.year) && (left -= k.n) >= 0);
+      if (known.length) x.known = known.map(k => ({ ...(k.airline ? { airline: k.airline } : {}), ...(k.year ? { year: k.year } : {}), n: k.n }));
+    }
     return x;
   }).filter(r => /^[A-Z0-9]{3,4}$/.test(r.from) && /^[A-Z0-9]{3,4}$/.test(r.to) && r.count > 0);
   airlinesList = (Array.isArray(obj.airlines) ? obj.airlines : []).map(s => String(s || '').trim()).filter(Boolean);
@@ -285,25 +295,31 @@ function legMap(list, withHistory) {
     if (!a || !b) return;
     if (a === b) nab = n;   // local flights: they leave and come back
     const k = routeKey(a, b);
-    const x = m[k] = m[k] || { key: k, a: k.split('-')[0], b: k.split('-')[1], n: 0, km: 0, flights: 0, ab: 0, ba: 0, unk: 0, est: false, al: {} };
+    const x = m[k] = m[k] || { key: k, a: k.split('-')[0], b: k.split('-')[1], n: 0, km: 0, flights: 0, ab: 0, ba: 0, unk: 0, est: false, al: {}, years: {} };
     x.n += n;
     if (nab == null) x.unk += n;
     else if (a === x.a) { x.ab += nab; x.ba += n - nab; } else { x.ba += nab; x.ab += n - nab; }
     if (est) x.est = true;
     if (km && !x.km) x.km = km;
   };
-  // al: airline -> { n, est } (est: deduced from the history and only probable)
-  const addAl = (x, name, n, est) => { const y = x.al[name] = x.al[name] || { n: 0, est: false }; y.n += n; if (est) y.est = true; };
+  // al: airline -> { n, est, ded } (ded: deduced from the Excel lists; est: and only probable). years: year -> flights (when known)
+  const addAl = (x, name, n, est, ded) => { const y = x.al[name] = x.al[name] || { n: 0, est: false, ded: false }; y.n += n; if (est) y.est = true; if (ded) y.ded = true; };
   if (withHistory) routes.forEach(r => {
     add(r.from, r.to, r.count, r.distKm, r.ab ?? null, r.abEst);
-    if (r.airline) addAl(m[routeKey(r.from, r.to)], r.airline, r.count, r.airlineEst);
-    else if (r.airlineMix) Object.entries(r.airlineMix).forEach(([name, n]) => addAl(m[routeKey(r.from, r.to)], name, n, r.airlineEst));
+    const x = m[routeKey(r.from, r.to)];
+    // Remembered flights first; the deduced airline only covers the other flights of the route
+    const known = r.known || [];
+    known.forEach(k => { if (k.airline) addAl(x, k.airline, k.n, false, false); if (k.year) x.years[k.year] = (x.years[k.year] || 0) + k.n; });
+    const rest = r.count - known.filter(k => k.airline).reduce((s, k) => s + k.n, 0);
+    if (rest > 0 && r.airline) addAl(x, r.airline, rest, r.airlineEst, true);
+    else if (rest === r.count && r.airlineMix) Object.entries(r.airlineMix).forEach(([name, n]) => addAl(x, name, n, r.airlineEst, true));
   });
   list.forEach(f => {
     add(f.from, f.to, 1, f.distKm || getDistance(f.from, f.to), 1);
     const x = m[routeKey(f.from, f.to)];
     if (x) x.flights++;   // detailed flights on this route
-    if (x && f.airline) addAl(x, f.airline, 1, false);
+    if (x && f.airline) addAl(x, f.airline, 1, false, false);
+    if (x && f.date) x.years[f.date.slice(0, 4)] = (x.years[f.date.slice(0, 4)] || 0) + 1;
   });
   return m;
 }
@@ -1916,10 +1932,19 @@ function routeAirlinesNote(leg) {
   const names = list.map(([name, v]) => list.length > 1 || known < leg.n ? `${esc(name)} ×${v.n}` : esc(name)).join(', ');
   const hr = routes.find(r => routeKey(r.from, r.to) === leg.key && (r.airline || r.airlineMix));
   const common = hr && (AA => { const a = AA[hr.from] || [], b = AA[hr.to] || []; return a.filter(x => b.includes(x)).length === 1; })(airportAirlines);
-  const why = !hr ? '' : !est ? ' (déduite de l\'Excel : la seule possible)'
+  const deduced = list.some(([, v]) => v.ded);
+  const remembered = routes.some(r => routeKey(r.from, r.to) === leg.key && (r.known || []).some(k => k.airline));
+  const why = !deduced ? (remembered ? ' (de mémoire)' : '') : !hr ? '' : !est ? ' (déduite de l\'Excel : la seule possible)'
     : common ? ' (probable : seule compagnie commune aux deux aéroports dans l\'Excel)'
     : ' (probable, par élimination : dans l\'Excel, aucun autre trajet de ces aéroports ne peut l\'expliquer)';
   return `<div class="mp-note">${list.length > 1 ? 'Compagnies' : 'Compagnie'} : ${names}${why}.${known < leg.n ? ` Inconnue pour ${plural(leg.n - known, 'vol', 'vols')}.` : ''}</div>`;
+}
+// Years of a pair of airports, when known (remembered or detailed flights)
+function routeYearsNote(leg) {
+  const ys = Object.entries(leg?.years || {}).sort();
+  if (!ys.length) return '';
+  const n = ys.reduce((s, [, v]) => s + v, 0);
+  return `<div class="mp-note">${ys.length > 1 ? 'Années' : 'Année'} : ${ys.map(([y, v]) => v > 1 ? `${y} ×${v}` : y).join(', ')}${n < leg.n ? ` (connue pour ${plural(n, 'vol', 'vols')} sur ${leg.n})` : ''}.</div>`;
 }
 
 // ─── Airport photo: the main image of the airport on Wikidata, served by Wikimedia Commons ───
@@ -2005,6 +2030,7 @@ function showRoutePanel(key) {
       <div class="mp-note">${hist ? `${plural(hist, 'vol', 'vols')} dans l'historique, sans date. ` : ''}Durée ${avg ? 'moyenne' : 'estimée'} : ${avg ? fmtDur(avg) : fmtDur(Math.round(estFlightMin(km)))}${avg ? ' (vols saisis)' : ' (d\'après la distance)'}.</div>
       ${dir && a !== b ? `<div class="mp-note">${leg.n > 1 ? 'Toujours' : 'Vol'} dans le sens ${esc(x)} → ${esc(y)}.</div>` : split}
       ${routeAirlinesNote(leg)}
+      ${routeYearsNote(leg)}
       ${list.length ? `<div class="mp-label">Vols saisis</div>${flightRows(list)}` : ''}`, { type: 'route', key });
     return;
   }
@@ -2279,6 +2305,13 @@ function renderAnalyticsHistory(container) {
   const legs = T.legs;
   const buckets = DIST_BUCKETS.map(([lo, hi]) => legs.filter(l => l.km >= lo && l.km < hi).reduce((s, l) => s + l.n, 0));
   const maxB = Math.max(...buckets), topB = buckets.indexOf(maxB);
+  // Flights per year, when the year is known (remembered flights and detailed flights), every year in between shown
+  const perYear = {};
+  legs.forEach(l => Object.entries(l.years).forEach(([y, n]) => { perYear[y] = (perYear[y] || 0) + n; }));
+  const yKeys = Object.keys(perYear).map(Number).sort((a, b) => a - b);
+  const yearList = yKeys.length ? Array.from({ length: yKeys[yKeys.length - 1] - yKeys[0] + 1 }, (_, i) => yKeys[0] + i) : [];
+  const withYear = Object.values(perYear).reduce((s, n) => s + n, 0);
+  const maxY = Math.max(0, ...Object.values(perYear)), topY = yearList.find(y => perYear[y] === maxY);
   const hauls = HAULS.map(([k, name, range, lo, hi, color]) => {
     const ls = legs.filter(l => l.km >= lo && l.km < hi);
     return { k, name, range, color, n: ls.reduce((s, l) => s + l.n, 0), km: ls.reduce((s, l) => s + l.n * l.km, 0) };
@@ -2335,6 +2368,13 @@ function renderAnalyticsHistory(container) {
           <span class="mv">${n || ''}</span><span class="mb" style="height:${maxB ? Math.max(n ? 6 : 2, Math.round(n / maxB * 100)) : 2}%"></span><span class="ml">${DIST_BUCKETS[i][2]}</span></div>`).join('')}</div>
     </section>
 
+    ${yearList.length ? `<section class="st-card st-wide">
+      <div class="st-card-head"><h2>Vols par année</h2><span>année connue pour ${fmtInt(withYear)} vols sur ${fmtInt(T.n)}</span></div>
+      <div class="months buckets">${yearList.map(y => { const n = perYear[y] || 0; return `<div class="month${y === topY ? ' top' : ''}" title="${y} : ${plural(n, 'vol', 'vols')}">
+          <span class="mv">${n || ''}</span><span class="mb" style="height:${maxY ? Math.max(n ? 6 : 2, Math.round(n / maxY * 100)) : 2}%"></span><span class="ml">${yearList.length > 12 ? `'${String(y).slice(2)}` : y}</span></div>`; }).join('')}</div>
+      <p class="muted" style="font-size:12px;margin-top:10px">Vols saisis en détail, et vols de l'historique dont vous vous souvenez de l'année.</p>
+    </section>` : ''}
+
     <div class="st-grid">
       ${rankCard('top-airports', 'Aéroports', 'passages')}
       ${rankCard('top-routes', 'Trajets', 'vols, aller et retour')}
@@ -2344,11 +2384,11 @@ function renderAnalyticsHistory(container) {
           `<button type="button" class="pill${k === airlineSort ? ' on' : ''}" data-airline-sort="${k}" aria-pressed="${k === airlineSort}">${label}</button>`).join('')}</div>
         <ol class="top-list" id="top-airlines"></ol>
         <p class="muted" style="font-size:12px;margin-top:10px">${byFlights
-          ? `Compagnie connue pour ${fmtInt(withAl)} vols sur ${fmtInt(T.n)} : saisie, ou déduite des compagnies de chaque aéroport dans l'Excel. Les autres trajets avaient plusieurs compagnies possibles.`
+          ? `Compagnie connue pour ${fmtInt(withAl)} vols sur ${fmtInt(T.n)} : saisie, de mémoire, ou déduite des compagnies de chaque aéroport dans l'Excel. Les autres trajets avaient plusieurs compagnies possibles.`
           : `Nombre d'aéroports où vous avez pris ou quitté chaque compagnie.`}</p>
       </section>
     </div>
-    <p class="muted" style="font-size:12px;margin-top:16px">Les années, les mois, les sièges et les avions demandent des vols datés. Ils apparaîtront avec les vols saisis en détail.</p>`;
+    <p class="muted" style="font-size:12px;margin-top:16px">Les mois, les sièges et les avions demandent des vols datés. Ils apparaîtront avec les vols saisis en détail.</p>`;
 
   const bar = (n, max, color) => `<div class="bar-wrap"><div class="bar" style="width:${(n / max * 100).toFixed(0)}%;background:${color}"></div></div>`;
   $('top-airports').innerHTML = topAirports.map(([c, n], i) => `<li>
@@ -3077,10 +3117,13 @@ function logbookSheets() {
         'Distance par vol (km)': l.km, 'Distance totale (km)': l.km * l.n,
         'Durée estimée par vol': fmtDur(Math.round(estFlightMin(l.km))),
         'Compagnies': al.map(([name, v]) => al.length > 1 || v.n < l.n ? `${name} ×${v.n}` : name).join(', '),
-        'Origine de la compagnie': !r || !(r.airline || r.airlineMix) ? (al.length ? 'saisie' : '') : r.airlineEst ? 'déduite (probable)' : 'déduite (certaine)'
+        'Origine de la compagnie': al.length && !al.some(([, v]) => v.ded) ? (r?.known?.some(k => k.airline) ? 'de mémoire' : 'saisie')
+          : !r || !(r.airline || r.airlineMix) ? '' : r.airlineEst ? 'déduite (probable)' : 'déduite (certaine)',
+        'Années connues': Object.entries(l.years).sort().map(([y, n]) => n > 1 ? `${y} ×${n}` : y).join(', '),
+        'Souvenirs': (r?.known || []).map(k => [k.airline, k.year, k.n > 1 ? `×${k.n}` : ''].filter(Boolean).join(' ')).join(', ')
       };
     });
-    sheets.push(['Trajets', rows, [8, 16, 8, 16, 6, 10, 8, 8, 12, 10, 12, 12, 34, 20]]);
+    sheets.push(['Trajets', rows, [8, 16, 8, 16, 6, 10, 8, 8, 12, 10, 12, 12, 34, 20, 24, 40]]);
   }
   const ap = {};
   legs.forEach(l => {
