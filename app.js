@@ -687,8 +687,26 @@ function showView(name) {
   if (!$('view-' + name)?.classList.contains('active')) window.scrollTo(0, 0);
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   document.querySelectorAll('.nav-tab').forEach(t => t.classList.toggle('active', t.dataset.view === name));
+  // On a phone the tab bar scrolls sideways: bring the active tab into view
+  const tabEl = document.querySelector(`.nav-tab[data-view="${name}"]`), nav = tabEl?.parentElement;
+  if (tabEl) {
+    tabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (!tabEl.nextElementSibling) nav.scrollLeft = nav.scrollWidth;      // the last tab: all the way, so no fade covers it
+    if (!tabEl.previousElementSibling) nav.scrollLeft = 0;
+  }
   renderAll();
+  setTimeout(updateNavFade, 300);
 }
+// A fade on the side of the tab bar where more tabs are hidden
+function updateNavFade() {
+  const nav = document.querySelector('nav');
+  if (!nav) return;
+  nav.classList.toggle('more-right', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2);
+  nav.classList.toggle('more-left', nav.scrollLeft > 2);
+}
+document.querySelector('nav')?.addEventListener('scroll', updateNavFade, { passive: true });
+window.addEventListener('resize', updateNavFade);
+setTimeout(updateNavFade, 0);
 function renderAll() {
   updateCarnetUI();
   if ($('app').hidden) return;
@@ -698,6 +716,7 @@ function renderAll() {
   else if (active === 'view-flights') renderFlightsTable();
   else if (active === 'view-journal') renderJournal();
   else if (active === 'view-analytics') renderAnalytics();
+  else if (active === 'view-fun') renderFun();
 }
 const city = code => AIRPORTS[code]?.city || code || '';
 
@@ -1781,23 +1800,6 @@ function renderMapHeader() {
   $('map-years').hidden = !years.length;
   $('map-years').innerHTML = ['', ...years].map(y => `<button type="button" class="pill${y === mapYear ? ' on' : ''}" data-map-year="${esc(y)}" aria-pressed="${y === mapYear}">${y ? esc(y) : hasHistory() ? 'Tout, historique compris' : 'Toutes les années'}</button>`).join('');
 
-  // Farthest north, south, east and west among the airports on the map
-  const pick = better => aps.reduce((best, c) => (!best || better(AIRPORTS[c], AIRPORTS[best])) ? c : best, null);
-  const lat = a => `${Math.abs(a.lat).toFixed(1)}° ${a.lat >= 0 ? 'N' : 'S'}`;
-  const lon = a => `${Math.abs(a.lon).toFixed(1)}° ${a.lon >= 0 ? 'E' : 'O'}`;
-  const ext = [
-    ['n', '↑', pick((a, b) => a.lat > b.lat), lat],
-    ['s', '↓', pick((a, b) => a.lat < b.lat), lat],
-    ['e', '→', pick((a, b) => a.lon > b.lon), lon],
-    ['w', '←', pick((a, b) => a.lon < b.lon), lon]
-  ];
-  $('map-extremes').innerHTML = aps.length ? ext.map(([k, arrow, code, coord]) => `<button type="button" class="ext" data-ext-airport="${esc(code)}">
-      <span class="ext-dir"><i aria-hidden="true">${arrow}</i>${EXT_LABEL[k]}</span>
-      <b>${esc(code)}</b><span class="ext-city">${esc(city(code))}, ${esc(countryName(AIRPORTS[code].country))}</span>
-      <span class="ext-coord">${coord(AIRPORTS[code])}</span>
-      ${extRecordNote(k, AIRPORTS[code])}
-    </button>`).join('') : '';
-  $('map-extremes-note').hidden = !aps.length;
 }
 
 function focusAirport(code) {
@@ -2285,6 +2287,179 @@ function renderJournal() {
       }).join('')}`;
   }).join('');
   updateJournalAllButton();
+}
+
+// ═══════════════════════════════════════
+//  INSOLITE: curious facts, from the whole logbook (history included when it counts)
+// ═══════════════════════════════════════
+const WEEKDAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MOON_KM = 384400;
+
+// The four extreme airports, with how far each is from the farthest possible one (also used for the whole logbook)
+function extremesHTML(aps) {
+  const pick = better => aps.reduce((best, c) => (!best || better(AIRPORTS[c], AIRPORTS[best])) ? c : best, null);
+  const lat = a => `${Math.abs(a.lat).toFixed(1)}° ${a.lat >= 0 ? 'N' : 'S'}`;
+  const lon = a => `${Math.abs(a.lon).toFixed(1)}° ${a.lon >= 0 ? 'E' : 'O'}`;
+  const ext = [
+    ['n', '↑', pick((a, b) => a.lat > b.lat), lat],
+    ['s', '↓', pick((a, b) => a.lat < b.lat), lat],
+    ['e', '→', pick((a, b) => a.lon > b.lon), lon],
+    ['w', '←', pick((a, b) => a.lon < b.lon), lon]
+  ];
+  return ext.map(([k, arrow, code, coord]) => `<button type="button" class="ext" onclick="openAirportOnMap('${esc(code)}')">
+      <span class="ext-dir"><i aria-hidden="true">${arrow}</i>${EXT_LABEL[k]}</span>
+      <b>${esc(code)}</b><span class="ext-city">${esc(city(code))}, ${esc(countryName(AIRPORTS[code].country))}</span>
+      <span class="ext-coord">${coord(AIRPORTS[code])}</span>
+      ${extRecordNote(k, AIRPORTS[code])}
+    </button>`).join('');
+}
+
+function renderFun() {
+  const box = $('fun-container');
+  if (!flights.length && !hasHistory()) {
+    box.innerHTML = '<div class="empty-state"><div class="emoji">🧭</div><p>Ajoutez des vols pour découvrir les curiosités de votre carnet.</p></div>';
+    return;
+  }
+  const T = logTotals(), legs = T.legs, hist = hasHistory();
+  const dated = [...flights].sort((a, b) => (a.date + (a.departureTime || '')).localeCompare(b.date + (b.departureTime || '')));
+  const card = (icon, title, value, text, action, extra = '') => `<${action ? 'button type="button"' : 'div'} class="fun-card"${action ? ` onclick="${action}"` : ''}>
+      <span class="fun-title"><i aria-hidden="true">${icon}</i>${title}</span>
+      <b class="fun-value">${value}</b>
+      <span class="fun-text">${text}</span>${extra}
+    </${action ? 'button' : 'div'}>`;
+  const flightLabel = f => `${esc(f.from)} → ${esc(f.to)}, ${formatDate(f.date)}`;
+  const cards = [];
+
+  // 1. To the Moon
+  const moon = T.km / MOON_KM;
+  cards.push(card('🌙', 'Vers la Lune', moon >= 1 ? `${moon.toFixed(1)}×` : `${Math.round(moon * 100)} %`,
+    moon >= 1 ? `l'aller vers la Lune (${fmtInt(MOON_KM)} km), avec ${fmtInt(T.km)} km parcourus` : `du chemin vers la Lune (${fmtInt(MOON_KM)} km) : ${fmtInt(T.km)} km parcourus`,
+    "showDistancePopup()"));
+
+  // 2. The equator
+  const cross = legs.filter(l => AIRPORTS[l.a] && AIRPORTS[l.b] && AIRPORTS[l.a].lat * AIRPORTS[l.b].lat < 0).sort((a, b) => b.n - a.n);
+  const nCross = cross.reduce((s, l) => s + l.n, 0);
+  if (nCross) {
+    cards.push(card('🌐', 'Équateur franchi', fmtInt(nCross), `${nCross > 1 ? 'fois' : 'fois'}, sur ${plural(cross.length, 'trajet', 'trajets')} : ${cross.slice(0, 3).map(l => `${esc(city(l.a))} ↔ ${esc(city(l.b))}`).join(', ')}${cross.length > 3 ? '…' : ''}`,
+      `openRouteOnMap('${cross[0].key}')`));
+  } else {
+    const codes = Object.keys(airportPassages()).filter(c => AIRPORTS[c]);
+    const near = codes.reduce((b, c) => !b || Math.abs(AIRPORTS[c].lat) < Math.abs(AIRPORTS[b].lat) ? c : b, null);
+    if (near) cards.push(card('🌐', 'Équateur franchi', 'pas encore', `Au plus près : ${esc(near)}, ${esc(city(near))}, à ${Math.abs(AIRPORTS[near].lat).toFixed(1)}° ${AIRPORTS[near].lat >= 0 ? 'N' : 'S'}`, `openAirportOnMap('${esc(near)}')`));
+  }
+
+  // 3. The alphabet of airport codes
+  const codes = Object.keys(airportPassages()).filter(c => AIRPORTS[c]);
+  const letters = new Set(codes.map(c => c[0]));
+  const missing = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].filter(x => !letters.has(x));
+  cards.push(card('🔤', 'Alphabet des aéroports', `${letters.size}/26`,
+    missing.length ? `premières lettres des codes déjà collectées. Il manque : ${missing.join(', ')}` : 'toutes les lettres : alphabet complet !', '',
+    `<span class="fun-abc" aria-hidden="true">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(x => `<i class="${letters.has(x) ? 'on' : ''}">${x}</i>`).join('')}</span>`));
+
+  // 4. The same aircraft more than once
+  const byReg = {};
+  dated.forEach(f => { if (f.registration) (byReg[f.registration] = byReg[f.registration] || []).push(f); });
+  const again = Object.entries(byReg).filter(([, l]) => l.length > 1).sort((a, b) => b[1].length - a[1].length || b[1][b[1].length - 1].date.localeCompare(a[1][a[1].length - 1].date));
+  if (again.length) {
+    const [reg, list] = again[0];
+    cards.push(card('🔁', 'Le même avion, plusieurs fois', fmtInt(again.length), `${again.length > 1 ? 'avions pris plusieurs fois' : 'avion pris plusieurs fois'} : ${again.slice(0, 3).map(([r, l]) => `${esc(r)} (${l.length}×${l[0].airline ? ', ' + esc(l[0].airline) : ''})`).join(', ')}. Par exemple ${esc(reg)} le ${list.map(f => formatDate(f.date)).join(' et le ')}`,
+      `openFlightDetail('${list[list.length - 1].id}')`));
+  }
+
+  // 5. Favorite day of the week
+  if (dated.length) {
+    const wd = Array(7).fill(0);
+    dated.forEach(f => wd[new Date(f.date + 'T12:00:00Z').getUTCDay()]++);
+    const max = Math.max(...wd), top = wd.indexOf(max);
+    const order = [1, 2, 3, 4, 5, 6, 0];
+    cards.push(card('📅', 'Jour préféré pour voler', WEEKDAYS[top], `${plural(max, 'vol', 'vols')} le ${WEEKDAYS[top]}, sur ${plural(dated.length, 'vol daté', 'vols datés')}`, '',
+      `<span class="fun-week" aria-hidden="true">${order.map(i => `<span><i style="height:${max ? Math.max(wd[i] ? 8 : 2, Math.round(wd[i] / max * 100)) : 2}%"${i === top ? ' class="on"' : ''}></i><small>${WEEKDAYS[i].slice(0, 2)}</small></span>`).join('')}</span>`));
+  }
+
+  // 6. Night flights (take-off between 22:00 and 04:59, local time)
+  const night = dated.filter(f => { const t = f.departureTime || f.schedDep; if (!t) return false; const h = +t.slice(0, 2); return h >= 22 || h < 5; });
+  if (night.length) {
+    const last = night[night.length - 1];
+    cards.push(card('🌃', 'Vols de nuit', fmtInt(night.length), `${night.length > 1 ? 'décollages' : 'décollage'} entre 22 h et 5 h. Le dernier : ${flightLabel(last)}, à ${esc(last.departureTime || last.schedDep)}`, `openFlightDetail('${last.id}')`));
+  }
+
+  // 7. Most flights in one day
+  if (dated.length) {
+    const byDay = {};
+    dated.forEach(f => (byDay[f.date] = byDay[f.date] || []).push(f));
+    const [day, list] = Object.entries(byDay).sort((a, b) => b[1].length - a[1].length || b[0].localeCompare(a[0]))[0];
+    if (list.length > 1) cards.push(card('⚡', 'Le plus de vols en un jour', fmtInt(list.length), `le ${formatDate(day)} : ${[list[0].from, ...list.map(f => f.to)].map(esc).join(' → ')}`, `openFlightDetail('${list[0].id}')`));
+  }
+
+  // 8. Longest time without flying (only when every flight is dated: the history has no dates)
+  if (!hist && dated.length > 1) {
+    let best = null;
+    for (let i = 1; i < dated.length; i++) {
+      const d = daysBetween(dated[i - 1].arrivalDate || dated[i - 1].date, dated[i].date);
+      if (!best || d > best.d) best = { d, a: dated[i - 1], b: dated[i] };
+    }
+    if (best && best.d > 0) cards.push(card('🏡', 'La plus longue pause', `${fmtInt(best.d)} j`, `sans voler, du ${formatDate(best.a.arrivalDate || best.a.date)} au ${formatDate(best.b.date)}`, `openFlightDetail('${best.b.id}')`));
+  }
+
+  // 9. Travel companions
+  const comp = {};
+  dated.forEach(f => (f.coTravelers || '').split(',').map(s => s.trim()).filter(s => s && !/^seule?$/i.test(s)).forEach(p => {
+    const c = comp[p] = comp[p] || { n: 0, km: 0 }; c.n++; c.km += f.distKm || 0;
+  }));
+  const comps = Object.entries(comp).sort((a, b) => b[1].n - a[1].n);
+  if (comps.length) {
+    const [name, c] = comps[0];
+    cards.push(card('👨‍👧', 'En bonne compagnie', esc(name), `${plural(c.n, 'vol', 'vols')} ensemble sur ${fmtInt(dated.length)}, soit ${fmtInt(c.km)} km${comps.length > 1 ? `. Puis ${comps.slice(1, 3).map(([p, x]) => `${esc(p)} (${x.n})`).join(', ')}` : ''}`, ''));
+  }
+
+  // 10 to 13. Records from the Flightradar24 tracks
+  const tracked = dated.filter(f => f.real);
+  const recCard = (icon, title, list, val, fmt, text) => {
+    const ok = list.filter(f => Number.isFinite(val(f)));
+    if (!ok.length) return;
+    const f = ok.reduce((b, x) => val(x) > val(b) ? x : b);
+    cards.push(card(icon, title, fmt(val(f)), `${text(f)} · d'après ${plural(ok.length, 'vol', 'vols')} avec trajet réel`, `openFlightDetail('${f.id}')`));
+  };
+  const mins = (a, b) => (Date.parse(b) - Date.parse(a)) / 60000;
+  recCard('🐢', 'Le plus long roulage', tracked.filter(f => f.real.offBlock), f => mins(f.real.offBlock, f.real.takeoff), v => `${Math.round(v)} min`,
+    f => `entre la porte et le décollage, à ${esc(city(f.from))} : ${flightLabel(f)}`);
+  recCard('↪️', 'Le plus gros détour', tracked, f => f.real.km / (getDistance(f.from, f.to) || f.real.km) - 1, v => `+${Math.round(v * 100)} %`,
+    f => `de distance en plus que la ligne droite (${fmtInt(f.real.km)} km au lieu de ${fmtInt(getDistance(f.from, f.to))}) : ${flightLabel(f)}`);
+  recCard('🏔️', 'Le plus haut', tracked, f => f.real.maxAltFt, v => `${fmtInt(v)} ft`,
+    f => `soit ${fmtInt(Math.round(f.real.maxAltFt * 0.3048 / 10) * 10)} m d'altitude : ${flightLabel(f)}${f.aircraftType ? ', ' + esc(f.aircraftType) : ''}`);
+  recCard('💨', 'Le plus rapide', tracked, f => f.real.km / (mins(f.real.takeoff, f.real.landing) / 60), v => `${fmtInt(v)} km/h`,
+    f => `de moyenne entre le décollage et l'atterrissage : ${flightLabel(f)}`);
+
+  // New airlines and new aircraft, year by year (remembered flights count when their year and airline are known)
+  const firstAl = {}, firstAc = {};
+  const seeAl = (name, y) => { if (name && y && (!firstAl[name] || y < firstAl[name])) firstAl[name] = y; };
+  dated.forEach(f => { const y = f.date.slice(0, 4); seeAl(f.airline, y); if (f.aircraftType && (!firstAc[f.aircraftType] || y < firstAc[f.aircraftType])) firstAc[f.aircraftType] = y; });
+  routes.forEach(r => (r.known || []).forEach(k => seeAl(k.airline, k.year ? String(k.year) : '')));
+  const newYears = [...new Set([...Object.values(firstAl), ...Object.values(firstAc)])].sort().reverse();
+  const byYearOf = (o, y) => Object.keys(o).filter(k => o[k] === y).sort((a, b) => a.localeCompare(b, 'fr'));
+  const first = newYears[newYears.length - 1];
+  const news = newYears.map(y => {
+    const al = byYearOf(firstAl, y), ac = byYearOf(firstAc, y);
+    return `<li><b>${esc(y)}</b><div>${al.length ? `<p><span>${al.length > 1 ? 'Compagnies' : 'Compagnie'}</span> ${al.map(esc).join(', ')}</p>` : ''}${ac.length ? `<p><span>${ac.length > 1 ? 'Avions' : 'Avion'}</span> ${ac.map(esc).join(', ')}</p>` : ''}${y === first ? '<p class="muted">les premières du carnet</p>' : ''}</div></li>`;
+  }).join('');
+
+  const aps = usedAirportsAll();
+  box.innerHTML = `
+    <div class="st-head">
+      <h1 class="fl-title">Insolite</h1>
+      <span class="muted">${hist ? `${fmtInt(T.n)} vols, historique compris · ${plural(flights.length, 'vol daté', 'vols datés')}` : `${plural(flights.length, 'vol', 'vols')}`}</span>
+    </div>
+    <div class="fun-grid">${cards.join('')}</div>
+    ${aps.length ? `<section class="st-card st-wide">
+      <div class="st-card-head"><h2>Aux quatre coins du monde</h2><span>tous les aéroports du carnet</span></div>
+      <div class="extremes">${extremesHTML(aps)}</div>
+      <p class="muted ext-note">Record possible : l'aéroport le plus éloigné dans cette direction parmi ceux qui ont un code IATA et des vols réguliers (liste OurAirports). Le pourcentage mesure le chemin déjà fait, depuis l'équateur pour le nord et le sud, depuis le méridien de Greenwich pour l'est et l'ouest. À l'est et à l'ouest, les deux records sont aux Fidji, de part et d'autre de la ligne de changement de date : la longitude ne mesure donc pas la distance parcourue.</p>
+    </section>` : ''}
+    ${news ? `<section class="st-card st-wide">
+      <div class="st-card-head"><h2>Nouveautés de chaque année</h2><span>compagnies et avions pris pour la première fois</span></div>
+      <ol class="fun-news">${news}</ol>
+      ${hist ? '<p class="muted st-cov">Compagnies : vols datés et vols de mémoire dont l\'année est connue. Avions : vols datés seulement.</p>' : ''}
+    </section>` : ''}`;
 }
 
 // ═══════════════════════════════════════
