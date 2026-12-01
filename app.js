@@ -211,7 +211,7 @@ function normalizeReal(r) {
   if (!r || typeof r !== 'object') return null;
   const iso = v => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(String(v || '')) ? String(v) : null);
   const x = {
-    offBlock: iso(r.offBlock), takeoff: iso(r.takeoff), landing: iso(r.landing),
+    offBlock: iso(r.offBlock), takeoff: iso(r.takeoff), landing: iso(r.landing), onBlock: iso(r.onBlock),
     km: Number.isFinite(+r.km) && +r.km > 0 ? Math.round(+r.km) : null,
     maxAltFt: Number.isFinite(+r.maxAltFt) && +r.maxAltFt > 0 ? Math.round(+r.maxAltFt) : null,
     fr24: /^[a-z0-9]{6,12}$/i.test(String(r.fr24 || '')) ? String(r.fr24) : null,
@@ -1441,6 +1441,7 @@ async function openFlightDetail(flightId) {
     ${f.notes ? `<div class="detail-notes">📝 ${esc(f.notes)}</div>` : ''}
 
     ${planVsRealHTML(f)}
+    ${lineHTML(f.from, f.to, f.id)}
 
     ${f.photo ? `<div style="margin-top:20px">
       <div class="section-label">📷 Photo du vol</div>
@@ -2051,6 +2052,13 @@ async function loadAirportPhoto(code) {
   el.replaceChildren(img, credit);
 }
 
+// Route panel: aircraft seen and punctuality, both directions together
+function routePunctNote(list) {
+  const types = [...new Set(list.map(f => f.aircraftType).filter(Boolean))];
+  const S = punctStats(list);
+  return (types.length ? `<div class="mp-note">${types.length > 1 ? 'Avions' : 'Avion'} : ${esc(types.join(', '))}.</div>` : '')
+    + (S.nArr ? `<div class="mp-note">Ponctualité (${plural(S.nArr, 'vol', 'vols')} avec trajet réel) : arrivée ${signMin(S.arr)} en moyenne, ${S.onTime} sur ${S.nArr} à l'heure.</div>` : '');
+}
 function showRoutePanel(key) {
   const [a, b] = key.split('-');
   const list = flights.filter(f => routeKey(f.from, f.to) === key).sort(byDateDesc);
@@ -2082,6 +2090,7 @@ function showRoutePanel(key) {
       ${dir && a !== b ? `<div class="mp-note">${leg.n > 1 ? 'Toujours' : 'Vol'} dans le sens ${esc(x)} → ${esc(y)}.</div>` : split}
       ${routeAirlinesNote(leg)}
       ${routeYearsNote(leg)}
+      ${routePunctNote(list)}
       ${list.length ? `<div class="mp-label">Vols saisis</div>${flightRows(list)}` : ''}`, { type: 'route', key });
     return;
   }
@@ -2099,6 +2108,7 @@ function showRoutePanel(key) {
       <div><b>${avg ? fmtDur(avg) : '–'}</b><span>durée moyenne</span></div>
     </div>
     ${airlines.length ? `<div class="mp-note">${esc(airlines.join(', '))}</div>` : ''}
+    ${routePunctNote(list)}
     <div class="mp-label">Vols</div>
     ${flightRows(list)}`, { type: 'route', key });
 }
@@ -2603,6 +2613,7 @@ function renderAnalytics() {
           <span class="mv">${n || ''}</span><span class="mb" style="height:${maxB ? Math.max(n ? 6 : 2, Math.round(n / maxB * 100)) : 2}%"></span><span class="ml">${DIST_BUCKETS[i][2]}</span></div>`).join('')}</div>
     </section>
 
+    ${punctHTML()}
     <div class="st-grid">
       ${rankCard('top-airports', 'Aéroports', 'passages')}</section>
       ${rankCard('top-routes', 'Trajets', 'vols, aller et retour')}</section>
@@ -2651,6 +2662,31 @@ function renderAnalytics() {
       ${bar(n, topAircraft[0][1], 'var(--purple)')}<span class="count">${n}</span></li>`).join('');
   ['top-airports', 'top-routes', 'top-countries', 'top-airlines', 'top-aircraft'].forEach(id => addShowMore(id, 8));
   renderSeatSummary();
+}
+
+// Statistics: punctuality and real flights (Flightradar24 tracks with planned times)
+function punctHTML() {
+  const S = punctStats(flights);
+  const typed = flights.filter(f => f.aircraftType), wide = typed.filter(f => isWideBody(f.aircraftType)).length;
+  if (!S.nArr) return `<section class="st-card st-wide"><div class="st-card-head"><h2>Ponctualité</h2><span>vols réels</span></div>
+      <p class="muted st-cov">Pas encore de vol avec un trajet Flightradar24 et des heures prévues. Ajoutez-les dans la fiche d'un vol.</p></section>`;
+  const tile = (v, t, sub = '') => `<div><b>${v}</b><span>${t}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const w = S.worst;
+  return `<section class="st-card st-wide">
+      <div class="st-card-head"><h2>Ponctualité</h2><span>d'après ${plural(S.nArr, 'vol', 'vols')} avec trajet réel</span></div>
+      <div class="pu-grid">
+        ${tile(`${Math.round(S.onTime / S.nArr * 100)} %`, 'à l\'heure', `${S.onTime} sur ${S.nArr}, arrivée moins de ${ON_TIME_MIN} min après l'heure prévue`)}
+        ${tile(signMin(S.arr), 'à l\'arrivée, en moyenne', 'par rapport à l\'heure prévue')}
+        ${S.dep != null ? tile(signMin(S.dep), 'au départ de la porte, en moyenne', 'par rapport à l\'heure prévue') : ''}
+        ${tile(fmtDur(Math.round(S.lateMin)) || '0 min', 'de retard cumulé', 'à l\'arrivée, vols en retard seulement')}
+        ${S.taxiOut != null ? tile(`${Math.round(S.taxiOut)} min`, 'de roulage avant le décollage', S.taxiIn != null ? `et ${Math.round(S.taxiIn)} min après l'atterrissage` : '') : ''}
+        ${S.detour != null ? tile(`+${Math.round(S.detour * 100)} %`, 'de distance en plus que la ligne droite', S.speed ? `vitesse moyenne ${fmtInt(S.speed)} km/h` : '') : ''}
+      </div>
+      ${w && w.arr > 0 ? `<p class="pu-note">Plus gros retard : <button type="button" class="mp-link" onclick="openFlightDetail('${w.f.id}')">${esc(w.f.from)} → ${esc(w.f.to)}, ${esc([w.f.airline, w.f.flightNumber].filter(Boolean).join(' '))}, ${formatDate(w.f.date)}</button> : ${shortDur(w.arr)} à l'arrivée.</p>` : ''}
+      ${S.airlines.some(a => a.n >= 2) ? `<table class="pr-table pu-table"><thead><tr><th>Compagnie</th><th>Vols</th><th>Arrivée moyenne</th><th>À l'heure</th></tr></thead><tbody>
+        ${S.airlines.filter(a => a.n >= 2).map(a => `<tr><td>${esc(a.a)}</td><td>${a.n}</td><td>${signMin(a.arr)}</td><td>${a.onTime} sur ${a.n}</td></tr>`).join('')}</tbody></table>` : ''}
+      <p class="muted st-cov">Vols datés avec trajet Flightradar24 et heures prévues : ${S.nArr} sur ${plural(flights.length, 'vol daté', 'vols datés')}. Arrivée mesurée à la porte pour ${S.gate} d'entre eux, à l'atterrissage pour les autres.${typed.length ? ` Avions à deux couloirs : ${plural(wide, 'vol', 'vols')} sur ${typed.length} dont l'avion est connu (${Math.round(wide / typed.length * 100)} %).` : ''}</p>
+    </section>`;
 }
 
 // Shows the first items of a list and a button for the rest. The choice is kept while the page is open.
@@ -3306,6 +3342,67 @@ function gapText(min, late = 'de retard', early = 'd\'avance') {
   const v = shortDur(Math.abs(min));
   return min > 0 ? `<span class="gap-late">${v} ${late}</span>` : `<span class="gap-early">${v} ${early}</span>`;
 }
+// ─── Punctuality: one flight with a Flightradar24 track and planned times ───
+// Delays in minutes. Departure: leaving the gate against the planned departure. Arrival: at the gate when the
+// track goes on to it, else the landing, against the planned arrival (a gate time).
+function flightPunct(f) {
+  const r = f.real;
+  if (!r || (!f.schedDep && !f.schedArr)) return null;
+  const tA = AIRPORTS[f.from]?.tz, tB = AIRPORTS[f.to]?.tz;
+  const d = iso => (iso ? new Date(iso) : null);
+  const offBlock = d(r.offBlock), takeoff = d(r.takeoff), landing = d(r.landing), onBlock = d(r.onBlock);
+  const sDep = plannedUTC(f, f.schedDep, tA, offBlock || takeoff), sArr = plannedUTC(f, f.schedArr, tB, onBlock || landing);
+  const mins = (a, b) => (a && b ? Math.round((a - b) / 60000) : null);
+  const gc = getDistance(f.from, f.to), air = mins(landing, takeoff);
+  return {
+    f, dep: mins(offBlock, sDep), arr: mins(onBlock || landing, sArr), atGate: !!onBlock,
+    taxiOut: mins(takeoff, offBlock), taxiIn: mins(onBlock, landing), air, planned: mins(sArr, sDep),
+    detour: gc && r.km ? r.km / gc - 1 : null, speed: r.km && air ? r.km / (air / 60) : null, alt: r.maxAltFt || null
+  };
+}
+const ON_TIME_MIN = 15;   // on time: arrival less than 15 minutes after the planned time (the usual rule, also Flighty's)
+const isWideBody = t => /A3[3-8]\d|A35|A38|7[4-8]7|74\d|76\d|77\d|78\d/.test(String(t || '').replace(/\s/g, ''));
+function punctStats(list) {
+  const P = list.map(flightPunct).filter(Boolean);
+  const avg = (k, l = P) => { const v = l.map(p => p[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const arr = P.filter(p => p.arr != null);
+  const onTime = arr.filter(p => p.arr < ON_TIME_MIN).length;
+  const worst = arr.reduce((w, p) => (!w || p.arr > w.arr ? p : w), null);
+  const byAl = {};
+  arr.forEach(p => { if (p.f.airline) (byAl[p.f.airline] = byAl[p.f.airline] || []).push(p); });
+  const airlines = Object.entries(byAl).map(([a, l]) => ({ a, n: l.length, arr: avg('arr', l), onTime: l.filter(p => p.arr < ON_TIME_MIN).length }))
+    .sort((x, y) => y.n - x.n || x.arr - y.arr);
+  return {
+    P, n: P.length, nArr: arr.length, gate: P.filter(p => p.atGate).length, dep: avg('dep'), arr: avg('arr'), onTime,
+    lateMin: arr.reduce((s, p) => s + Math.max(0, p.arr), 0), worst, taxiOut: avg('taxiOut'), taxiIn: avg('taxiIn'),
+    detour: avg('detour'), speed: avg('speed'), alt: avg('alt'), air: avg('air'), planned: avg('planned'), airlines
+  };
+}
+const signMin = m => (m == null ? '–' : `${m > 0 ? '+' : m < 0 ? '−' : ''}${shortDur(Math.abs(Math.round(m)))}`);
+// "On this line": every dated flight in the same direction, with its punctuality when known
+function lineHTML(from, to, exceptId) {
+  const list = flights.filter(f => f.from === from && f.to === to);
+  if (list.length < 2) return '';
+  const S = punctStats(list);
+  const count = key => { const c = {}; list.forEach(f => { if (f[key]) c[f[key]] = (c[f[key]] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]); };
+  const types = count('aircraftType'), regs = count('registration'), als = count('airline');
+  const fmt = l => l.map(([k, n]) => `${esc(k)}${n > 1 ? ` ×${n}` : ''}`).join(', ');
+  const rows = [];
+  if (als.length) rows.push(['Compagnies', fmt(als)]);
+  if (types.length) rows.push(['Avions', fmt(types)]);
+  if (regs.length) rows.push(['Immatriculations', fmt(regs)]);
+  if (S.nArr >= 2) {
+    rows.push(['Arrivée', `${signMin(S.arr)} en moyenne · ${S.onTime} sur ${S.nArr} à l'heure`]);
+    if (S.dep != null) rows.push(['Départ de la porte', `${signMin(S.dep)} en moyenne`]);
+    if (S.air != null && S.planned != null) rows.push(['Durée', `${fmtDur(Math.round(S.air))} en vol en moyenne, ${fmtDur(Math.round(S.planned))} prévues porte à porte`]);
+    if (S.detour != null) rows.push(['Distance', `+${Math.round(S.detour * 100)} % par rapport à la ligne droite, en moyenne`]);
+  }
+  return `<div style="margin-top:20px">
+      <div class="section-label">🛫 Sur la ligne ${esc(from)} → ${esc(to)}</div>
+      <table class="pr-table line-table"><tbody>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</tbody></table>
+      <div class="pr-legend">${plural(list.length, 'vol daté', 'vols datés')} dans ce sens${S.nArr >= 2 ? `, dont ${S.nArr} avec trajet Flightradar24 et heures prévues` : ''}.</div>
+    </div>`;
+}
 function planVsRealHTML(f) {
   const r = f.real, A = AIRPORTS[f.from], B = AIRPORTS[f.to];
   if (!r && !f.schedDep && !f.schedArr) return '';
@@ -3313,7 +3410,8 @@ function planVsRealHTML(f) {
   const loc = (iso, tz) => iso && tz ? localParts(new Date(iso), tz).time : '–';
   const offBlock = r?.offBlock ? new Date(r.offBlock) : null, takeoff = r ? new Date(r.takeoff) : null, landing = r ? new Date(r.landing) : null;
   const sDep = plannedUTC(f, f.schedDep, tA, offBlock || takeoff);
-  let sArr = plannedUTC(f, f.schedArr, tB, landing);
+  const onBlock = r?.onBlock ? new Date(r.onBlock) : null;
+  let sArr = plannedUTC(f, f.schedArr, tB, onBlock || landing);
   if (sDep && sArr && !landing) while (sArr <= sDep) sArr = new Date(sArr.getTime() + 864e5);
   const mins = (a, b) => (a && b ? Math.round((a - b) / 60000) : null);
   const plannedDur = mins(sArr, sDep), airDur = mins(landing, takeoff);
@@ -3321,7 +3419,8 @@ function planVsRealHTML(f) {
   const rows = [];
   rows.push(['Départ', f.schedDep || '–', r ? `${r.offBlock ? `porte ${loc(r.offBlock, tA)}, ` : ''}décollage ${loc(r.takeoff, tA)}` : '–',
     gapText(mins(offBlock, sDep)) + (offBlock && takeoff ? `<br><span class="muted">roulage ${shortDur(mins(takeoff, offBlock))}</span>` : '')]);
-  rows.push(['Arrivée', f.schedArr || '–', r ? `atterrissage ${loc(r.landing, tB)}` : '–', gapText(mins(landing, sArr))]);
+  rows.push(['Arrivée', f.schedArr || '–', r ? `atterrissage ${loc(r.landing, tB)}${r.onBlock ? `, porte ${loc(r.onBlock, tB)}` : ''}` : '–',
+    gapText(mins(onBlock || landing, sArr)) + (onBlock && landing ? `<br><span class="muted">roulage ${shortDur(mins(onBlock, landing))}</span>` : '')]);
   rows.push(['Durée', plannedDur ? `${fmtDur(plannedDur)} <span class="muted">porte à porte</span>` : '–', airDur ? `${fmtDur(airDur)} <span class="muted">en vol</span>` : '–', '']);
   if (gc || r?.km) rows.push(['Distance', gc ? `${formatDist(gc)} <span class="muted">ligne droite</span>` : '–', r?.km ? `${formatDist(r.km)} <span class="muted">parcourus</span>` : '–',
     gc && r?.km ? `${r.km >= gc ? '+' : ''}${Math.round((r.km / gc - 1) * 100)} % de détour` : '']);
@@ -3331,7 +3430,7 @@ function planVsRealHTML(f) {
       <div class="section-label">🕒 Prévu et réel</div>
       <table class="pr-table"><thead><tr><th></th><th>Prévu</th><th>Réel</th><th>Écart</th></tr></thead>
         <tbody>${rows.map(c => `<tr>${c.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>
-      <div class="pr-legend">Heures locales de chaque aéroport. Réel : d'après le trajet Flightradar24${r?.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte, quelques minutes après l'atterrissage.</div>
+      <div class="pr-legend">Heures locales de chaque aéroport. Réel : d'après le trajet Flightradar24${r?.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte : l'écart se mesure à la porte quand le trajet va jusqu'à elle, sinon à l'atterrissage.</div>
       ${r?.track ? '<div class="pr-track" id="pr-track"><div class="detail-photo-msg" style="padding:16px">Chargement du trajet…</div></div><div class="pr-legend">Trait plein : trajet réel. Pointillés : ligne droite entre les aéroports.</div>' : ''}
     </div>`;
 }
@@ -3402,9 +3501,12 @@ function parseFlightradarCSV(text) {
   const offBlock = startMove > 0 && startMove <= firstAir ? pts[startMove].t : null;
   // Landing: the first point on the ground after the last airborne one, else the last airborne point
   const landing = pts[lastAir + 1] ? pts[lastAir + 1].t : pts[lastAir].t;
+  // Arrival at the gate: the last move on the ground after landing, when the track goes on to the gate
+  const ground = pts.slice(lastAir + 1), moving = ground.filter(p => p.spd > 2);
+  const onBlock = ground.length >= 10 && moving.length && moving[moving.length - 1].t - landing >= 120 ? moving[moving.length - 1].t : null;
   let km = 0;
   for (let i = 1; i < air.length; i++) km += haversineKm(air[i - 1].lat, air[i - 1].lon, air[i].lat, air[i].lon);
-  return { pts, air, offBlock, takeoff: air[0].t, landing, km, maxAltFt: Math.max(...air.map(p => p.alt)) };
+  return { pts, air, offBlock, takeoff: air[0].t, landing, onBlock, km, maxAltFt: Math.max(...air.map(p => p.alt)) };
 }
 function haversineKm(la1, lo1, la2, lo2) {
   const a = Math.sin((la2 - la1) * D2R / 2) ** 2 + Math.cos(la1 * D2R) * Math.cos(la2 * D2R) * Math.sin((lo2 - lo1) * D2R / 2) ** 2;
@@ -3480,6 +3582,7 @@ async function readFlightradarCSV(input) {
   const t0 = tr.air[0].t;
   pendingTrack = {
     real: { offBlock: tr.offBlock ? isoUTC(tr.offBlock) : null, takeoff: isoUTC(tr.takeoff), landing: isoUTC(tr.landing),
+      onBlock: tr.onBlock ? isoUTC(tr.onBlock) : null,
       km: Math.round(tr.km), maxAltFt: tr.maxAltFt, fr24: m ? m[2].toLowerCase() : null, track: null },
     file: { source: 'Flightradar24', fr24: m ? m[2].toLowerCase() : null, flight: m ? m[1].toUpperCase() : null, from, to,
       takeoff: isoUTC(tr.takeoff), columns: ['lat', 'lon', 'altFt', 'sec'],
