@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-01.3">
+  <meta name="app-version" content="2026-12-01.4">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -328,14 +328,25 @@
     .fun-week i{display:block;width:100%;max-width:22px;border-radius:4px 4px 2px 2px;background:var(--bg3);}
     .fun-week i.on{background:var(--accent);}
     .fun-week small{font-size:10px;color:var(--text3);}
-    .fun-news{list-style:none;display:flex;flex-direction:column;}
-    .fun-news li{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:10px 0;border-top:1px dashed var(--border);}
-    .fun-news li:first-child{border-top:none;}
-    .fun-news b{font:600 18px var(--mono);color:var(--accent2);}
-    .fun-news p{font-size:13px;line-height:1.45;}
+    .nt{display:flex;flex-direction:column;}
+    .nt-row{display:grid;grid-template-columns:72px 1.1fr 1.2fr 1fr 1.1fr 1.2fr;gap:12px;padding:12px 0;border-top:1px dashed var(--border);align-items:start;}
+    .nt-head{border-top:none;padding-top:0;font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;}
+    .nt-year{font:600 18px var(--mono);color:var(--accent2);line-height:1.2;}
+    .nt-year small{display:block;font:400 11px var(--sans);color:var(--text3);margin-top:2px;}
+    .nt-cell{display:flex;flex-wrap:wrap;gap:4px;min-width:0;}
+    .nt-empty{color:var(--border);}
+    .nt-tag{font-size:12px;line-height:1.3;background:var(--bg3);border-radius:999px;padding:3px 9px;color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .nt-tag b{font:600 11px var(--mono);color:var(--accent2);}
+    .nt-route{font:500 11px var(--mono);}
+    .nt-tag.fun-maybe{background:transparent;border:1px dashed var(--border);color:var(--text3);}
+    .nt-tag.fun-maybe b{color:var(--text3);}
+    @media(max-width:760px){
+      .nt-head{display:none;}
+      .nt-row{grid-template-columns:1fr;gap:8px;}
+      .nt-cell::before{content:attr(data-label);display:block;width:100%;font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;}
+      .nt-empty{display:none;}
+    }
     .fun-maybe{font-style:normal;color:var(--text3);}
-    .fun-news abbr{text-decoration:none;}
-    .fun-news p span{font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-right:6px;}
 
     /* Map */
     #map-container{position:relative;isolation:isolate;border-radius:18px;overflow:hidden;border:1px solid var(--border);}

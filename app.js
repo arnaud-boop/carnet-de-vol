@@ -2448,10 +2448,25 @@ function renderFun() {
   const see = (k, key, y) => { if (key && y && (!firstSeen[k][key] || y < firstSeen[k][key])) firstSeen[k][key] = y; };
   const seePlaces = (a, b, y) => {
     see('route', routeKey(a, b), y);
-    [a, b].forEach(c => { see('airport', c, y); see('country', AIRPORTS[c]?.country, y); });
+    [a, b].forEach(c => see('airport', c, y));
   };
+  // Countries: the year of the first stay (as in the Passport, a connection left the same day is not a stay)
+  const info = countryInfo(), stopCC = new Set(info.stopover.map(r => r.cc)), homeCC = AIRPORTS[homeAirport()]?.country;
+  info.trips.forEach(t => t.flights.forEach((f, i) => {
+    const next = t.flights[i + 1];
+    if (!(next && next.from === f.to && next.date === arrivalDay(f))) see('country', AIRPORTS[f.to]?.country, arrivalDay(f).slice(0, 4));
+    if (i === 0) see('country', AIRPORTS[f.from]?.country, f.date.slice(0, 4));
+  }));
+  memoryTrips.forEach(t => t.legs.forEach((l, i) => {
+    const y = String(l.date ? l.date.slice(0, 4) : l.year || t.year);
+    if (!l.connection) see('country', AIRPORTS[l.to]?.country, y);
+    if (i === 0) see('country', AIRPORTS[l.from]?.country, y);
+  }));
   dated.forEach(f => { const y = f.date.slice(0, 4); seePlaces(f.from, f.to, y); see('airline', f.airline, y); see('aircraft', f.aircraftType, y); });
   routes.forEach(r => (r.known || []).forEach(k => { if (k.year) { seePlaces(r.from, r.to, String(k.year)); see('airline', k.airline, String(k.year)); } }));
+  // The home country counts from the first flight; countries only seen in a connection are left out
+  if (homeCC) see('country', homeCC, [...Object.values(firstSeen.airport)].sort()[0]);
+  Object.keys(firstSeen.country).forEach(cc => { if (stopCC.has(cc)) delete firstSeen.country[cc]; });
   // With a history: flights without a year could be older, so their places and airlines may have come earlier
   const maybe = Object.fromEntries(KINDS.map(([k]) => [k, new Set()]));
   routes.forEach(r => {
@@ -2463,17 +2478,25 @@ function renderFun() {
     Object.keys(r.airlineMix || {}).forEach(a => maybe.airline.add(a));
   });
   Object.values(airportAirlines).forEach(list => list.forEach(a => maybe.airline.add(a)));
-  const label = (k, key) => k === 'country' ? `${countryFlag(key)} ${esc(countryName(key))}`
-    : k === 'route' ? esc(key.replace('-', '–')) : k === 'airport' ? `<abbr title="${esc(city(key))}">${esc(key)}</abbr>` : esc(key);
+  const tag = (k, key) => {
+    const m = maybe[k].has(key);
+    if (m) nMaybe++;
+    const text = k === 'country' ? `${countryFlag(key)} ${esc(countryName(key))}`
+      : k === 'route' ? `${esc(key.split('-')[0])} ↔ ${esc(key.split('-')[1])}`
+      : k === 'airport' ? `<b>${esc(key)}</b> ${esc(city(key))}` : esc(key);
+    return `<span class="nt-tag nt-${k}${m ? ' fun-maybe' : ''}"${m ? ' title="Peut-être plus tôt : l\'historique a aussi des vols sans année"' : ''}>${text}</span>`;
+  };
   const newYears = [...new Set(KINDS.flatMap(([k]) => Object.values(firstSeen[k])))].sort().reverse();
   const first = newYears[newYears.length - 1];
   let nMaybe = 0;
-  const news = newYears.map(y => `<li><b>${esc(y)}</b><div>${KINDS.map(([k, one, many]) => {
-      const items = Object.keys(firstSeen[k]).filter(x => firstSeen[k][x] === y)
-        .sort((a, b) => (k === 'country' ? countryName(a).localeCompare(countryName(b), 'fr') : a.localeCompare(b, 'fr')));
-      if (!items.length) return '';
-      return `<p><span>${items.length > 1 ? many : one}</span> ${items.map(x => { const m = maybe[k].has(x); if (m) nMaybe++; return m ? `<em class="fun-maybe">${label(k, x)}</em>` : label(k, x); }).join(', ')}</p>`;
-    }).join('')}${y === first ? '<p class="muted">les premières du carnet</p>' : ''}</div></li>`).join('');
+  const news = newYears.map(y => `<div class="nt-row" role="row">
+      <div class="nt-year" role="rowheader">${esc(y)}${y === first ? '<small>les premières</small>' : ''}</div>
+      ${KINDS.map(([k, one, many]) => {
+        const items = Object.keys(firstSeen[k]).filter(x => firstSeen[k][x] === y)
+          .sort((a, b) => (k === 'country' ? countryName(a).localeCompare(countryName(b), 'fr') : a.localeCompare(b, 'fr')));
+        return `<div class="nt-cell${items.length ? '' : ' nt-empty'}" role="cell" data-label="${items.length > 1 ? many : one}">${items.length ? items.map(x => tag(k, x)).join('') : '–'}</div>`;
+      }).join('')}
+    </div>`).join('');
   const unknownYear = KINDS.slice(0, 3).map(([k, , many]) => {
     const all = k === 'route' ? routes.map(r => routeKey(r.from, r.to)) : k === 'airport' ? routes.flatMap(r => [r.from, r.to]) : routes.flatMap(r => [r.from, r.to]).map(c => AIRPORTS[c]?.country).filter(Boolean);
     const n = new Set(all.filter(x => !firstSeen[k][x])).size;
@@ -2493,9 +2516,12 @@ function renderFun() {
       <p class="muted ext-note">Record possible : l'aéroport le plus éloigné dans cette direction parmi ceux qui ont un code IATA et des vols réguliers (liste OurAirports). Le pourcentage mesure le chemin déjà fait, depuis l'équateur pour le nord et le sud, depuis le méridien de Greenwich pour l'est et l'ouest. À l'est et à l'ouest, les deux records sont aux Fidji, de part et d'autre de la ligne de changement de date : la longitude ne mesure donc pas la distance parcourue.</p>
     </section>` : ''}
     ${news ? `<section class="st-card st-wide">
-      <div class="st-card-head"><h2>Nouveautés de chaque année</h2><span>pays, aéroports, trajets, compagnies et avions pour la première fois</span></div>
-      <ol class="fun-news">${news}</ol>
-      ${hist ? `<p class="muted st-cov">Vols datés, et vols de mémoire dont l'année est connue. Avions : vols datés seulement.${nMaybe ? ' <em class="fun-maybe">En gris</em> : peut-être plus tôt, car l\'historique de l\'Excel contient aussi des vols sans année vers ce pays, cet aéroport, sur ce trajet ou avec cette compagnie.' : ''}${unknownYear.length ? ` Encore sans année : ${unknownYear.join(', ')}.` : ''} Ces années se mettent à jour toutes seules quand des vols ou des souvenirs datés sont ajoutés.</p>` : ''}
+      <div class="st-card-head"><h2>Nouveautés de chaque année</h2><span>pour la première fois</span></div>
+      <div class="nt" role="table" aria-label="Nouveautés de chaque année">
+        <div class="nt-row nt-head" role="row"><div role="columnheader">Année</div>${KINDS.map(([, , many]) => `<div role="columnheader">${many}</div>`).join('')}</div>
+        ${news}
+      </div>
+      ${hist ? `<p class="muted st-cov">Vols datés, et vols de mémoire dont l'année est connue. Pays : l'année du premier séjour (les pays vus seulement en correspondance ne comptent pas). Avions : vols datés seulement.${nMaybe ? ' <span class="nt-tag fun-maybe">En pointillés</span> : peut-être plus tôt, car l\'historique de l\'Excel contient aussi des vols sans année vers ce pays, cet aéroport, sur ce trajet ou avec cette compagnie.' : ''}${unknownYear.length ? ` Encore sans année : ${unknownYear.join(', ')}.` : ''} Ces années se mettent à jour toutes seules quand des vols ou des souvenirs datés sont ajoutés.</p>` : ''}
     </section>` : ''}`;
 }
 
