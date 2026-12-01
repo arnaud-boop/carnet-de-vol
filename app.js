@@ -698,13 +698,23 @@ function showView(name) {
   setTimeout(updateNavFade, 300);
 }
 // A fade on the side of the tab bar where more tabs are hidden
-function updateNavFade() {
-  const nav = document.querySelector('nav');
-  if (!nav) return;
-  nav.classList.toggle('more-right', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2);
-  nav.classList.toggle('more-left', nav.scrollLeft > 2);
+function scrollFade(el) {
+  if (!el) return;
+  el.classList.toggle('more-right', el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  el.classList.toggle('more-left', el.scrollLeft > 2);
 }
-document.querySelector('nav')?.addEventListener('scroll', updateNavFade, { passive: true });
+// A row of pills that scrolls (phone): show the selected one, then the fades
+function pillsInView(row) {
+  if (!row) return;
+  requestAnimationFrame(() => {
+    const on = row.querySelector('.pill.on');
+    if (on && row.scrollWidth > row.clientWidth) row.scrollLeft = on.offsetLeft - row.offsetLeft - 16;
+    scrollFade(row);
+  });
+}
+function updateNavFade() { [document.querySelector('nav'), ...document.querySelectorAll('.pills')].forEach(scrollFade); }
+// 'scroll' does not bubble: listened to on the way down, for the tab bar and every row of pills
+document.addEventListener('scroll', e => { if (e.target.matches?.('nav, .pills')) scrollFade(e.target); }, { capture: true, passive: true });
 window.addEventListener('resize', updateNavFade);
 setTimeout(updateNavFade, 0);
 function renderAll() {
@@ -1800,6 +1810,7 @@ function renderMapHeader() {
   if (mapYear && !years.includes(mapYear)) mapYear = '';
   $('map-years').hidden = !years.length;
   $('map-years').innerHTML = ['', ...years].map(y => `<button type="button" class="pill${y === mapYear ? ' on' : ''}" data-map-year="${esc(y)}" aria-pressed="${y === mapYear}">${y ? esc(y) : hasHistory() ? 'Tout, historique compris' : 'Toutes les années'}</button>`).join('');
+  pillsInView($('map-years'));
 
 }
 
@@ -2252,6 +2263,7 @@ function renderJournal() {
   const nFlights = trips.reduce((s, t) => s + t.flights.length, 0);
   $('journal-summary').textContent = `${plural(trips.length, 'voyage', 'voyages')} · ${plural(nFlights, 'vol', 'vols')}${journalYear ? ' en ' + journalYear : ''}`;
   $('journal-years').innerHTML = ['', ...years].map(y => `<button type="button" class="pill${y === journalYear ? ' on' : ''}" data-journal-year="${esc(y)}" aria-pressed="${y === journalYear}">${y ? esc(y) : 'Toutes les années'}</button>`).join('');
+  pillsInView($('journal-years'));
 
   const byYear = {};
   trips.forEach(t => { const y = t.year || t.start.slice(0, 4); (byYear[y] = byYear[y] || []).push(t); });
