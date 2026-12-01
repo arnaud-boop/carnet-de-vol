@@ -2440,18 +2440,45 @@ function renderFun() {
   recCard('💨', 'Le plus rapide', tracked, f => f.real.km / (mins(f.real.takeoff, f.real.landing) / 60), v => `${fmtInt(v)} km/h`,
     f => `de moyenne entre le décollage et l'atterrissage : ${flightLabel(f)}`);
 
-  // New airlines and new aircraft, year by year (remembered flights count when their year and airline are known)
-  const firstAl = {}, firstAc = {};
-  const seeAl = (name, y) => { if (name && y && (!firstAl[name] || y < firstAl[name])) firstAl[name] = y; };
-  dated.forEach(f => { const y = f.date.slice(0, 4); seeAl(f.airline, y); if (f.aircraftType && (!firstAc[f.aircraftType] || y < firstAc[f.aircraftType])) firstAc[f.aircraftType] = y; });
-  routes.forEach(r => (r.known || []).forEach(k => seeAl(k.airline, k.year ? String(k.year) : '')));
-  const newYears = [...new Set([...Object.values(firstAl), ...Object.values(firstAc)])].sort().reverse();
-  const byYearOf = (o, y) => Object.keys(o).filter(k => o[k] === y).sort((a, b) => a.localeCompare(b, 'fr'));
+  // Firsts, year by year: countries, airports, routes, airlines and aircraft seen for the first time.
+  // Dated flights, and remembered flights of the history when their year is known. Recomputed from the data:
+  // flights added later (dated or remembered) move these years by themselves.
+  const KINDS = [['country', 'Pays', 'Pays'], ['airport', 'Aéroport', 'Aéroports'], ['route', 'Trajet', 'Trajets'], ['airline', 'Compagnie', 'Compagnies'], ['aircraft', 'Avion', 'Avions']];
+  const firstSeen = Object.fromEntries(KINDS.map(([k]) => [k, {}]));
+  const see = (k, key, y) => { if (key && y && (!firstSeen[k][key] || y < firstSeen[k][key])) firstSeen[k][key] = y; };
+  const seePlaces = (a, b, y) => {
+    see('route', routeKey(a, b), y);
+    [a, b].forEach(c => { see('airport', c, y); see('country', AIRPORTS[c]?.country, y); });
+  };
+  dated.forEach(f => { const y = f.date.slice(0, 4); seePlaces(f.from, f.to, y); see('airline', f.airline, y); see('aircraft', f.aircraftType, y); });
+  routes.forEach(r => (r.known || []).forEach(k => { if (k.year) { seePlaces(r.from, r.to, String(k.year)); see('airline', k.airline, String(k.year)); } }));
+  // With a history: flights without a year could be older, so their places and airlines may have come earlier
+  const maybe = Object.fromEntries(KINDS.map(([k]) => [k, new Set()]));
+  routes.forEach(r => {
+    const undated = r.count - (r.known || []).filter(k => k.year).reduce((t, k) => t + k.n, 0);
+    if (undated <= 0) return;
+    maybe.route.add(routeKey(r.from, r.to));
+    [r.from, r.to].forEach(c => { maybe.airport.add(c); if (AIRPORTS[c]?.country) maybe.country.add(AIRPORTS[c].country); });
+    if (r.airline) maybe.airline.add(r.airline);
+    Object.keys(r.airlineMix || {}).forEach(a => maybe.airline.add(a));
+  });
+  Object.values(airportAirlines).forEach(list => list.forEach(a => maybe.airline.add(a)));
+  const label = (k, key) => k === 'country' ? `${countryFlag(key)} ${esc(countryName(key))}`
+    : k === 'route' ? esc(key.replace('-', '–')) : k === 'airport' ? `<abbr title="${esc(city(key))}">${esc(key)}</abbr>` : esc(key);
+  const newYears = [...new Set(KINDS.flatMap(([k]) => Object.values(firstSeen[k])))].sort().reverse();
   const first = newYears[newYears.length - 1];
-  const news = newYears.map(y => {
-    const al = byYearOf(firstAl, y), ac = byYearOf(firstAc, y);
-    return `<li><b>${esc(y)}</b><div>${al.length ? `<p><span>${al.length > 1 ? 'Compagnies' : 'Compagnie'}</span> ${al.map(esc).join(', ')}</p>` : ''}${ac.length ? `<p><span>${ac.length > 1 ? 'Avions' : 'Avion'}</span> ${ac.map(esc).join(', ')}</p>` : ''}${y === first ? '<p class="muted">les premières du carnet</p>' : ''}</div></li>`;
-  }).join('');
+  let nMaybe = 0;
+  const news = newYears.map(y => `<li><b>${esc(y)}</b><div>${KINDS.map(([k, one, many]) => {
+      const items = Object.keys(firstSeen[k]).filter(x => firstSeen[k][x] === y)
+        .sort((a, b) => (k === 'country' ? countryName(a).localeCompare(countryName(b), 'fr') : a.localeCompare(b, 'fr')));
+      if (!items.length) return '';
+      return `<p><span>${items.length > 1 ? many : one}</span> ${items.map(x => { const m = maybe[k].has(x); if (m) nMaybe++; return m ? `<em class="fun-maybe">${label(k, x)}</em>` : label(k, x); }).join(', ')}</p>`;
+    }).join('')}${y === first ? '<p class="muted">les premières du carnet</p>' : ''}</div></li>`).join('');
+  const unknownYear = KINDS.slice(0, 3).map(([k, , many]) => {
+    const all = k === 'route' ? routes.map(r => routeKey(r.from, r.to)) : k === 'airport' ? routes.flatMap(r => [r.from, r.to]) : routes.flatMap(r => [r.from, r.to]).map(c => AIRPORTS[c]?.country).filter(Boolean);
+    const n = new Set(all.filter(x => !firstSeen[k][x])).size;
+    return n ? `${n} ${many.toLowerCase()}` : '';
+  }).filter(Boolean);
 
   const aps = usedAirportsAll();
   box.innerHTML = `
@@ -2466,9 +2493,9 @@ function renderFun() {
       <p class="muted ext-note">Record possible : l'aéroport le plus éloigné dans cette direction parmi ceux qui ont un code IATA et des vols réguliers (liste OurAirports). Le pourcentage mesure le chemin déjà fait, depuis l'équateur pour le nord et le sud, depuis le méridien de Greenwich pour l'est et l'ouest. À l'est et à l'ouest, les deux records sont aux Fidji, de part et d'autre de la ligne de changement de date : la longitude ne mesure donc pas la distance parcourue.</p>
     </section>` : ''}
     ${news ? `<section class="st-card st-wide">
-      <div class="st-card-head"><h2>Nouveautés de chaque année</h2><span>compagnies et avions pris pour la première fois</span></div>
+      <div class="st-card-head"><h2>Nouveautés de chaque année</h2><span>pays, aéroports, trajets, compagnies et avions pour la première fois</span></div>
       <ol class="fun-news">${news}</ol>
-      ${hist ? '<p class="muted st-cov">Compagnies : vols datés et vols de mémoire dont l\'année est connue. Avions : vols datés seulement.</p>' : ''}
+      ${hist ? `<p class="muted st-cov">Vols datés, et vols de mémoire dont l'année est connue. Avions : vols datés seulement.${nMaybe ? ' <em class="fun-maybe">En gris</em> : peut-être plus tôt, car l\'historique de l\'Excel contient aussi des vols sans année vers ce pays, cet aéroport, sur ce trajet ou avec cette compagnie.' : ''}${unknownYear.length ? ` Encore sans année : ${unknownYear.join(', ')}.` : ''} Ces années se mettent à jour toutes seules quand des vols ou des souvenirs datés sont ajoutés.</p>` : ''}
     </section>` : ''}`;
 }
 
