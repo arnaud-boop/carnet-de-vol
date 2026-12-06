@@ -32,6 +32,7 @@ let routes = [];                      // history without dates: { from, to, coun
                                       // known: [{ airline, year, n }] flights Arnaud remembers (they win over the deduction)
 let airlinesList = [];                // airlines of the history, without counts
 let airportAirlines = {};             // history: airport code -> airlines taken there
+let homes = [];                       // where the person lived: [{ from: 'YYYY-MM-DD', airport: 'CDG' }], oldest first (optional)
 let memoryTrips = [];                 // history: trips Arnaud remembers, flight by flight, without dates (Journal only)
 let historyUntil = '';                // last day covered by the history (YYYY-MM-DD)
 let countryStatus = {};               // passport: country code -> 'visited' | 'stopover' | 'land'
@@ -265,6 +266,8 @@ function applyDoc(doc) {
     return x;
   }).filter(r => /^[A-Z0-9]{3,4}$/.test(r.from) && /^[A-Z0-9]{3,4}$/.test(r.to) && r.count > 0);
   airlinesList = (Array.isArray(obj.airlines) ? obj.airlines : []).map(s => String(s || '').trim()).filter(Boolean);
+  homes = (Array.isArray(obj.homes) ? obj.homes : []).filter(h => /^\d{4}-\d{2}-\d{2}$/.test(h?.from || '') && /^[A-Z0-9]{3,4}$/.test(h?.airport || ''))
+    .map(h => ({ from: h.from, airport: h.airport, ...(h.note ? { note: String(h.note) } : {}) })).sort((a, b) => a.from.localeCompare(b.from));
   memoryTrips = (Array.isArray(obj.memoryTrips) ? obj.memoryTrips : []).map(t => ({
     title: String(t?.title || '').trim(), when: String(t?.when || '').trim(), note: String(t?.note || '').trim(),
     year: Number.isInteger(t?.year) ? t.year : null, sort: /^\d{4}(-\d{2})?$/.test(t?.sort || '') ? t.sort : '',
@@ -315,6 +318,7 @@ function buildDoc() {
     }) }));
     if (historyUntil) doc.historyUntil = historyUntil;
   }
+  if (homes.length) doc.homes = homes;
   const cs = Object.keys(countryStatus).sort();
   if (cs.length) doc.countryStatus = Object.fromEntries(cs.map(cc => [cc, countryStatus[cc]]));
   return doc;
@@ -661,7 +665,7 @@ async function switchCarnet(name) {
   try { history.replaceState(null, '', location.pathname + location.search + '#' + name); } catch (e) {}
   if (name === carnet) { updateCarnetUI(); return; }
   carnet = name;
-  flights = []; routes = []; airlinesList = []; airportAirlines = {}; memoryTrips = []; historyUntil = ''; countryStatus = {}; dataSha = null;
+  flights = []; routes = []; airlinesList = []; airportAirlines = {}; memoryTrips = []; homes = []; historyUntil = ''; countryStatus = {}; dataSha = null;
   mapYear = ''; journalYear = ''; fittedFor = '';
   closeMapPanel();
   $('search-input').value = ''; $('filter-year').value = ''; $('filter-class').value = '';
@@ -759,7 +763,7 @@ function countryInfo() {
   if (hist) flights.forEach(f => countries(f).forEach(cc => touch(cc, f.date, -1, false)));
   trips.forEach((t, ti) => t.flights.forEach((f, i) => {
     const next = t.flights[i + 1];
-    const transit = next && next.from === f.to && next.date === arrivalDay(f);
+    const transit = isConnection(f, next);
     touch(AIRPORTS[f.to]?.country, arrivalDay(f), ti, !transit, hist ? 0 : 1);
     if (i === 0 && f.from !== home) touch(AIRPORTS[f.from]?.country, f.date, ti, true, hist ? 0 : 1);
   }));
@@ -2161,30 +2165,55 @@ function showRoutePanel(key) {
 // reached is a connection ("via"), not a destination.
 function daysBetween(a, b) { return Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 86400000); }
 function arrivalDay(f) { return f.arrivalDate || f.date; }
+// A connection: the next flight leaves the same airport the same day, or less than 12 hours after landing
+// (a connection over midnight, as in Doha from 23:30 to 02:20). Times are local; without them, the same day only.
+function isConnection(f, next) {
+  if (!next || next.from !== f.to) return false;
+  if (next.date === arrivalDay(f)) return true;
+  const arr = f.arrivalTime || f.schedArr, dep = next.departureTime || next.schedDep;
+  if (!arr || !dep) return false;
+  const h = (Date.parse(`${next.date}T${dep}:00Z`) - Date.parse(`${arrivalDay(f)}T${arr}:00Z`)) / 3600000;
+  return h >= 0 && h < 12;
+}
 
+// Home is a city, and it can change over the years (Arnaud: Paris, then Oslo): the city most used by the dated
+// flights within a year around a given day. Its airports (CDG and ORY for Paris) all count as home.
+function homeCityAt(date, sorted) {
+  // The homes written in the logbook come first: the last one that started before this day
+  if (homes.length) {
+    const h = [...homes].reverse().find(x => x.from <= date) || homes[0];
+    return city(h.airport);
+  }
+  const t = Date.parse(date + 'T12:00:00Z'), counts = {};
+  sorted.forEach(f => {
+    if (Math.abs(Date.parse(f.date + 'T12:00:00Z') - t) > 365 * 864e5) return;
+    [f.from, f.to].forEach(c => { const k = city(c); counts[k] = (counts[k] || 0) + 1; });
+  });
+  return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || '';
+}
 function buildTrips() {
-  const counts = {};
-  flights.forEach(f => [f.from, f.to].forEach(c => { counts[c] = (counts[c] || 0) + 1; }));
-  const home = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
   const sorted = [...flights].sort((a, b) => (a.date + a.departureTime).localeCompare(b.date + b.departureTime));
+  const homeOf = new Map(sorted.map(f => [f, homeCityAt(f.date, sorted)]));
+  const isHome = (code, f) => city(code) === homeOf.get(f);
   const trips = [];
   let cur = null;
   sorted.forEach(f => {
     const last = cur && cur[cur.length - 1];
-    if (!last || last.to === home || f.from === home || daysBetween(arrivalDay(last), f.date) > 45) { cur = []; trips.push(cur); }
+    if (!last || isHome(last.to, last) || isHome(f.from, f) || daysBetween(arrivalDay(last), f.date) > 45) { cur = []; trips.push(cur); }
     cur.push(f);
   });
   return trips.map(list => {
+    const homeCity = homeOf.get(list[0]);
     const places = [], via = [], stops = [];
     list.forEach((f, i) => {
-      if (f.to === home) return;
+      if (city(f.to) === homeCity) return;
       const next = list[i + 1];
-      const transit = next && next.from === f.to && next.date === arrivalDay(f);
+      const transit = isConnection(f, next);
       const name = city(f.to);
       if (transit) { if (!via.includes(name)) via.push(name); }
       else if (!places.includes(name)) { places.push(name); stops.push(f.to); }
     });
-    if (!places.length) list.forEach(f => { if (f.from !== home && !places.includes(city(f.from))) { places.push(city(f.from)); stops.push(f.from); } });
+    if (!places.length) list.forEach(f => { if (city(f.from) !== homeCity && !places.includes(city(f.from))) { places.push(city(f.from)); stops.push(f.from); } });
     const finalVia = via.filter(v => !places.includes(v));
     const countries = [...new Set(stops.map(c => AIRPORTS[c]?.country).filter(Boolean))];
     const people = [...new Set(list.flatMap(f => (f.coTravelers || '').split(',').map(p => p.trim()).filter(Boolean)))];
@@ -2205,7 +2234,7 @@ function itineraryHTML(list) {
     if (i === 0) parts.push(`<span>${esc(f.from)}</span>`);
     else if (list[i - 1].to !== f.from) parts.push('<em>…</em>', `<span>${esc(f.from)}</span>`);
     const next = list[i + 1];
-    const transit = next && next.from === f.to && next.date === arrivalDay(f);
+    const transit = isConnection(f, next);
     parts.push(`<span class="${transit ? 'via' : ''}"${transit ? ' title="Correspondance"' : ''}>${esc(f.to)}</span>`);
   });
   return parts.join('<i aria-hidden="true">→</i>');
@@ -2495,7 +2524,7 @@ function renderFun() {
   const info = countryInfo(), stopCC = new Set(info.stopover.map(r => r.cc)), homeCC = AIRPORTS[homeAirport()]?.country;
   info.trips.forEach(t => t.flights.forEach((f, i) => {
     const next = t.flights[i + 1];
-    if (!(next && next.from === f.to && next.date === arrivalDay(f))) see('country', AIRPORTS[f.to]?.country, arrivalDay(f).slice(0, 4));
+    if (!(isConnection(f, next))) see('country', AIRPORTS[f.to]?.country, arrivalDay(f).slice(0, 4));
     if (i === 0) see('country', AIRPORTS[f.from]?.country, f.date.slice(0, 4));
   }));
   memoryTrips.forEach(t => t.legs.forEach((l, i) => {
