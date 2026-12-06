@@ -1879,6 +1879,33 @@ function flightRows(list, here) {
   }).join('')}</ul>`;
 }
 const byDateDesc = (a, b) => (b.date + b.departureTime).localeCompare(a.date + a.departureTime);
+// Remembered flights (history) on a route or at an airport, most recent first; a click opens the trip in the Journal
+function memoryLegs(test) {
+  const out = [];
+  memoryTrips.forEach(t => t.legs.forEach(l => {
+    const y = String(l.date ? l.date.slice(0, 4) : l.year || t.year);
+    if (test(l) && (!mapYear || mapYear === y)) out.push({ t, l, sort: l.date || `${y}-${String(l.month || 0).padStart(2, '0')}` });
+  }));
+  return out.sort((a, b) => b.sort.localeCompare(a.sort));
+}
+function memoryRows(items, here) {
+  return `<ul class="mp-flights">${items.map(({ t, l }) => {
+    const code = c => `<span class="${c === here ? 'mp-here' : ''}">${esc(c)}</span>`;
+    const when = l.date ? formatDate(l.date) : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || t.year}`;
+    return `<li><button type="button" data-memory-trip="${esc(tripKey({ memory: true, year: t.year, title: t.title, flights: t.legs }))}" data-memory-year="${esc(String(t.year))}">
+      <span class="mp-date">${esc(when)}</span>
+      <span class="mp-route">${code(l.from)} → ${code(l.to)}</span>
+      <span class="mp-meta">${esc([l.airline, t.title].filter(Boolean).join(' · '))}${l.date ? '' : ' · de mémoire'}</span>
+    </button></li>`;
+  }).join('')}</ul>`;
+}
+// Opens a remembered trip in the Journal, unfolded
+function openMemoryTrip(key, year) {
+  openTrips.add(key);
+  journalYear = year || '';
+  showView('journal');
+  requestAnimationFrame(() => document.querySelector(`#journal .j-trip[data-trip="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'start' }));
+}
 
 function openMapPanel(html, sel) {
   mapSelection = sel;
@@ -1981,7 +2008,8 @@ function showAirportPanelHistory(code, ap, list) {
       : `<button type="button" class="mp-chip" data-route="${esc(x.key)}"><b>${arrow(x)}${esc(x.o)}</b> ${esc(city(x.o))} <span>×${x.n}</span></button>`).join('')}</div>
     ${als.length ? `<div class="mp-label">${plural(als.length, 'compagnie', 'compagnies')}</div>
     <div class="mp-chips">${als.map(a => `<span class="mp-chip mp-chip-static">${esc(a)}${alCount[a] ? ` <span>×${alCount[a]}</span>` : ''}</span>`).join('')}</div>` : ''}
-    ${list.length ? `<div class="mp-label">Vols saisis</div>${flightRows(list, code)}` : ''}`, { type: 'airport', code });
+    ${list.length ? `<div class="mp-label">Vols datés</div>${flightRows(list, code)}` : ''}
+    ${(m => m.length ? `<div class="mp-label">Vols de mémoire</div>${memoryRows(m, code)}` : '')(memoryLegs(l => l.from === code || l.to === code))}`, { type: 'airport', code });
   loadAirportPhoto(code);
 }
 
@@ -2097,12 +2125,13 @@ function showRoutePanel(key) {
         <div><b>${fmtInt(km)}</b><span>km par vol</span></div>
         <div><b>${fmtInt(km * total)}</b><span>km en tout</span></div>
       </div>
-      <div class="mp-note">${hist ? `${plural(hist, 'vol', 'vols')} dans l'historique, sans date. ` : ''}Durée ${avg ? 'moyenne' : 'estimée'} : ${avg ? fmtDur(avg) : fmtDur(Math.round(estFlightMin(km)))}${avg ? ' (vols saisis)' : ' (d\'après la distance)'}.</div>
+      <div class="mp-note">${hist ? `${plural(hist, 'vol', 'vols')} dans l'historique. ` : ''}Durée ${avg ? 'moyenne' : 'estimée'} : ${avg ? fmtDur(avg) : fmtDur(Math.round(estFlightMin(km)))}${avg ? ' (vols saisis)' : ' (d\'après la distance)'}.</div>
       ${dir && a !== b ? `<div class="mp-note">${leg.n > 1 ? 'Toujours' : 'Vol'} dans le sens ${esc(x)} → ${esc(y)}.</div>` : split}
       ${routeAirlinesNote(leg)}
       ${routeYearsNote(leg)}
       ${routePunctNote(list)}
-      ${list.length ? `<div class="mp-label">Vols saisis</div>${flightRows(list)}` : ''}`, { type: 'route', key });
+      ${list.length ? `<div class="mp-label">Vols datés</div>${flightRows(list)}` : ''}
+      ${(m => m.length ? `<div class="mp-label">Vols de mémoire</div>${memoryRows(m)}` : '')(memoryLegs(l => routeKey(l.from, l.to) === key))}`, { type: 'route', key });
     return;
   }
   openMapPanel(`
@@ -4184,9 +4213,10 @@ $('journal').addEventListener('keydown', e => {
   if (item && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openJournalItem(item); }
 });
 $('map-panel').addEventListener('click', e => {
-  const t = e.target.closest('[data-flight],[data-route],[data-airport],.mp-close');
+  const t = e.target.closest('[data-flight],[data-route],[data-airport],[data-memory-trip],.mp-close');
   if (!t) return;
   if (t.classList.contains('mp-close')) closeMapPanel();
+  else if (t.dataset.memoryTrip) { closeMapPanel(); openMemoryTrip(t.dataset.memoryTrip, t.dataset.memoryYear); }
   else if (t.dataset.flight) openFlightDetail(t.dataset.flight);
   else if (t.dataset.route) showRoutePanel(t.dataset.route);
   else if (t.dataset.airport) showAirportPanel(t.dataset.airport);
