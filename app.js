@@ -1119,8 +1119,10 @@ function showStatPopup(title, html) {
   $('stat-popup-body').innerHTML = html;
   $('stat-popup-modal').classList.add('open');
 }
+// Rows of a popup list: a click opens the flight sheet, the route or the airport on the map, or a remembered flight
+const goAttrs = (attr, val) => ` class="pl-go" ${attr}="${esc(val)}" tabindex="0" role="button"`;
 function flightLi(f, i, value, valueStyle = '') {
-  return `<li>
+  return `<li${goAttrs('data-flight', f.id)}>
     <span class="stat-popup-rank">${i + 1}</span>
     <span class="stat-popup-label" style="color:var(--accent2)">${esc(f.from || '?')} → ${esc(f.to || '?')}</span>
     <span class="stat-popup-sub">${esc(city(f.from))} → ${esc(city(f.to))}, ${formatDate(f.date)}</span>
@@ -1130,7 +1132,7 @@ function flightLi(f, i, value, valueStyle = '') {
 
 // One route of the history in a popup list
 function routeLi(a, b, i, value, sub) {
-  return `<li>
+  return `<li${goAttrs('data-route', routeKey(a, b))}>
     <span class="stat-popup-rank">${i + 1}</span>
     <span class="stat-popup-label" style="color:var(--accent2)">${esc(a)} ${a === b ? '↺' : '↔ ' + esc(b)}</span>
     <span class="stat-popup-sub">${a === b ? esc(city(a)) + ', vols locaux' : esc(city(a)) + ' ↔ ' + esc(city(b))}${sub ? ', ' + sub : ''}</span>
@@ -1147,7 +1149,7 @@ function showLegsPopup(title, val, fmt, note) {
 function showAirportsPopup() {
   if (hasHistory()) {
     const p = airportPassages();
-    const rows = Object.keys(p).filter(c => AIRPORTS[c]).sort((a, b) => p[b] - p[a]).map((c, i) => `<li>
+    const rows = Object.keys(p).filter(c => AIRPORTS[c]).sort((a, b) => p[b] - p[a]).map((c, i) => `<li${goAttrs('data-airport', c)}>
         <span class="stat-popup-rank">${i + 1}</span>
         <span class="stat-popup-label" style="color:var(--accent2);font-weight:700">${esc(c)}</span>
         <span class="stat-popup-sub">${esc(`${AIRPORTS[c].city}, ${countryName(AIRPORTS[c].country)}`)}</span>
@@ -1167,7 +1169,7 @@ function showAirportsPopup() {
     .sort((a, b) => (b.dep + b.arr) - (a.dep + a.arr))
     .map((x, i) => {
       const ap = AIRPORTS[x.c];
-      return `<li>
+      return `<li${goAttrs('data-airport', x.c)}>
         <span class="stat-popup-rank">${i + 1}</span>
         <span class="stat-popup-label" style="color:var(--accent2);font-weight:700">${esc(x.c)}</span>
         <span class="stat-popup-sub">${ap ? esc(`${ap.city}, ${countryName(ap.country)}`) : ''}</span>
@@ -1889,11 +1891,11 @@ function flightRows(list, here) {
 }
 const byDateDesc = (a, b) => (b.date + b.departureTime).localeCompare(a.date + a.departureTime);
 // Remembered flights (history) on a route or at an airport, most recent first; a click opens the trip in the Journal
-function memoryLegs(test) {
+function memoryLegs(test, year = mapYear) {
   const out = [];
   memoryTrips.forEach((t, ti) => t.legs.forEach((l, li) => {
     const y = String(l.date ? l.date.slice(0, 4) : l.year || t.year);
-    if (test(l) && (!mapYear || mapYear === y)) out.push({ t, l, ti, li, sort: l.date || `${y}-${String(l.month || 0).padStart(2, '0')}` });
+    if (test(l) && (!year || year === y)) out.push({ t, l, ti, li, sort: l.date || `${y}-${String(l.month || 0).padStart(2, '0')}` });
   }));
   return out.sort((a, b) => b.sort.localeCompare(a.sort));
 }
@@ -2433,6 +2435,51 @@ function extremesHTML(aps) {
     </button>`).join('');
 }
 
+// ─── Insolite: the list behind each card ───
+// renderFun fills funPopups with one function per card; a click on the card calls it
+let funPopups = {};
+function showFunPopup(key) { if (funPopups[key]) funPopups[key](); }
+// A remembered flight of the history in a popup list
+function memLi({ t, l, ti, li }, i, value = '') {
+  const when = l.date ? formatDate(l.date) : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || t.year}`;
+  return `<li${goAttrs('data-mem', `${ti}:${li}`)}>
+    <span class="stat-popup-rank">${i + 1}</span>
+    <span class="stat-popup-label" style="color:var(--accent2)">${esc(l.from)} → ${esc(l.to)}</span>
+    <span class="stat-popup-sub">${esc(city(l.from))} → ${esc(city(l.to))}, ${esc(when)}</span>
+    <span class="stat-popup-value">${value}</span>
+  </li>`;
+}
+// A titled list in a popup with several lists (the popup scrolls as a whole)
+const popupSection = (label, rows) => rows.length ? `<div class="section-label pl-label">${label}</div><ul class="stat-popup-list pl-free">${rows.join('')}</ul>` : '';
+// "Mes vols", filtered by a search (a travel companion)
+function openFlightsSearch(q) {
+  flightsView = 'flights';
+  $('search-input').value = q; $('filter-year').value = ''; $('filter-class').value = '';
+  showView('flights');
+}
+// Every flight with one airline or one aircraft type: dated flights, then remembered flights
+function showUsePopup(kind, key) {
+  const dated = flights.filter(f => (kind === 'airline' ? f.airline : f.aircraftType) === key).sort(byDateDesc);
+  const mem = kind === 'airline' ? memoryLegs(l => l.airline === key, '') : [];
+  const deduced = kind === 'airline' && routes.some(r => (r.airline === key || r.airlineMix?.[key]) && r.count > (r.known || []).reduce((s, k) => s + k.n, 0));
+  showStatPopup(`${kind === 'airline' ? '🛫' : '✈️'} ${key}`, `
+    ${popupSection(plural(dated.length, 'vol daté', 'vols datés'), dated.map((f, i) => flightLi(f, i, esc(kind === 'airline' ? f.aircraftType || '' : f.airline || ''))))}
+    ${popupSection(plural(mem.length, 'vol de mémoire', 'vols de mémoire'), mem.map((x, i) => memLi(x, i, esc(x.t.title || ''))))}
+    ${deduced ? '<p class="muted pl-note">L\'historique de l\'Excel compte aussi des vols sans date, probablement avec cette compagnie.</p>' : ''}`);
+}
+// Favorite day: the 7 days in a chart; a click on a day lists its flights
+function showWeekdayPopup(day) {
+  const wd = Array.from({ length: 7 }, () => []);
+  flights.forEach(f => wd[new Date(f.date + 'T12:00:00Z').getUTCDay()].push(f));
+  const max = Math.max(...wd.map(l => l.length));
+  if (day == null) day = wd.findIndex(l => l.length === max);
+  const list = wd[day].sort(byDateDesc);
+  showStatPopup('📅 Vols par jour de la semaine', `
+    <div class="wd-chart">${[1, 2, 3, 4, 5, 6, 0].map(i => `<button type="button" data-weekday="${i}" class="${i === day ? 'on' : ''}" aria-pressed="${i === day}">
+      <b>${wd[i].length}</b><i style="height:${max ? Math.max(wd[i].length ? 6 : 2, Math.round(wd[i].length / max * 100)) : 2}%"></i><small>${WEEKDAYS[i].slice(0, 3)}</small></button>`).join('')}</div>
+    ${popupSection(`${plural(list.length, 'vol', 'vols')} le ${WEEKDAYS[day]}`, list.map((f, i) => flightLi(f, i, esc(f.departureTime || f.schedDep || ''))))}`);
+}
+
 function renderFun() {
   const box = $('fun-container');
   if (!flights.length && !hasHistory()) {
@@ -2448,6 +2495,9 @@ function renderFun() {
     </${action ? 'button' : 'div'}>`;
   const flightLabel = f => `${esc(f.from)} → ${esc(f.to)}, ${formatDate(f.date)}`;
   const cards = [];
+  funPopups = {};
+  // A card with a list behind it: the click opens the popup built by pop()
+  const popCard = (key, pop, ...args) => { funPopups[key] = pop; cards.push(card(...args.slice(0, 4), `showFunPopup('${key}')`, args[4] || '')); };
 
   // 1. To the Moon
   const moon = T.km / MOON_KM;
@@ -2456,11 +2506,19 @@ function renderFun() {
     "showDistancePopup()"));
 
   // 2. The equator
-  const cross = legs.filter(l => AIRPORTS[l.a] && AIRPORTS[l.b] && AIRPORTS[l.a].lat * AIRPORTS[l.b].lat < 0).sort((a, b) => b.n - a.n);
+  const crosses = (a, b) => AIRPORTS[a] && AIRPORTS[b] && AIRPORTS[a].lat * AIRPORTS[b].lat < 0;
+  const cross = legs.filter(l => crosses(l.a, l.b)).sort((a, b) => b.n - a.n);
   const nCross = cross.reduce((s, l) => s + l.n, 0);
   if (nCross) {
-    cards.push(card('🌐', 'Équateur franchi', fmtInt(nCross), `${nCross > 1 ? 'fois' : 'fois'}, sur ${plural(cross.length, 'trajet', 'trajets')} : ${cross.slice(0, 3).map(l => `${esc(city(l.a))} ↔ ${esc(city(l.b))}`).join(', ')}${cross.length > 3 ? '…' : ''}`,
-      `openRouteOnMap('${cross[0].key}')`));
+    popCard('equator', () => {
+      const d = flights.filter(f => crosses(f.from, f.to)).sort(byDateDesc);
+      const m = memoryLegs(l => crosses(l.from, l.to), '');
+      showStatPopup('🌐 Équateur franchi', `
+        ${hist ? popupSection(`${plural(cross.length, 'trajet', 'trajets')}, ${plural(nCross, 'passage', 'passages')}`, cross.map((l, i) => routeLi(l.a, l.b, i, `${l.n}×`, `${fmtInt(l.km)} km`))) : ''}
+        ${popupSection(plural(d.length, 'vol daté', 'vols datés'), d.map((f, i) => flightLi(f, i, `${fmtInt(f.distKm || getDistance(f.from, f.to))} km`)))}
+        ${popupSection(plural(m.length, 'vol de mémoire', 'vols de mémoire'), m.map((x, i) => memLi(x, i, esc(x.l.airline || ''))))}
+        ${hist && nCross > d.length + m.length ? `<p class="muted pl-note">Les autres passages viennent de l'historique de l'Excel, sans date : ils apparaissent dans les trajets.</p>` : ''}`);
+    }, '🌐', 'Équateur franchi', fmtInt(nCross), `${nCross > 1 ? 'fois' : 'fois'}, sur ${plural(cross.length, 'trajet', 'trajets')} : ${cross.slice(0, 3).map(l => `${esc(city(l.a))} ↔ ${esc(city(l.b))}`).join(', ')}${cross.length > 3 ? '…' : ''}`);
   } else {
     const codes = Object.keys(airportPassages()).filter(c => AIRPORTS[c]);
     const near = codes.reduce((b, c) => !b || Math.abs(AIRPORTS[c].lat) < Math.abs(AIRPORTS[b].lat) ? c : b, null);
@@ -2471,9 +2529,16 @@ function renderFun() {
   const codes = Object.keys(airportPassages()).filter(c => AIRPORTS[c]);
   const letters = new Set(codes.map(c => c[0]));
   const missing = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].filter(x => !letters.has(x));
-  cards.push(card('🔤', 'Alphabet des aéroports', `${letters.size}/26`,
-    missing.length ? `premières lettres des codes déjà collectées. Il manque : ${missing.join(', ')}` : 'toutes les lettres : alphabet complet !', '',
-    `<span class="fun-abc" aria-hidden="true">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(x => `<i class="${letters.has(x) ? 'on' : ''}">${x}</i>`).join('')}</span>`));
+  popCard('abc', () => {
+    const p = airportPassages();
+    showStatPopup('🔤 Alphabet des aéroports', `<ul class="stat-popup-list abc-list">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(x => {
+      const aps = codes.filter(c => c[0] === x).sort((a, b) => p[b] - p[a] || a.localeCompare(b));
+      return `<li class="${aps.length ? '' : 'abc-none'}"><span class="abc-l">${x}</span><span class="abc-aps">${aps.length ? aps.map(c =>
+        `<button type="button" class="abc-ap" data-airport="${esc(c)}"><b>${esc(c)}</b> ${esc(city(c))} <small>${fmtInt(p[c])}</small></button>`).join('') : '<span class="muted">pas encore</span>'}</span></li>`;
+    }).join('')}</ul><p class="muted pl-note">Le chiffre : nombre de passages (départs et arrivées).</p>`);
+  }, '🔤', 'Alphabet des aéroports', `${letters.size}/26`,
+    missing.length ? `premières lettres des codes déjà collectées. Il manque : ${missing.join(', ')}` : 'toutes les lettres : alphabet complet !',
+    `<span class="fun-abc" aria-hidden="true">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(x => `<i class="${letters.has(x) ? 'on' : ''}">${x}</i>`).join('')}</span>`);
 
   // 4. The same aircraft more than once
   const byReg = {};
@@ -2481,8 +2546,9 @@ function renderFun() {
   const again = Object.entries(byReg).filter(([, l]) => l.length > 1).sort((a, b) => b[1].length - a[1].length || b[1][b[1].length - 1].date.localeCompare(a[1][a[1].length - 1].date));
   if (again.length) {
     const [reg, list] = again[0];
-    cards.push(card('🔁', 'Le même avion, plusieurs fois', fmtInt(again.length), `${again.length > 1 ? 'avions pris plusieurs fois' : 'avion pris plusieurs fois'} : ${again.slice(0, 3).map(([r, l]) => `${esc(r)} (${l.length}×${l[0].airline ? ', ' + esc(l[0].airline) : ''})`).join(', ')}. Par exemple ${esc(reg)} le ${list.map(f => formatDate(f.date)).join(' et le ')}`,
-      `openFlightDetail('${list[list.length - 1].id}')`));
+    popCard('again', () => showStatPopup('🔁 Le même avion, plusieurs fois', again.map(([r, l]) =>
+      popupSection(`${esc(r)}${l[0].aircraftType ? ' · ' + esc(l[0].aircraftType) : ''} · ${l.length} vols`, [...l].sort(byDateDesc).map((f, i) => flightLi(f, i, esc(f.airline || ''))))).join('')),
+      '🔁', 'Le même avion, plusieurs fois', fmtInt(again.length), `${again.length > 1 ? 'avions pris plusieurs fois' : 'avion pris plusieurs fois'} : ${again.slice(0, 3).map(([r, l]) => `${esc(r)} (${l.length}×${l[0].airline ? ', ' + esc(l[0].airline) : ''})`).join(', ')}. Par exemple ${esc(reg)} le ${list.map(f => formatDate(f.date)).join(' et le ')}`);
   }
 
   // 5. Favorite day of the week
@@ -2491,33 +2557,47 @@ function renderFun() {
     dated.forEach(f => wd[new Date(f.date + 'T12:00:00Z').getUTCDay()]++);
     const max = Math.max(...wd), top = wd.indexOf(max);
     const order = [1, 2, 3, 4, 5, 6, 0];
-    cards.push(card('📅', 'Jour préféré pour voler', WEEKDAYS[top], `${plural(max, 'vol', 'vols')} le ${WEEKDAYS[top]}, sur ${plural(dated.length, 'vol daté', 'vols datés')}`, '',
-      `<span class="fun-week" aria-hidden="true">${order.map(i => `<span><i style="height:${max ? Math.max(wd[i] ? 8 : 2, Math.round(wd[i] / max * 100)) : 2}%"${i === top ? ' class="on"' : ''}></i><small>${WEEKDAYS[i].slice(0, 2)}</small></span>`).join('')}</span>`));
+    popCard('weekday', () => showWeekdayPopup(), '📅', 'Jour préféré pour voler', WEEKDAYS[top], `${plural(max, 'vol', 'vols')} le ${WEEKDAYS[top]}, sur ${plural(dated.length, 'vol daté', 'vols datés')}`,
+      `<span class="fun-week" aria-hidden="true">${order.map(i => `<span><i style="height:${max ? Math.max(wd[i] ? 8 : 2, Math.round(wd[i] / max * 100)) : 2}%"${i === top ? ' class="on"' : ''}></i><small>${WEEKDAYS[i].slice(0, 2)}</small></span>`).join('')}</span>`);
   }
 
   // 6. Night flights (take-off between 22:00 and 04:59, local time)
   const night = dated.filter(f => { const t = f.departureTime || f.schedDep; if (!t) return false; const h = +t.slice(0, 2); return h >= 22 || h < 5; });
   if (night.length) {
     const last = night[night.length - 1];
-    cards.push(card('🌃', 'Vols de nuit', fmtInt(night.length), `${night.length > 1 ? 'décollages' : 'décollage'} entre 22 h et 5 h. Le dernier : ${flightLabel(last)}, à ${esc(last.departureTime || last.schedDep)}`, `openFlightDetail('${last.id}')`));
+    popCard('night', () => showStatPopup('🌃 Vols de nuit', `<p class="muted pl-note" style="margin:0 0 4px">Décollage entre 22 h et 5 h, heure locale.</p>
+      <ul class="stat-popup-list">${[...night].sort(byDateDesc).map((f, i) => flightLi(f, i, esc(f.departureTime || f.schedDep))).join('')}</ul>`),
+      '🌃', 'Vols de nuit', fmtInt(night.length), `${night.length > 1 ? 'décollages' : 'décollage'} entre 22 h et 5 h. Le dernier : ${flightLabel(last)}, à ${esc(last.departureTime || last.schedDep)}`);
   }
 
   // 7. Most flights in one day
   if (dated.length) {
     const byDay = {};
     dated.forEach(f => (byDay[f.date] = byDay[f.date] || []).push(f));
-    const [day, list] = Object.entries(byDay).sort((a, b) => b[1].length - a[1].length || b[0].localeCompare(a[0]))[0];
-    if (list.length > 1) cards.push(card('⚡', 'Le plus de vols en un jour', fmtInt(list.length), `le ${formatDate(day)} : ${[list[0].from, ...list.map(f => f.to)].map(esc).join(' → ')}`, `openFlightDetail('${list[0].id}')`));
+    const days = Object.entries(byDay).filter(([, l]) => l.length > 1).sort((a, b) => b[1].length - a[1].length || b[0].localeCompare(a[0]));
+    if (days.length) {
+      const [day, list] = days[0];
+      popCard('day', () => showStatPopup('⚡ Les jours avec plusieurs vols', `<ul class="stat-popup-list">${days.map(([d, l], i) => `<li${goAttrs('data-flight', l[0].id)}>
+          <span class="stat-popup-rank">${i + 1}</span>
+          <span class="stat-popup-label" style="color:var(--accent2)">${[l[0].from, ...l.map(f => f.to)].map(esc).join(' → ')}</span>
+          <span class="stat-popup-sub">${formatDate(d)}</span>
+          <span class="stat-popup-value">${l.length} vols</span></li>`).join('')}</ul>`),
+        '⚡', 'Le plus de vols en un jour', fmtInt(list.length), `le ${formatDate(day)} : ${[list[0].from, ...list.map(f => f.to)].map(esc).join(' → ')}`);
+    }
   }
 
   // 8. Longest time without flying (only when every flight is dated: the history has no dates)
   if (!hist && dated.length > 1) {
-    let best = null;
-    for (let i = 1; i < dated.length; i++) {
-      const d = daysBetween(dated[i - 1].arrivalDate || dated[i - 1].date, dated[i].date);
-      if (!best || d > best.d) best = { d, a: dated[i - 1], b: dated[i] };
-    }
-    if (best && best.d > 0) cards.push(card('🏡', 'La plus longue pause', `${fmtInt(best.d)} j`, `sans voler, du ${formatDate(best.a.arrivalDate || best.a.date)} au ${formatDate(best.b.date)}`, `openFlightDetail('${best.b.id}')`));
+    const gaps = [];
+    for (let i = 1; i < dated.length; i++) gaps.push({ d: daysBetween(dated[i - 1].arrivalDate || dated[i - 1].date, dated[i].date), a: dated[i - 1], b: dated[i] });
+    gaps.sort((x, y) => y.d - x.d);
+    const best = gaps[0];
+    if (best && best.d > 0) popCard('pause', () => showStatPopup('🏡 Les plus longues pauses', `<ul class="stat-popup-list">${gaps.slice(0, 10).filter(g => g.d > 0).map((g, i) => `<li${goAttrs('data-flight', g.b.id)}>
+        <span class="stat-popup-rank">${i + 1}</span>
+        <span class="stat-popup-label">${fmtInt(g.d)} jours</span>
+        <span class="stat-popup-sub">du ${formatDate(g.a.arrivalDate || g.a.date)} au ${formatDate(g.b.date)}, reprise ${esc(g.b.from)} → ${esc(g.b.to)}</span>
+        <span class="stat-popup-value"></span></li>`).join('')}</ul>`),
+      '🏡', 'La plus longue pause', `${fmtInt(best.d)} j`, `sans voler, du ${formatDate(best.a.arrivalDate || best.a.date)} au ${formatDate(best.b.date)}`);
   }
 
   // 9. Travel companions
@@ -2528,16 +2608,24 @@ function renderFun() {
   const comps = Object.entries(comp).sort((a, b) => b[1].n - a[1].n);
   if (comps.length) {
     const [name, c] = comps[0];
-    cards.push(card('👨‍👧', 'En bonne compagnie', esc(name), `${plural(c.n, 'vol', 'vols')} ensemble sur ${fmtInt(dated.length)}, soit ${fmtInt(c.km)} km${comps.length > 1 ? `. Puis ${comps.slice(1, 3).map(([p, x]) => `${esc(p)} (${x.n})`).join(', ')}` : ''}`, ''));
+    popCard('comp', () => showStatPopup('👨‍👧 En bonne compagnie', `<ul class="stat-popup-list">${comps.map(([p, x], i) => `<li${goAttrs('data-person', p)}>
+        <span class="stat-popup-rank">${i + 1}</span>
+        <span class="stat-popup-label" style="color:var(--accent2)">${esc(p)}</span>
+        <span class="stat-popup-sub">${fmtInt(x.km)} km</span>
+        <span class="stat-popup-value">${plural(x.n, 'vol', 'vols')}</span></li>`).join('')}</ul>
+      <p class="muted pl-note">Sur les vols datés. Un clic sur un nom ouvre « Mes vols », filtré sur cette personne.</p>`),
+      '👨‍👧', 'En bonne compagnie', esc(name), `${plural(c.n, 'vol', 'vols')} ensemble sur ${fmtInt(dated.length)}, soit ${fmtInt(c.km)} km${comps.length > 1 ? `. Puis ${comps.slice(1, 3).map(([p, x]) => `${esc(p)} (${x.n})`).join(', ')}` : ''}`);
   }
 
   // 10 to 13. Records from the Flightradar24 tracks
   const tracked = dated.filter(f => f.real);
   const recCard = (icon, title, list, val, fmt, text) => {
-    const ok = list.filter(f => Number.isFinite(val(f)));
+    const ok = list.filter(f => Number.isFinite(val(f))).sort((a, b) => val(b) - val(a));
     if (!ok.length) return;
-    const f = ok.reduce((b, x) => val(x) > val(b) ? x : b);
-    cards.push(card(icon, title, fmt(val(f)), `${text(f)} · d'après ${plural(ok.length, 'vol', 'vols')} avec trajet réel`, `openFlightDetail('${f.id}')`));
+    const f = ok[0];
+    popCard('rec' + Object.keys(funPopups).length, () => showStatPopup(`${icon} ${title} : les 10 premiers`, `<ul class="stat-popup-list">${ok.slice(0, 10).map((x, i) => flightLi(x, i, fmt(val(x)))).join('')}</ul>
+      <p class="muted pl-note">Parmi ${plural(ok.length, 'vol', 'vols')} avec trajet réel (Flightradar24).</p>`),
+      icon, title, fmt(val(f)), `${text(f)} · d'après ${plural(ok.length, 'vol', 'vols')} avec trajet réel`);
   };
   const mins = (a, b) => (Date.parse(b) - Date.parse(a)) / 60000;
   recCard('🐢', 'Le plus long roulage', tracked.filter(f => f.real.offBlock), f => mins(f.real.offBlock, f.real.takeoff), v => `${Math.round(v)} min`,
@@ -2593,7 +2681,7 @@ function renderFun() {
     const text = k === 'country' ? `${countryFlag(key)} ${esc(countryName(key))}`
       : k === 'route' ? `${esc(key.split('-')[0])} ↔ ${esc(key.split('-')[1])}`
       : k === 'airport' ? `<b>${esc(key)}</b> ${esc(city(key))}` : esc(key);
-    return `<span class="nt-tag nt-${k}${m ? ' fun-maybe' : ''}"${m ? ' title="Peut-être plus tôt : l\'historique a aussi des vols sans année"' : ''}>${text}</span>`;
+    return `<button type="button" class="nt-tag nt-${k}${m ? ' fun-maybe' : ''}" data-kind="${k}" data-key="${esc(key)}"${m ? ' title="Peut-être plus tôt : l\'historique a aussi des vols sans année"' : ''}>${text}</button>`;
   };
   const newYears = [...new Set(KINDS.flatMap(([k]) => Object.values(firstSeen[k])))].sort().reverse();
   const first = newYears[newYears.length - 1];
@@ -4228,9 +4316,37 @@ $('passport').addEventListener('click', e => {
   const stamp = e.target.closest('[data-country]');
   if (stamp) openCountrySheet(stamp.dataset.country);
 });
+// A row of a popup list: the weekday chart redraws the popup; anything else closes it and opens what the row names
+function popupGo(t) {
+  if (t.dataset.weekday) { showWeekdayPopup(+t.dataset.weekday); return; }
+  closeModal('stat-popup-modal');
+  if (t.dataset.flight) openFlightDetail(t.dataset.flight);
+  else if (t.dataset.mem) openMemoryFlight(...t.dataset.mem.split(':').map(Number));
+  else if (t.dataset.route) openRouteOnMap(t.dataset.route);
+  else if (t.dataset.airport) openAirportOnMap(t.dataset.airport);
+  else if (t.dataset.person) openFlightsSearch(t.dataset.person);
+}
+const POPUP_GO = '[data-flight],[data-mem],[data-route],[data-airport],[data-person],[data-weekday]';
 $('stat-popup-body').addEventListener('click', e => {
   const b = e.target.closest('[data-set-status]');
-  if (b && $('stat-popup-body').dataset.country) setCountryStatus($('stat-popup-body').dataset.country, b.dataset.setStatus);
+  if (b && $('stat-popup-body').dataset.country) { setCountryStatus($('stat-popup-body').dataset.country, b.dataset.setStatus); return; }
+  const t = e.target.closest(POPUP_GO);
+  if (t) popupGo(t);
+});
+$('stat-popup-body').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const t = e.target.closest(POPUP_GO);
+  if (t && t.tagName === 'LI') { e.preventDefault(); popupGo(t); }
+});
+// Insolite: the tags of the yearly news
+$('fun-container').addEventListener('click', e => {
+  const t = e.target.closest('.nt-tag[data-kind]');
+  if (!t) return;
+  const { kind, key } = t.dataset;
+  if (kind === 'country') openCountrySheet(key);
+  else if (kind === 'airport') openAirportOnMap(key);
+  else if (kind === 'route') openRouteOnMap(key);
+  else showUsePopup(kind, key);
 });
 $('view-journal').addEventListener('click', e => {
   const y = e.target.closest('[data-journal-year]');

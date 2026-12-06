@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-06.3">
+  <meta name="app-version" content="2026-12-06.4">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -344,6 +344,9 @@
     .nt-tag{font-size:12px;line-height:1.3;background:var(--bg3);border-radius:999px;padding:3px 9px;color:var(--text);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
     .nt-tag b{font:600 11px var(--mono);color:var(--accent2);}
     .nt-route{font:500 11px var(--mono);}
+    button.nt-tag{border:none;font-family:inherit;cursor:pointer;text-align:left;}
+    button.nt-tag:hover{background:var(--border);}
+    button.nt-tag:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
     .nt-tag.fun-maybe{background:transparent;border:1px dashed var(--border);color:var(--text3);}
     .nt-tag.fun-maybe b{color:var(--text3);}
     @media(max-width:760px){
@@ -612,6 +615,29 @@
     .stat-popup-list{list-style:none;max-height:55vh;overflow-y:auto;margin-top:4px;}
     .stat-popup-list li{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;}
     .stat-popup-list li:last-child{border-bottom:none;}
+    .stat-popup-list li.pl-go{cursor:pointer;}
+    .stat-popup-list li.pl-go:hover{background:var(--bg2);}
+    .stat-popup-list li.pl-go:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+    .stat-popup-list.pl-free{max-height:none;overflow:visible;margin-bottom:14px;}
+    .pl-label{margin:14px 0 0;}
+    .pl-label:first-child{margin-top:4px;}
+    .pl-note{font-size:12px;margin-top:8px;}
+    .wd-chart{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;height:150px;margin:8px 0 6px;}
+    .wd-chart button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%;background:none;border:none;border-radius:8px;padding:4px 2px;font:inherit;color:var(--text2);cursor:pointer;min-width:0;}
+    .wd-chart button:hover{background:var(--bg2);}
+    .wd-chart b{font-size:12px;font-weight:600;}
+    .wd-chart i{display:block;width:100%;max-width:34px;border-radius:5px 5px 2px 2px;background:var(--bg3);}
+    .wd-chart small{font-size:11px;color:var(--text3);}
+    .wd-chart button.on i{background:var(--accent);}
+    .wd-chart button.on b,.wd-chart button.on small{color:var(--text);font-weight:700;}
+    .abc-list li{align-items:flex-start;}
+    .abc-l{font:700 18px var(--mono);color:var(--accent2);width:24px;flex-shrink:0;line-height:28px;}
+    .abc-none .abc-l{color:var(--text3);opacity:.5;}
+    .abc-aps{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0;align-items:center;min-height:28px;}
+    .abc-ap{background:var(--bg3);border:none;border-radius:999px;padding:4px 10px;font:inherit;font-size:12px;color:var(--text);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .abc-ap:hover{background:var(--border);}
+    .abc-ap b{font:600 11px var(--mono);color:var(--accent2);}
+    .abc-ap small{color:var(--text3);font-size:11px;margin-left:2px;}
     .stat-popup-rank{font-size:11px;color:var(--text3);width:22px;flex-shrink:0;font-family:var(--mono);}
     .stat-popup-label{font-weight:500;white-space:nowrap;}
     .stat-popup-sub{font-size:11px;color:var(--text3);flex:1;min-width:0;}
