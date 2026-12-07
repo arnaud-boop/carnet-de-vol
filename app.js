@@ -181,7 +181,8 @@ async function needXLSX() {
 function normalizeFlight(f) {
   if (!f || typeof f !== 'object') return null;
   const s = v => (v == null ? '' : String(v).trim());
-  const code = v => { const c = s(v).toUpperCase(); return /^[A-Z0-9]{3}$/.test(c) ? c : ''; };
+  // IATA codes have 3 characters; the history also uses LCCT (the old low-cost terminal of Kuala Lumpur)
+  const code = v => { const c = s(v).toUpperCase(); return /^[A-Z0-9]{3,4}$/.test(c) ? c : ''; };
   const date = v => (/^\d{4}-\d{2}-\d{2}$/.test(s(v)) ? s(v) : '');
   const time = v => (/^\d{2}:\d{2}$/.test(s(v)) ? s(v) : '');
   const num = v => (Number.isFinite(+v) && +v > 0 ? Math.round(+v) : null);
