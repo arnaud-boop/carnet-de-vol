@@ -1303,7 +1303,7 @@ function flightTicket(f, showYear) {
     </div>
     <div class="fl-num">
       <div>${formatDist(f.distKm)}</div>
-      <div class="fl-sub">${f.durationMin ? fmtDur(f.durationMin) : '–'}</div>
+      <div class="fl-sub">${durShown(f) || '–'}</div>
     </div>
     <div class="fl-tags">${f.cabinClass !== 'economy' ? classBadge(f.cabinClass) : ''}<span class="fl-ph">${f.photo ? '<span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span class="fl-seat-slot">${f.seat ? `<span class="fl-seat" title="Siège">${esc(f.seat)}</span>` : ''}</span></div>
   </li>`;
@@ -1481,17 +1481,17 @@ async function openFlightDetail(flightId) {
     <div class="detail-grid">
       <div class="detail-item">
         <div class="detail-item-label">✈ Départ</div>
-        <div class="detail-item-value">${esc(f.from || '–')} ${f.departureTime ? '· ' + esc(f.departureTime) : ''}</div>
+        <div class="detail-item-value">${esc(f.from || '–')} ${depShown(f) ? '· ' + depShown(f) : ''}</div>
         <div class="detail-item-sub">${place(fromA)}</div>
       </div>
       <div class="detail-item">
         <div class="detail-item-label">🛬 Arrivée</div>
-        <div class="detail-item-value">${esc(f.to || '–')} ${f.arrivalTime ? '· ' + esc(f.arrivalTime) : ''}${arrDay}</div>
+        <div class="detail-item-value">${esc(f.to || '–')} ${arrShown(f) ? '· ' + arrShown(f) : ''}${arrDay}</div>
         <div class="detail-item-sub">${place(toA)}</div>
       </div>
       <div class="detail-item">
         <div class="detail-item-label">⏱ Durée</div>
-        <div class="detail-item-value">${fmtDur(f.durationMin) || '–'}</div>
+        <div class="detail-item-value">${durShown(f) || '–'}</div>
         <div class="detail-item-sub">${f.distKm ? formatDist(f.distKm) : ''}</div>
       </div>
       <div class="detail-item">
@@ -2449,14 +2449,14 @@ function renderJournal() {
           </summary>
           <ol class="j-flights">${t.flights.map(f => `<li class="pass j-flight" data-flight="${esc(f.id)}" tabindex="0" role="button" aria-label="Voir le vol ${esc(f.from)} vers ${esc(f.to)} du ${formatDate(f.date)}">
               <div class="pass-main">
-                <div class="pass-top"><span>${formatDate(f.date)}${f.departureTime ? ' · ' + esc(f.departureTime) : ''}${f.photo ? ' <span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span>${esc([f.airline, f.flightNumber].filter(Boolean).join(' '))}</span></div>
+                <div class="pass-top"><span>${formatDate(f.date)}${depShown(f) ? ' · ' + depShown(f) : ''}${f.photo ? ' <span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span>${esc([f.airline, f.flightNumber].filter(Boolean).join(' '))}</span></div>
                 <div class="pass-route"><b>${esc(f.from)}</b><span class="line"></span><b>${esc(f.to)}</b></div>
                 <div class="pass-cities"><span>${esc(city(f.from))}</span><span>${esc(city(f.to))}</span></div>
                 ${f.notes ? `<p class="j-notes">${esc(f.notes)}</p>` : ''}
               </div>
               <div class="stub">
                 <div><div class="k">siège</div><div class="v">${esc(f.seat || '–')}</div></div>
-                <div><div class="k">durée</div><div class="v sm">${f.durationMin ? fmtDur(f.durationMin) : '–'}</div></div>
+                <div><div class="k">durée</div><div class="v sm">${durShown(f) || '–'}</div></div>
                 ${f.aircraftType ? `<div><div class="k">avion</div><div class="t">${esc(f.aircraftType)}</div></div>` : ''}
               </div>
             </li>`).join('')}</ol>
@@ -3642,6 +3642,25 @@ function plannedUTC(f, time, tz, near) {
   return near ? days.sort((a, b) => Math.abs(a - near) - Math.abs(b - near))[0] : days[1];
 }
 const shortDur = m => (m < 60 ? `${m} min` : fmtDur(m));
+// Planned door-to-door time, in minutes, from the planned local times and the time zones of the two airports
+function plannedMin(f) {
+  const A = AIRPORTS[f.from], B = AIRPORTS[f.to];
+  if (!f.schedDep || !f.schedArr || !A?.tz || !B?.tz) return null;
+  const dep = localToUTCDate(f.date, f.schedDep, A.tz);
+  let arr = localToUTCDate(f.arrivalDate || f.date, f.schedArr, B.tz);
+  while (arr <= dep) arr = new Date(arr.getTime() + 864e5);
+  const m = Math.round((arr - dep) / 60000);
+  return m > 0 && m < 24 * 60 ? m : null;
+}
+// Times and duration as shown on a flight: the real ones, else the planned ones, marked "prévu"
+const PV = ' <small class="pv">prévu</small>';
+const depShown = f => f.departureTime ? esc(f.departureTime) : f.schedDep ? esc(f.schedDep) + PV : '';
+const arrShown = f => f.arrivalTime ? esc(f.arrivalTime) : f.schedArr ? esc(f.schedArr) + PV : '';
+function durShown(f) {
+  if (f.durationMin) return fmtDur(f.durationMin);
+  const m = plannedMin(f);
+  return m ? fmtDur(m) + PV : '';
+}
 function gapText(min, late = 'de retard', early = 'd\'avance') {
   if (min == null) return '';
   if (Math.abs(min) <= 2) return '<span class="gap-early">à l\'heure</span>';
