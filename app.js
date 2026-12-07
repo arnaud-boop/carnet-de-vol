@@ -641,10 +641,7 @@ function disconnect() {
 function storedCarnet() {
   try { const v = localStorage.getItem(CARNET_KEY); return CARNETS[v] ? v : null; } catch (e) { return null; }
 }
-function hashCarnet() {
-  const h = location.hash.slice(1).toLowerCase();
-  return CARNETS[h] ? h : null;
-}
+function hashCarnet() { return hashRoute().carnet; }
 function updateCarnetUI() {
   document.querySelectorAll('[data-carnet]').forEach(b => {
     const on = b.dataset.carnet === carnet;
@@ -658,13 +655,13 @@ function updateCarnetUI() {
 }
 function openWhoModal() { $('who-modal').classList.add('open'); }
 
-async function switchCarnet(name) {
+async function switchCarnet(name, push = true) {
   if (!CARNETS[name]) return;
   closeModal('who-modal');
   try { localStorage.setItem(CARNET_KEY, name); } catch (e) {}
-  try { history.replaceState(null, '', location.pathname + location.search + '#' + name); } catch (e) {}
-  if (name === carnet) { updateCarnetUI(); return; }
+  if (name === carnet) { updateCarnetUI(); setRoute(false); return; }
   carnet = name;
+  setRoute(push);
   flights = []; routes = []; airlinesList = []; airportAirlines = {}; memoryTrips = []; homes = []; historyUntil = ''; countryStatus = {}; dataSha = null;
   mapYear = ''; journalYear = ''; fittedFor = '';
   closeMapPanel();
@@ -686,7 +683,7 @@ function pickImport() { $('import-file').click(); }
 // ═══════════════════════════════════════
 let charts = [];
 
-function showView(name) {
+function showView(name, push = true) {
   // A new tab starts at the top of the page, not at the scroll position of the previous tab
   if (!$('view-' + name)?.classList.contains('active')) window.scrollTo(0, 0);
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
@@ -698,9 +695,67 @@ function showView(name) {
     if (!tabEl.nextElementSibling) nav.scrollLeft = nav.scrollWidth;      // the last tab: all the way, so no fade covers it
     if (!tabEl.previousElementSibling) nav.scrollLeft = 0;
   }
+  if (name !== 'map') closeMapPanel();   // the map panel belongs to the map: leaving the tab closes it
+  setRoute(push);
   renderAll();
   setTimeout(updateNavFade, 300);
 }
+
+// ─── Address and Back button ───
+// The address names the logbook and the tab (#arnaud/insolite): a reload stays there. Each tab is one entry of the
+// browser history, so Back returns to the previous tab. An open window (flight sheet, list, map panel) adds one
+// more entry: Back closes it first.
+const VIEW_SLUG = { passport: 'passeport', journal: 'journal', map: 'carte', flights: 'vols', analytics: 'stats', fun: 'insolite' };
+const SLUG_VIEW = Object.fromEntries(Object.entries(VIEW_SLUG).map(([v, sl]) => [sl, v]));
+function hashRoute() {
+  const [c, v] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('/');
+  return { carnet: CARNETS[c] ? c : null, view: SLUG_VIEW[v] || null };
+}
+const currentView = () => (document.querySelector('.view.active')?.id || 'view-passport').slice(5);
+function setRoute(push) {
+  const h = `#${carnet}/${VIEW_SLUG[currentView()]}`;
+  if (location.hash === h && !history.state?.layer) return;
+  const url = location.pathname + location.search + h;
+  try {
+    // From an open window (a list row that opens a tab): the window's entry becomes the tab, so Back skips it
+    if (push && !history.state?.layer) history.pushState({ view: 1 }, '', url);
+    else history.replaceState({ view: 1 }, '', url);
+  } catch (e) {}
+}
+// Windows that Back closes: the modals (not the first "who are you" question) and the map panel
+const openLayers = () => [...document.querySelectorAll('.modal-overlay.open')].filter(m => m.id !== 'who-modal');
+const layerOpen = () => openLayers().length > 0 || !$('map-panel').hidden;
+let layerBack = false;   // a history.back() of our own, after a window closed by its button
+function syncLayer() {
+  const open = layerOpen();
+  try {
+    if (open && !history.state?.layer) history.pushState({ layer: 1 }, '', location.href);
+    else if (!open && history.state?.layer) { layerBack = true; history.back(); }
+  } catch (e) {}
+}
+// Watched after the change: a window closed and another opened in the same click count as one window
+const layerWatch = new MutationObserver(syncLayer);
+[...document.querySelectorAll('.modal-overlay'), $('map-panel')].forEach(el => layerWatch.observe(el, { attributes: true, attributeFilter: ['class', 'hidden'] }));
+function applyRoute() {
+  if (!cfg) return;
+  const r = hashRoute();
+  if (r.carnet && r.carnet !== carnet) switchCarnet(r.carnet, false);
+  const v = r.view || 'passport';
+  if (v !== currentView()) showView(v, false);
+}
+window.addEventListener('popstate', () => {
+  if (layerBack) {
+    layerBack = false;
+    if (layerOpen() && !history.state?.layer) syncLayer();   // a new window opened meanwhile
+    return;
+  }
+  if (history.state?.layer && !layerOpen()) { try { history.replaceState({ view: 1 }, '', location.href); } catch (e) {} }
+  if (layerOpen() && !history.state?.layer) {
+    openLayers().forEach(m => closeModal(m.id));
+    closeMapPanel();
+  }
+  applyRoute();
+});
 // A fade on the side of the tab bar where more tabs are hidden
 function scrollFade(el) {
   if (!el) return;
@@ -4418,7 +4473,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-carnet]');
   if (b) switchCarnet(b.dataset.carnet);
 });
-window.addEventListener('hashchange', () => { const h = hashCarnet(); if (h && h !== carnet && cfg) switchCarnet(h); });
+window.addEventListener('hashchange', applyRoute);   // an address typed or pasted by hand
 
 async function init() {
   updateThemeButton();
@@ -4427,6 +4482,7 @@ async function init() {
   cfg = readCfg();
   if (!cfg) { showSetup(); return; }
   showApp();
+  showView(hashRoute().view || 'passport', false);
   if (!hashCarnet() && !storedCarnet()) openWhoModal();
   const cached = readCache();
   if (cached?.doc) {
