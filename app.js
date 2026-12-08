@@ -277,7 +277,10 @@ function applyDoc(doc) {
       year: Number.isInteger(l?.year) ? l.year : null, month: Number.isInteger(l?.month) && l.month >= 1 && l.month <= 12 ? l.month : null,
       date: /^\d{4}-\d{2}-\d{2}$/.test(l?.date || '') ? l.date : null,   // exact day, when a source gives it
       connection: !!l?.connection
-    })).filter(l => /^[A-Z0-9]{3,4}$/.test(l.from) && /^[A-Z0-9]{3,4}$/.test(l.to))
+    })).filter(l => /^[A-Z0-9]{3,4}$/.test(l.from) && /^[A-Z0-9]{3,4}$/.test(l.to)),
+    // Dated flights of the same trip, by id, with their place among the remembered ones
+    ...((d => d.length ? { dated: d } : {})((Array.isArray(t?.dated) ? t.dated : [])
+      .filter(d => typeof d?.id === 'string' && Number.isInteger(d?.at) && d.at >= 0).map(d => ({ id: d.id, at: d.at }))))
   })).filter(t => t.year && t.legs.length);
   airportAirlines = {};
   const aa = obj.airportAirlines;
@@ -1111,8 +1114,10 @@ function openCountrySheet(cc) {
        ${row.overridden ? `<p class="muted" style="margin:-4px 0 12px">Choix fait à la main. Le calcul automatique donnait « ${esc(STATUS_LABEL[row.auto])} ». <button type="button" class="mp-link" data-set-status="auto">Revenir au calcul automatique</button></p>` : `<p class="muted" style="margin:-4px 0 12px">Statut calculé automatiquement à partir des vols.</p>`}
        ${hist.length ? `<div class="section-label">Historique : ${plural(hist.reduce((s, r) => s + r.count, 0), 'vol', 'vols')}</div>
        <ul class="stat-popup-list">${hist.map((r, i) => routeLi(r.from, r.to, i, `${r.count}×`, `${fmtInt(r.distKm)} km`)).join('')}</ul>` : ''}
-       ${list.length ? `<div class="section-label">${plural(list.length, 'vol', 'vols')}${hist.length ? ' saisis en détail' : ''}</div>
-       <ul class="stat-popup-list">${list.map((f, i) => flightLi(f, i, esc(f.airline || ''))).join('')}</ul>` : ''}`;
+       ${list.length ? `<div class="section-label">${hist.length ? plural(list.length, 'vol daté', 'vols datés') : plural(list.length, 'vol', 'vols')}</div>
+       <ul class="stat-popup-list">${list.map((f, i) => flightLi(f, i, esc(f.airline || ''))).join('')}</ul>` : ''}
+       ${(m => m.length ? `<div class="section-label" style="margin-top:12px">${plural(m.length, 'vol de mémoire', 'vols de mémoire')}</div>
+       <ul class="stat-popup-list">${m.map((x, i) => memLi(x, i, esc(x.l.airline || ''))).join('')}</ul>` : '')(memoryLegs(l => AIRPORTS[l.from]?.country === cc || AIRPORTS[l.to]?.country === cc, ''))}`;
   showStatPopup(`${countryFlag(cc)} ${countryName(cc)}`, body);
   $('stat-popup-body').dataset.country = cc;
 }
@@ -1278,11 +1283,11 @@ function showDistancePopup() {
 // ═══════════════════════════════════════
 // "Mes vols": every flight as a compact ticket, grouped by year when sorted by date.
 const SORTS = {
-  'date-desc': { label: 'Plus récents d\'abord', val: f => f.date + f.departureTime, dir: -1, byYear: true },
-  'date-asc': { label: 'Plus anciens d\'abord', val: f => f.date + f.departureTime, dir: 1, byYear: true },
+  'date-desc': { label: 'Plus récents d\'abord', val: f => (f.sortDate || f.date) + f.departureTime, dir: -1, byYear: true },
+  'date-asc': { label: 'Plus anciens d\'abord', val: f => (f.sortDate || f.date) + f.departureTime, dir: 1, byYear: true },
   'dist-desc': { label: 'Plus longue distance', val: f => f.distKm || 0, dir: -1 },
-  'dur-desc': { label: 'Plus longue durée', val: f => f.durationMin || 0, dir: -1 },
-  'airline-asc': { label: 'Compagnie (A → Z)', val: f => norm(f.airline) + f.date, dir: 1 },
+  'dur-desc': { label: 'Plus longue durée', val: f => durMinutes(f), dir: -1 },
+  'airline-asc': { label: 'Compagnie (A → Z)', val: f => norm(f.airline) + (f.sortDate || f.date), dir: 1 },
   'co2-desc': { label: 'Plus de CO₂e', val: f => co2Of(f), dir: -1 }
 };
 let sortMode = 'date-desc';
@@ -1291,8 +1296,11 @@ function monthShort(iso) { return MONTH_FR.format(new Date(iso + 'T12:00:00Z')).
 
 function flightTicket(f, showYear) {
   const meta = [f.aircraftType, f.registration].filter(Boolean).join(' · ');
-  return `<li class="fl" data-flight="${esc(f.id)}" tabindex="0" role="button" aria-label="Voir le vol ${esc(f.from)} vers ${esc(f.to)} du ${formatDate(f.date)}">
-    <div class="fl-date"><b>${esc(f.date.slice(8, 10))}</b><span>${esc(monthShort(f.date))}${showYear ? ' ' + esc(f.date.slice(0, 4)) : ''}</span></div>
+  // A remembered flight without its day: the month (or a dash) and the year
+  const day = f.date ? `<b>${esc(f.date.slice(8, 10))}</b><span>${esc(monthShort(f.date))}${showYear ? ' ' + esc(f.date.slice(0, 4)) : ''}</span>`
+    : `<b>${f.month ? esc(monthShort(`${f.year}-${String(f.month).padStart(2, '0')}-15`)) : '–'}</b><span>${esc(f.year)}</span>`;
+  return `<li class="fl" ${f.memory ? `data-mem="${f.ti}:${f.li}"` : `data-flight="${esc(f.id)}"`} tabindex="0" role="button" aria-label="Voir le vol ${esc(f.from)} vers ${esc(f.to)}, ${esc(flightWhen(f))}">
+    <div class="fl-date">${day}</div>
     <div class="fl-route">
       <div class="fl-codes">${esc(f.from)}<i aria-hidden="true">✈</i>${esc(f.to)}</div>
       <div class="fl-sub">${esc(city(f.from))} → ${esc(city(f.to))}</div>
@@ -1305,7 +1313,7 @@ function flightTicket(f, showYear) {
       <div>${formatDist(f.distKm)}</div>
       <div class="fl-sub">${durShown(f) || '–'}</div>
     </div>
-    <div class="fl-tags">${f.cabinClass !== 'economy' ? classBadge(f.cabinClass) : ''}<span class="fl-ph">${f.photo ? '<span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span class="fl-seat-slot">${f.seat ? `<span class="fl-seat" title="Siège">${esc(f.seat)}</span>` : ''}</span></div>
+    <div class="fl-tags">${f.memory ? '<span class="memo-tag">de mémoire</span>' : f.cabinClass !== 'economy' ? classBadge(f.cabinClass) : ''}<span class="fl-ph">${f.photo ? '<span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span class="fl-seat-slot">${f.seat ? `<span class="fl-seat" title="Siège">${esc(f.seat)}</span>` : ''}</span></div>
   </li>`;
 }
 
@@ -1367,8 +1375,8 @@ function renderFlightsTable() {
   const sw = $('flights-switch');
   sw.hidden = !H;
   if (H) {
-    const nDated = flights.length, nRoutes = allLegs().length;
-    sw.innerHTML = [['flights', `Vols datés (${nDated})`], ['routes', `Tous les trajets (${nRoutes})`]].map(([k, l]) =>
+    const nDated = flights.length + memoryTrips.reduce((s, t) => s + t.legs.length, 0), nRoutes = allLegs().length;
+    sw.innerHTML = [['flights', `Vols (${nDated})`], ['routes', `Tous les trajets (${nRoutes})`]].map(([k, l]) =>
       `<button type="button" role="tab" data-flights-view="${k}" aria-selected="${flightsView === k}" class="${flightsView === k ? 'on' : ''}">${l}</button>`).join('');
   }
   const sel = $('sort-select');
@@ -1397,11 +1405,14 @@ function renderFlightsTable() {
   const search = norm($('search-input').value);
   const year = $('filter-year').value, cls = $('filter-class').value;
 
-  const filtered = flights.filter(f => {
+  // Dated flights and remembered ones (logbook with a history), in one list
+  const all = [...flights, ...allMemFlights()];
+  const filtered = all.filter(f => {
     const a = AIRPORTS[f.from] || {}, b = AIRPORTS[f.to] || {};
-    const str = norm([f.from, f.to, f.airline, f.flightNumber, f.registration, f.aircraftType, a.city, b.city, a.name, b.name, f.coTravelers].join(' '));
+    const str = norm([f.from, f.to, f.airline, f.flightNumber, f.registration, f.aircraftType, a.city, b.city, a.name, b.name, f.coTravelers,
+      f.memory ? memoryTrips[f.ti].title + ' de mémoire' : ''].join(' '));
     if (search && !str.includes(search)) return false;
-    if (year && !f.date.startsWith(year)) return false;
+    if (year && flightYear(f) !== year) return false;
     if (cls && f.cabinClass !== cls) return false;
     return true;
   });
@@ -1409,12 +1420,13 @@ function renderFlightsTable() {
   filtered.sort((a, b) => { const va = sort.val(a), vb = sort.val(b); return va < vb ? -sort.dir : va > vb ? sort.dir : 0; });
 
   const km = filtered.reduce((s, f) => s + (f.distKm || 0), 0);
-  $('flights-count').textContent = flights.length
-    ? `${plural(filtered.length, 'vol', 'vols')}${filtered.length !== flights.length ? ` sur ${flights.length}` : ''} · ${fmtInt(km)} km`
+  const nMem = filtered.filter(f => f.memory).length;
+  $('flights-count').textContent = all.length
+    ? `${plural(filtered.length, 'vol', 'vols')}${filtered.length !== all.length ? ` sur ${all.length}` : ''}${nMem ? `, dont ${nMem} de mémoire` : ''} · ${fmtInt(km)} km`
     : '';
 
   const box = $('flights-table');
-  if (!flights.length) {
+  if (!all.length) {
     box.innerHTML = '<div class="empty-state"><div class="emoji">✈️</div><p>Aucun vol pour l\'instant.</p><button class="btn btn-primary" onclick="openModal()">+ Ajouter le premier vol</button></div>';
     return;
   }
@@ -1425,7 +1437,7 @@ function renderFlightsTable() {
   if (sort.byYear) {
     const groups = [];
     filtered.forEach(f => {
-      const y = f.date.slice(0, 4);
+      const y = flightYear(f);
       if (!groups.length || groups[groups.length - 1].year !== y) groups.push({ year: y, list: [] });
       groups[groups.length - 1].list.push(f);
     });
@@ -1440,7 +1452,7 @@ function renderFlightsTable() {
 
 function updateYearFilter() {
   const sel = $('filter-year');
-  const years = [...new Set(flights.map(f => f.date.slice(0, 4)).filter(Boolean))].sort().reverse();
+  const years = [...new Set([...flights, ...allMemFlights()].map(flightYear).filter(Boolean))].sort().reverse();
   const cur = sel.value;
   sel.innerHTML = '<option value="">Toutes années</option>' + years.map(y => `<option value="${esc(y)}" ${cur === y ? 'selected' : ''}>${esc(y)}</option>`).join('');
 }
@@ -1452,17 +1464,35 @@ let detailId = null;
 
 async function openFlightDetail(flightId) {
   const f = flights.find(x => x.id === flightId);
-  if (!f) return;
-  detailId = f.id;
+  if (f) flightSheet(f);
+}
+// The sheet of a remembered flight: the same sheet as a dated one, with what is known of it
+function openMemoryFlight(ti, li) {
+  const f = memFlight(ti, li);
+  if (f) flightSheet(f);
+}
+// The sheet of a flight, dated or remembered: the same blocks in the same order, "–" where nothing is known
+async function flightSheet(f) {
+  const mem = !!f.memory;
+  detailId = mem ? `m${f.ti}:${f.li}` : f.id;
+  const myId = detailId;
   const fromA = AIRPORTS[f.from] || {}, toA = AIRPORTS[f.to] || {};
   const co2 = co2Of(f);
   const place = a => a.name ? `${esc(a.name)}<br>${esc(a.city)}, ${esc(countryName(a.country))}` : '';
   const arrDay = f.arrivalDate && f.arrivalDate !== f.date ? ` <span style="font-size:11px;color:var(--text3)">(${formatDate(f.arrivalDate)})</span>` : '';
+  const trip = journalTripOf(f);
+  const tripWhen = !trip ? '' : trip.memory ? trip.when : trip.start === trip.end ? formatDate(trip.start) : `${formatDate(trip.start)} → ${formatDate(trip.end)}`;
+  const connection = mem ? f.connection : datedConnection(f);
+  const item = (label, value, sub = '', wide = false) => `<div class="detail-item"${wide ? ' style="grid-column:1/-1"' : ''}>
+        <div class="detail-item-label">${label}</div>
+        <div class="detail-item-value"${wide ? ' style="font-size:15px"' : ''}>${value}</div>
+        ${sub ? `<div class="detail-item-sub">${sub}</div>` : ''}
+      </div>`;
 
   $('detail-modal-body').innerHTML = `
     <button class="modal-close" onclick="closeModal('detail-modal')" aria-label="Fermer">✕</button>
     <div class="detail-route">${esc(f.from || '?')} <span style="color:var(--text3)">→</span> ${esc(f.to || '?')}</div>
-    <div class="detail-sub">${esc([f.airline, f.flightNumber].filter(Boolean).join(' · '))}${f.airline || f.flightNumber ? ' · ' : ''}${formatDate(f.date)}</div>
+    <div class="detail-sub">${[esc([f.airline, f.flightNumber].filter(Boolean).join(' · ')), esc(flightWhen(f)), mem ? '<span class="memo-badge">de mémoire</span>' : '', connection ? 'correspondance' : ''].filter(Boolean).join(' · ')}</div>
 
     <div class="detail-photo" id="detail-photo">
       ${f.registration
@@ -1474,50 +1504,29 @@ async function openFlightDetail(flightId) {
       <div class="detail-co2-icon">🌱</div>
       <div>
         <div class="detail-co2-val">${formatCO2(co2)} CO₂e</div>
-        <div class="detail-co2-label">Empreinte carbone estimée, forçage radiatif inclus</div>
+        <div class="detail-co2-label">Empreinte carbone estimée${f.cabinClass ? '' : ', en classe économique'}, forçage radiatif inclus</div>
       </div>
     </div>` : ''}
 
     <div class="detail-grid">
-      <div class="detail-item">
-        <div class="detail-item-label">✈ Départ</div>
-        <div class="detail-item-value">${esc(f.from || '–')} ${depShown(f) ? '· ' + depShown(f) : ''}</div>
-        <div class="detail-item-sub">${place(fromA)}</div>
-      </div>
-      <div class="detail-item">
-        <div class="detail-item-label">🛬 Arrivée</div>
-        <div class="detail-item-value">${esc(f.to || '–')} ${arrShown(f) ? '· ' + arrShown(f) : ''}${arrDay}</div>
-        <div class="detail-item-sub">${place(toA)}</div>
-      </div>
-      <div class="detail-item">
-        <div class="detail-item-label">⏱ Durée</div>
-        <div class="detail-item-value">${durShown(f) || '–'}</div>
-        <div class="detail-item-sub">${f.distKm ? formatDist(f.distKm) : ''}</div>
-      </div>
-      <div class="detail-item">
-        <div class="detail-item-label">🎫 Classe</div>
-        <div class="detail-item-value">${esc(CABIN_LABEL[f.cabinClass] || '–')}</div>
-        <div class="detail-item-sub">${f.seat ? 'Siège ' + esc(f.seat) : 'Siège non enregistré'}</div>
-      </div>
-      ${f.aircraftType || f.registration ? `<div class="detail-item">
-        <div class="detail-item-label">🛩 Avion</div>
-        <div class="detail-item-value">${esc(f.aircraftType || '–')}</div>
-        <div class="detail-item-sub">${esc(f.registration)}</div>
-      </div>` : ''}
-      <div class="detail-item">
-        <div class="detail-item-label">🏢 Compagnie</div>
-        <div class="detail-item-value">${esc(f.airline || '–')}</div>
-        <div class="detail-item-sub">${esc(f.flightNumber)}</div>
-      </div>
-      ${f.coTravelers ? `<div class="detail-item" style="grid-column:1/-1">
-        <div class="detail-item-label">👥 Voyagé avec</div>
-        <div class="detail-item-value" style="font-size:14px">${esc(f.coTravelers)}</div>
-      </div>` : ''}
+      ${item('✈ Départ', `${esc(f.from || '–')} ${depShown(f) ? '· ' + depShown(f) : ''}`, place(fromA))}
+      ${item('🛬 Arrivée', `${esc(f.to || '–')} ${arrShown(f) ? '· ' + arrShown(f) : ''}${arrDay}`, place(toA))}
+      ${item('⏱ Durée', durShown(f) || '–', f.distKm ? formatDist(f.distKm) : '')}
+      ${item('🎫 Classe', esc(CABIN_LABEL[f.cabinClass] || '–'), f.seat ? 'Siège ' + esc(f.seat) : 'Siège non enregistré')}
+      ${item('🛩 Avion', esc(f.aircraftType || '–'), esc(f.registration))}
+      ${item('🏢 Compagnie', esc(f.airline || '–'), esc(f.flightNumber))}
+      ${item('👥 Voyagé avec', esc(f.coTravelers || '–'), '', true)}
+      ${trip ? item('🧳 Voyage', esc(trip.places.join(' · ')), esc([tripWhen, trip.memory ? trip.note : ''].filter(Boolean).join(' · ')), true) : ''}
     </div>
 
     ${f.notes ? `<div class="detail-notes">📝 ${esc(f.notes)}</div>` : ''}
 
     ${planVsRealHTML(f)}
+    <div style="margin-top:20px">
+      <div class="section-label">🗺️ Trajet</div>
+      <div class="pr-track" id="pr-track"><div class="detail-photo-msg" style="padding:16px">Chargement de la carte…</div></div>
+      <div class="pr-legend">${f.real?.track ? 'Trait plein : trajet réel (Flightradar24). Pointillés : ligne la plus courte entre les deux aéroports.' : 'Pointillés : trajet théorique, la ligne la plus courte entre les deux aéroports.'}</div>
+    </div>
     ${lineHTML(f.from, f.to, f.id)}
 
     ${f.photo ? `<div style="margin-top:20px">
@@ -1527,13 +1536,17 @@ async function openFlightDetail(flightId) {
 
     <div class="detail-actions">
       <button class="btn btn-ghost" onclick="closeModal('detail-modal')">Fermer</button>
-      <button class="btn btn-secondary" onclick="closeModal('detail-modal');openModal('${f.id}')">Modifier</button>
+      ${trip ? `<button class="btn btn-secondary" data-sheet-trip>Voir le voyage dans le Journal</button>` : ''}
+      <button class="btn btn-secondary" onclick="closeModal('detail-modal');openRouteOnMap('${esc(routeKey(f.from, f.to))}')">Voir sur la carte</button>
+      ${mem ? '' : `<button class="btn btn-secondary" onclick="closeModal('detail-modal');openModal('${f.id}')">Modifier</button>
       <button class="btn btn-primary" onclick="closeModal('detail-modal');openReturnFlight('${f.id}')" title="Nouveau vol ${esc(f.to)} → ${esc(f.from)}, prérempli">↩ Vol retour</button>
-      <button class="btn btn-danger" style="margin-left:auto" onclick="deleteFlight('${f.id}')">Supprimer</button>
+      <button class="btn btn-danger" style="margin-left:auto" onclick="deleteFlight('${f.id}')">Supprimer</button>`}
     </div>`;
+  const tb = $('detail-modal-body').querySelector('[data-sheet-trip]');
+  if (tb) tb.onclick = () => { closeModal('detail-modal'); openJournalTripOf(f); };
   $('detail-modal').classList.add('open');
-  const stillOpen = () => detailId === f.id && $('detail-modal').classList.contains('open');
-  if (f.real?.track) drawRealTrack(f, stillOpen);
+  const stillOpen = () => detailId === myId && $('detail-modal').classList.contains('open');
+  drawTrackMap(f, stillOpen);
 
   if (f.photo) {
     photoURL(f.photo).then(url => {
@@ -1946,6 +1959,46 @@ function flightRows(list, here) {
   }).join('')}</ul>`;
 }
 const byDateDesc = (a, b) => (b.date + b.departureTime).localeCompare(a.date + a.departureTime);
+
+// ─── Remembered flights shaped like dated ones ───
+// Dated and remembered flights share the same displays (Journal, Mes vols, flight sheet): what is not known stays empty.
+const routeKm = (a, b) => routes.find(r => routeKey(r.from, r.to) === routeKey(a, b))?.distKm || getDistance(a, b) || 0;
+function memFlight(ti, li) {
+  const t = memoryTrips[ti], l = t?.legs[li];
+  if (!l) return null;
+  const year = String(l.date ? l.date.slice(0, 4) : l.year || t.year);
+  return {
+    memory: true, ti, li, id: '', from: l.from, to: l.to, airline: l.airline || '', flightNumber: '',
+    date: l.date || '', year, month: l.date ? +l.date.slice(5, 7) : l.month || null,
+    when: l.date ? formatDate(l.date) : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${year}`,
+    sortDate: l.date || `${year}-${String(l.month || 6).padStart(2, '0')}-15`,
+    connection: !!l.connection, departureTime: '', arrivalTime: '', schedDep: '', schedArr: '', arrivalDate: null, durationMin: null,
+    seat: '', aircraftType: '', registration: '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
+    distKm: routeKm(l.from, l.to)
+  };
+}
+const allMemFlights = () => memoryTrips.flatMap((t, ti) => t.legs.map((_, li) => memFlight(ti, li)));
+const flightYear = f => f.year || f.date.slice(0, 4);
+const flightWhen = f => f.memory ? f.when : formatDate(f.date);
+// The trip a flight belongs to, as the Journal shows it (dated trips, remembered trips, mixed trips)
+function journalTripOf(f) {
+  const all = [...buildTrips(), ...memoryJournalTrips()];
+  return all.find(t => t.flights.some(x => f.memory ? x.memory && x.ti === f.ti && x.li === f.li : !x.memory && x.id === f.id)) || null;
+}
+function openJournalTripOf(f) {
+  const t = journalTripOf(f);
+  if (!t) return;
+  const key = tripKey(t);
+  openTrips.add(key);
+  journalYear = t.year || t.start.slice(0, 4);
+  showView('journal');
+  requestAnimationFrame(() => document.querySelector(`#journal .j-trip[data-trip="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'start' }));
+}
+// A dated flight followed by a connection (the next dated flight, as in the Journal)
+function datedConnection(f) {
+  const sorted = [...flights].sort((a, b) => (a.date + a.departureTime).localeCompare(b.date + b.departureTime));
+  return isConnection(f, sorted[sorted.indexOf(f) + 1]);
+}
 // Remembered flights (history) on a route or at an airport, most recent first; a click opens the trip in the Journal
 function memoryLegs(test, year = mapYear) {
   const out = [];
@@ -1962,43 +2015,9 @@ function memoryRows(items, here) {
     return `<li><button type="button" data-mem="${ti}:${li}">
       <span class="mp-date">${esc(when)}</span>
       <span class="mp-route">${code(l.from)} → ${code(l.to)}</span>
-      <span class="mp-meta">${esc([l.airline, t.title].filter(Boolean).join(' · '))}${l.date ? '' : ' · de mémoire'}</span>
+      <span class="mp-meta">${esc(l.airline || '')}${l.airline ? ' · ' : ''}<span class="memo-tag">de mémoire</span></span>
     </button></li>`;
   }).join('')}</ul>`;
-}
-// The sheet of a remembered flight: what is known of it, its trip, and the other flights on the line
-function openMemoryFlight(ti, li) {
-  const t = memoryTrips[ti], l = t?.legs[li];
-  if (!l) return;
-  detailId = null;
-  const A = AIRPORTS[l.from] || {}, B = AIRPORTS[l.to] || {};
-  const km = routes.find(r => routeKey(r.from, r.to) === routeKey(l.from, l.to))?.distKm || getDistance(l.from, l.to) || 0;
-  const when = l.date ? formatDate(l.date) : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || t.year}`;
-  const co2 = km ? calcCO2(km, 'economy') : 0;
-  const place = a => a.name ? `${esc(a.name)}<br>${esc(a.city)}, ${esc(countryName(a.country))}` : '';
-  const key = tripKey({ memory: true, year: t.year, title: t.title, flights: t.legs });
-  $('detail-modal-body').innerHTML = `
-    <button class="modal-close" onclick="closeModal('detail-modal')" aria-label="Fermer">✕</button>
-    <div class="detail-route">${esc(l.from)} <span style="color:var(--text3)">→</span> ${esc(l.to)}</div>
-    <div class="detail-sub">${esc([l.airline, when].filter(Boolean).join(' · '))} · <span class="memo-badge">de mémoire</span>${l.connection ? ' · correspondance' : ''}</div>
-    ${co2 ? `<div class="detail-co2">
-      <div class="detail-co2-icon">🌱</div>
-      <div><div class="detail-co2-val">${formatCO2(co2)} CO₂e</div><div class="detail-co2-label">Empreinte carbone estimée, en classe économique, forçage radiatif inclus</div></div>
-    </div>` : ''}
-    <div class="detail-grid">
-      <div class="detail-item"><div class="detail-item-label">✈ Départ</div><div class="detail-item-value">${esc(l.from)}</div><div class="detail-item-sub">${place(A)}</div></div>
-      <div class="detail-item"><div class="detail-item-label">🛬 Arrivée</div><div class="detail-item-value">${esc(l.to)}</div><div class="detail-item-sub">${place(B)}</div></div>
-      <div class="detail-item"><div class="detail-item-label">⏱ Durée</div><div class="detail-item-value">≈ ${fmtDur(Math.round(estFlightMin(km)))}</div><div class="detail-item-sub">${km ? formatDist(km) : ''} · estimée d'après la distance</div></div>
-      <div class="detail-item"><div class="detail-item-label">🏢 Compagnie</div><div class="detail-item-value">${esc(l.airline || 'inconnue')}</div></div>
-      <div class="detail-item" style="grid-column:1/-1"><div class="detail-item-label">🧳 Voyage</div><div class="detail-item-value" style="font-size:15px">${esc(t.title)}</div><div class="detail-item-sub">${esc(t.when)}${t.note ? ' · ' + esc(t.note) : ''}</div></div>
-    </div>
-    ${lineHTML(l.from, l.to)}
-    <div class="detail-actions">
-      <button class="btn btn-ghost" onclick="closeModal('detail-modal')">Fermer</button>
-      <button class="btn btn-secondary" onclick="closeModal('detail-modal');openMemoryTrip('${esc(key)}','${esc(String(t.year))}')">Voir le voyage dans le Journal</button>
-      <button class="btn btn-primary" onclick="closeModal('detail-modal');openRouteOnMap('${esc(routeKey(l.from, l.to))}')">Voir sur la carte</button>
-    </div>`;
-  $('detail-modal').classList.add('open');
 }
 // Opens a remembered trip in the Journal, unfolded
 function openMemoryTrip(key, year) {
@@ -2041,35 +2060,10 @@ function showAirportPanel(code) {
   const ap = AIRPORTS[code];
   if (!ap) return;
   const list = flights.filter(f => f.from === code || f.to === code).sort(byDateDesc);
-  if (hasHistory()) { showAirportPanelHistory(code, ap, list); return; }
-  const deps = list.filter(f => f.from === code).length;
-  const links = {};
-  list.forEach(f => { const o = f.from === code ? f.to : f.from; links[o] = (links[o] || 0) + 1; });
-  const first = list[list.length - 1], last = list[0];
-  openMapPanel(`
-    <div class="mp-photo" data-airport-photo="${esc(code)}"></div>
-    <div class="mp-head">
-      <div class="mp-code">${esc(code)}</div>
-      <div>
-        <div class="mp-title">${esc(ap.name)}</div>
-        <div class="mp-sub">${countryFlag(ap.country)} ${esc(ap.city)}, ${esc(countryName(ap.country))}</div>
-      </div>
-    </div>
-    <div class="mp-stats">
-      <div><b>${list.length}</b><span>${list.length > 1 ? 'passages' : 'passage'}</span></div>
-      <div><b>${deps}</b><span>${deps > 1 ? 'départs' : 'départ'}</span></div>
-      <div><b>${list.length - deps}</b><span>${list.length - deps > 1 ? 'arrivées' : 'arrivée'}</span></div>
-    </div>
-    ${first ? `<div class="mp-note">${list.length > 1 ? `Premier passage le ${formatDate(first.date)}, dernier le ${formatDate(last.date)}.` : `Passage le ${formatDate(first.date)}.`}</div>` : ''}
-    <div class="mp-label">Liaisons</div>
-    <div class="mp-chips">${Object.entries(links).sort((a, b) => b[1] - a[1]).map(([o, n]) =>
-      `<button type="button" class="mp-chip" data-route="${esc(routeKey(code, o))}"><b>${esc(o)}</b> ${esc(city(o))} <span>×${n}</span></button>`).join('')}</div>
-    <div class="mp-label">Vols</div>
-    ${flightRows(list, code)}`, { type: 'airport', code });
-  loadAirportPhoto(code);
+  showAirportPanelHistory(code, ap, list);
 }
 
-// Airport panel of a logbook with a history: passages and links, history included; detailed flights below
+// Airport panel (both logbooks): passages and links, history included; dated and remembered flights below
 function showAirportPanelHistory(code, ap, list) {
   const legs = Object.values(legMap(mapYear ? mapFlights() : flights, !mapYear)).filter(l => l.a === code || l.b === code);
   const passages = legs.reduce((s, l) => s + l.n, 0);
@@ -2097,19 +2091,20 @@ function showAirportPanelHistory(code, ap, list) {
     </div>
     <div class="mp-stats">
       <div><b>${fmtInt(passages)}</b><span>${passages > 1 ? 'passages' : 'passage'}</span></div>
-      ${known ? `<div><b>${fmtInt(deps)}</b><span>${deps > 1 ? 'décollages' : 'décollage'}</span></div>
-      <div><b>${fmtInt(arrs)}</b><span>${arrs > 1 ? 'atterrissages' : 'atterrissage'}</span></div>`
+      ${known ? `<div><b>${fmtInt(deps)}</b><span>${deps > 1 ? 'départs' : 'départ'}</span></div>
+      <div><b>${fmtInt(arrs)}</b><span>${arrs > 1 ? 'arrivées' : 'arrivée'}</span></div>`
       : `<div><b>${links.length}</b><span>${links.length > 1 ? 'liaisons' : 'liaison'}</span></div>
       <div><b>${list.length}</b><span>${list.length > 1 ? 'vols saisis' : 'vol saisi'}</span></div>`}
     </div>
-    ${hist ? `<div class="mp-note">Dont ${plural(hist, 'vol', 'vols')} de l'historique, sans date${historyUntil ? ` (jusqu'au ${formatDate(historyUntil)})` : ''}.</div>` : ''}
+    ${hist ? `<div class="mp-note">Dont ${plural(hist, 'vol', 'vols')} de l'historique, sans date${historyUntil ? ` (jusqu'au ${formatDate(historyUntil)})` : ''}.</div>`
+      : list.length ? `<div class="mp-note">${list.length > 1 ? `Premier passage le ${formatDate(list[list.length - 1].date)}, dernier le ${formatDate(list[0].date)}.` : `Passage le ${formatDate(list[0].date)}.`}</div>` : ''}
     <div class="mp-label">${plural(links.length, 'liaison', 'liaisons')}${links.some(x => arrow(x)) ? ' · → départ seulement, ← arrivée seulement' : ''}</div>
     <div class="mp-chips">${links.map(x => x.loop
       ? `<span class="mp-chip"><b>${esc(code)}</b> vols locaux <span>×${x.n}</span></span>`
       : `<button type="button" class="mp-chip" data-route="${esc(x.key)}"><b>${arrow(x)}${esc(x.o)}</b> ${esc(city(x.o))} <span>×${x.n}</span></button>`).join('')}</div>
     ${als.length ? `<div class="mp-label">${plural(als.length, 'compagnie', 'compagnies')}</div>
     <div class="mp-chips">${als.map(a => `<span class="mp-chip mp-chip-static">${esc(a)}${alCount[a] ? ` <span>×${alCount[a]}</span>` : ''}</span>`).join('')}</div>` : ''}
-    ${list.length ? `<div class="mp-label">Vols datés</div>${flightRows(list, code)}` : ''}
+    ${list.length ? `<div class="mp-label">${hasHistory() ? 'Vols datés' : 'Vols'}</div>${flightRows(list, code)}` : ''}
     ${(m => m.length ? `<div class="mp-label">Vols de mémoire</div>${memoryRows(m, code)}` : '')(memoryLegs(l => l.from === code || l.to === code))}`, { type: 'airport', code });
   loadAirportPhoto(code);
 }
@@ -2204,54 +2199,34 @@ function showRoutePanel(key) {
   const list = flights.filter(f => routeKey(f.from, f.to) === key).sort(byDateDesc);
   const hist = mapYear ? 0 : routes.filter(r => routeKey(r.from, r.to) === key).reduce((s, r) => s + r.count, 0);
   if (!list.length && !hist) return closeMapPanel();
-  const airlines = [...new Set(list.map(f => f.airline).filter(Boolean))];
-  const durs = list.map(f => f.durationMin).filter(m => m > 0);
-  const avg = durs.length ? Math.round(durs.reduce((s, m) => s + m, 0) / durs.length) : 0;
   const total = list.length + hist;
-  if (hasHistory()) {
-    const km = routes.find(r => routeKey(r.from, r.to) === key)?.distKm || getDistance(a, b) || 0;
-    const leg = legMap(mapYear ? mapFlights() : flights, !mapYear)[key];
-    const dir = leg ? legDir(leg) : '';
-    const [x, y] = dir === 'ba' ? [b, a] : [a, b], sign = dir ? '→' : '↔';
-    const split = !leg || dir || leg.unk || a === b ? ''
-      : `<div class="mp-note">Par sens : ${esc(a)} → ${esc(b)} ${leg.ab} · ${esc(b)} → ${esc(a)} ${leg.ba}${leg.est ? ' (répartition estimée)' : ''}.</div>`;
-    openMapPanel(`
-      <div class="mp-head"><div class="mp-code mp-code-route">${esc(x)}<span>${sign}</span>${esc(y)}</div></div>
-      <div class="mp-sub" style="margin:-4px 0 12px">
-        <button type="button" class="mp-link" data-airport="${esc(x)}">${esc(city(x))}</button> ${sign}
-        <button type="button" class="mp-link" data-airport="${esc(y)}">${esc(city(y))}</button>
-      </div>
-      <div class="mp-stats">
-        <div><b>${total}</b><span>${total > 1 ? 'vols' : 'vol'}</span></div>
-        <div><b>${fmtInt(km)}</b><span>km par vol</span></div>
-        <div><b>${fmtInt(km * total)}</b><span>km en tout</span></div>
-      </div>
-      <div class="mp-note">${hist ? `${plural(hist, 'vol', 'vols')} dans l'historique. ` : ''}Durée ${avg ? 'moyenne' : 'estimée'} : ${avg ? fmtDur(avg) : fmtDur(Math.round(estFlightMin(km)))}${avg ? ' (vols saisis)' : ' (d\'après la distance)'}.</div>
-      ${dir && a !== b ? `<div class="mp-note">${leg.n > 1 ? 'Toujours' : 'Vol'} dans le sens ${esc(x)} → ${esc(y)}.</div>` : split}
-      ${routeAirlinesNote(leg)}
-      ${routeYearsNote(leg)}
-      ${routePunctNote(list)}
-      ${list.length ? `<div class="mp-label">Vols datés</div>${flightRows(list)}` : ''}
-      ${(m => m.length ? `<div class="mp-label">Vols de mémoire</div>${memoryRows(m)}` : '')(memoryLegs(l => routeKey(l.from, l.to) === key))}`, { type: 'route', key });
-    return;
-  }
+  const km = routes.find(r => routeKey(r.from, r.to) === key)?.distKm || getDistance(a, b) || 0;
+  const leg = legMap(mapYear ? mapFlights() : flights, !mapYear)[key];
+  const dir = leg ? legDir(leg) : '';
+  const [x, y] = dir === 'ba' ? [b, a] : [a, b], sign = dir ? '→' : '↔';
+  const split = !leg || dir || leg.unk || a === b ? ''
+    : `<div class="mp-note">Par sens : ${esc(a)} → ${esc(b)} ${leg.ab} · ${esc(b)} → ${esc(a)} ${leg.ba}${leg.est ? ' (répartition estimée)' : ''}.</div>`;
+  // Duration: the mean of the dated flights (real, else planned); without them, estimated from the distance
+  const exact = list.map(f => f.durationMin || plannedMin(f)).filter(m => m > 0);
+  const dur = exact.length ? fmtDur(Math.round(exact.reduce((s2, m) => s2 + m, 0) / exact.length)) : km ? '≈ ' + fmtDur(Math.round(estFlightMin(km))) : '–';
   openMapPanel(`
-    <div class="mp-head">
-      <div class="mp-code mp-code-route">${esc(a)}<span>↔</span>${esc(b)}</div>
-    </div>
+    <div class="mp-head"><div class="mp-code mp-code-route">${esc(x)}<span>${sign}</span>${esc(y)}</div></div>
     <div class="mp-sub" style="margin:-4px 0 12px">
-      <button type="button" class="mp-link" data-airport="${esc(a)}">${esc(city(a))}</button> ↔
-      <button type="button" class="mp-link" data-airport="${esc(b)}">${esc(city(b))}</button>
+      <button type="button" class="mp-link" data-airport="${esc(x)}">${esc(city(x))}</button> ${sign}
+      <button type="button" class="mp-link" data-airport="${esc(y)}">${esc(city(y))}</button>
     </div>
     <div class="mp-stats">
-      <div><b>${list.length}</b><span>${list.length > 1 ? 'vols' : 'vol'}</span></div>
-      <div><b>${fmtInt(getDistance(a, b))}</b><span>km</span></div>
-      <div><b>${avg ? fmtDur(avg) : '–'}</b><span>durée moyenne</span></div>
+      <div><b>${total}</b><span>${total > 1 ? 'vols' : 'vol'}</span></div>
+      <div><b>${fmtInt(km)}</b><span>km par vol</span></div>
+      <div><b>${dur}</b><span>${exact.length ? (exact.length > 1 ? 'durée moyenne' : 'durée') : 'durée estimée'}</span></div>
     </div>
-    ${airlines.length ? `<div class="mp-note">${esc(airlines.join(', '))}</div>` : ''}
+    ${hist || total > 1 ? `<div class="mp-note">${hist ? `${plural(hist, 'vol', 'vols')} dans l'historique. ` : ''}${total > 1 ? `${fmtInt(km * total)} km en tout.` : ''}</div>` : ''}
+    ${dir && a !== b ? `<div class="mp-note">${leg.n > 1 ? 'Toujours' : 'Vol'} dans le sens ${esc(x)} → ${esc(y)}.</div>` : split}
+    ${routeAirlinesNote(leg)}
+    ${routeYearsNote(leg)}
     ${routePunctNote(list)}
-    <div class="mp-label">Vols</div>
-    ${flightRows(list)}`, { type: 'route', key });
+    ${list.length ? `<div class="mp-label">${hasHistory() ? 'Vols datés' : 'Vols'}</div>${flightRows(list)}` : ''}
+    ${(m => m.length ? `<div class="mp-label">Vols de mémoire</div>${memoryRows(m)}` : '')(memoryLegs(l => routeKey(l.from, l.to) === key))}`, { type: 'route', key });
 }
 
 // ═══════════════════════════════════════
@@ -2289,7 +2264,8 @@ function homeCityAt(date, sorted) {
   return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || '';
 }
 function buildTrips() {
-  const sorted = [...flights].sort((a, b) => (a.date + a.departureTime).localeCompare(b.date + b.departureTime));
+  const inMemory = flightsInMemoryTrips();
+  const sorted = flights.filter(f => !inMemory.has(f.id)).sort((a, b) => (a.date + a.departureTime).localeCompare(b.date + b.departureTime));
   const homeOf = new Map(sorted.map(f => [f, homeCityAt(f.date, sorted)]));
   const isHome = (code, f) => city(code) === homeOf.get(f);
   const trips = [];
@@ -2337,59 +2313,79 @@ function itineraryHTML(list) {
   return parts.join('<i aria-hidden="true">→</i>');
 }
 
-// Remembered trips shaped like the trips of the Journal (no dates: a year, a text, an order)
+// One flight of the Journal, dated or remembered: the same card, with "–" where nothing is known
+function passHTML(f, connection) {
+  const attrs = f.memory ? `data-mem="${f.ti}:${f.li}"` : `data-flight="${esc(f.id)}"`;
+  const top = [esc(flightWhen(f)), depShown(f), connection ? 'correspondance' : ''].filter(Boolean).join(' · ');
+  return `<li class="pass j-flight" ${attrs} tabindex="0" role="button" aria-label="Voir le vol ${esc(f.from)} vers ${esc(f.to)}, ${esc(flightWhen(f))}">
+    <div class="pass-main">
+      <div class="pass-top"><span>${top}${f.photo ? ' <span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span>${esc([f.airline, f.flightNumber].filter(Boolean).join(' '))}</span></div>
+      <div class="pass-route"><b>${esc(f.from)}</b><span class="line"></span><b>${esc(f.to)}</b></div>
+      <div class="pass-cities"><span>${esc(city(f.from))}</span><span>${esc(city(f.to))}</span></div>
+      ${f.notes ? `<p class="j-notes">${esc(f.notes)}</p>` : ''}
+    </div>
+    <div class="stub">
+      <div><div class="k">siège</div><div class="v">${esc(f.seat || '–')}</div></div>
+      <div><div class="k">durée</div><div class="v sm">${durShown(f) || '–'}</div></div>
+      <div><div class="k">avion</div><div class="t">${esc(f.aircraftType || '–')}</div></div>
+    </div>
+  </li>`;
+}
+// Connections inside a list of flights: remembered ones say so, dated ones follow the rule of the trips
+const connectionsOf = list => list.map((f, i) => f.memory ? f.connection : isConnection(f, list[i + 1]));
+
+// Remembered trips shaped like the trips of the Journal (no dates: a year, a text, an order).
+// A remembered trip can also hold dated flights (t.dated: [{ id, at }]), shown in their place.
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 function memoryJournalTrips() {
   return memoryTrips.map((t, idx) => {
-    const origin = t.legs[0].from, stops = [];
-    t.legs.forEach(l => { if (!l.connection && l.to !== origin && !stops.includes(l.to)) stops.push(l.to); });
-    const km = t.legs.reduce((s, l) => s + (routes.find(r => routeKey(r.from, r.to) === routeKey(l.from, l.to))?.distKm || getDistance(l.from, l.to) || 0), 0);
+    const items = t.legs.map((_, li) => memFlight(idx, li));
+    (t.dated || []).slice().sort((a, b) => a.at - b.at).forEach(d => {
+      const f = flights.find(x => x.id === d.id);
+      if (f) items.splice(Math.min(d.at, items.length), 0, f);
+    });
+    const conn = connectionsOf(items);
+    const origin = items[0].from, stops = [];
+    items.forEach((f, i) => { if (!conn[i] && city(f.to) !== city(origin) && !stops.includes(f.to)) stops.push(f.to); });   // home is a city (LCCT and KUL)
+    const km = items.reduce((s, f) => s + (f.distKm || 0), 0);
+    const people = [...new Set(items.flatMap(f => (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && !/^seule?$/i.test(p))))];
     return {
-      memory: true, idx, title: t.title, when: t.when, note: t.note, flights: t.legs,
+      memory: true, idx, title: t.title, when: t.when, note: t.note, legs: t.legs, flights: items, conn,
       places: t.title ? [t.title] : stops.map(city), countries: [...new Set(stops.map(c => AIRPORTS[c]?.country).filter(Boolean))],
-      people: [], start: (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year), km
+      people, start: (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year), km
     };
   });
 }
+// Dated flights that belong to a remembered trip (they leave the automatic trips of the Journal)
+const flightsInMemoryTrips = () => new Set(memoryTrips.flatMap(t => (t.dated || []).map(d => d.id)));
 // A connection is drawn lighter: the next flight gets the same pretend day, any other one a new day
-function memoryItinerary(legs) {
+function memoryItinerary(items, conn) {
   let day = 0;
-  return legs.map(l => { const x = { ...l, date: 'j' + day, arrivalDate: null }; if (!l.connection) day++; return x; });   // only for drawing connections
+  return items.map((f, i) => { const x = { from: f.from, to: f.to, date: 'j' + day, arrivalDate: null }; if (!conn[i]) day++; return x; });   // only for drawing connections
 }
 function memoryTripHTML(t) {
   const key = tripKey(t);
+  const legs = t.legs;
   return `<details class="j-trip j-memory" data-trip="${esc(key)}"${openTrips.has(key) ? ' open' : ''}>
     <summary class="j-trip-head">
       <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.places.join(' · '))}</div>
-      <div class="j-itin">${itineraryHTML(memoryItinerary(t.flights))}</div>
+      <div class="j-itin">${itineraryHTML(memoryItinerary(t.flights, t.conn))}</div>
       <div class="j-chips">
         <span>${esc(t.when)}</span>
-        <span class="memo">${t.flights.every(l => l.date) ? 'de mémoire' : t.flights.some(l => l.date) ? 'de mémoire · dates en partie connues' : 'de mémoire · dates inconnues'}</span>
+        <span class="memo">${legs.every(l => l.date) ? 'de mémoire' : legs.some(l => l.date) || t.flights.length > legs.length ? 'de mémoire · dates en partie connues' : 'de mémoire · dates inconnues'}</span>
         <span>${plural(t.flights.length, 'vol', 'vols')}</span>
         <span>${fmtInt(t.km)} km</span>
+        ${t.people.map(p => `<span class="person">${esc(p)}</span>`).join('')}
       </div>
       ${t.note ? `<p class="j-notes" style="margin-top:8px">${esc(t.note)}</p>` : ''}
       ${tripToggleHTML(t.flights.length)}
     </summary>
-    <ol class="j-flights">${t.flights.map((l, li) => {
-      const km = routes.find(r => routeKey(r.from, r.to) === routeKey(l.from, l.to))?.distKm || getDistance(l.from, l.to) || 0;
-      return `<li class="pass j-flight j-memo-flight" data-mem="${t.idx}:${li}" tabindex="0" role="button" aria-label="Voir le vol ${esc(l.from)} vers ${esc(l.to)}">
-        <div class="pass-main">
-          <div class="pass-top"><span>${l.date ? formatDate(l.date) : (l.month ? MONTHS[l.month - 1] + ' ' : '') + (l.year || '')}${l.connection ? ' · correspondance' : ''}</span><span>${esc(l.airline)}</span></div>
-          <div class="pass-route"><b>${esc(l.from)}</b><span class="line"></span><b>${esc(l.to)}</b></div>
-          <div class="pass-cities"><span>${esc(city(l.from))}</span><span>${esc(city(l.to))}</span></div>
-        </div>
-        <div class="stub">
-          <div><div class="k">distance</div><div class="v sm">${fmtInt(km)} km</div></div>
-          <div><div class="k">durée</div><div class="v sm">≈ ${fmtDur(Math.round(estFlightMin(km)))}</div></div>
-        </div>
-      </li>`;
-    }).join('')}</ol>
+    <ol class="j-flights">${t.flights.map((f, i) => passHTML(f, t.conn[i])).join('')}</ol>
   </details>`;
 }
 // Journal: each trip shows its head only; its flights open with a click. Open trips stay open while the page is open.
 const openTrips = new Set();
-const tripKey = t => t.memory ? `m${t.year}-${t.title}-${t.flights[0].from}${t.flights[0].to}` : `d${t.flights[0].id}`;
+const tripKey = t => t.memory ? `m${t.year}-${t.title}` : `d${t.flights[0].id}`;
 const tripToggleHTML = n => `<span class="j-toggle" aria-hidden="true"><span class="j-show">Voir ${n > 1 ? `les ${n} vols` : 'le vol'} ▾</span><span class="j-hide">Masquer ${n > 1 ? 'les vols' : 'le vol'} ▴</span></span>`;
 function updateJournalAllButton() {
   const b = $('journal-all'), all = [...document.querySelectorAll('#journal .j-trip')];
@@ -2447,19 +2443,7 @@ function renderJournal() {
             </div>
             ${tripToggleHTML(t.flights.length)}
           </summary>
-          <ol class="j-flights">${t.flights.map(f => `<li class="pass j-flight" data-flight="${esc(f.id)}" tabindex="0" role="button" aria-label="Voir le vol ${esc(f.from)} vers ${esc(f.to)} du ${formatDate(f.date)}">
-              <div class="pass-main">
-                <div class="pass-top"><span>${formatDate(f.date)}${depShown(f) ? ' · ' + depShown(f) : ''}${f.photo ? ' <span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span>${esc([f.airline, f.flightNumber].filter(Boolean).join(' '))}</span></div>
-                <div class="pass-route"><b>${esc(f.from)}</b><span class="line"></span><b>${esc(f.to)}</b></div>
-                <div class="pass-cities"><span>${esc(city(f.from))}</span><span>${esc(city(f.to))}</span></div>
-                ${f.notes ? `<p class="j-notes">${esc(f.notes)}</p>` : ''}
-              </div>
-              <div class="stub">
-                <div><div class="k">siège</div><div class="v">${esc(f.seat || '–')}</div></div>
-                <div><div class="k">durée</div><div class="v sm">${durShown(f) || '–'}</div></div>
-                ${f.aircraftType ? `<div><div class="k">avion</div><div class="t">${esc(f.aircraftType)}</div></div>` : ''}
-              </div>
-            </li>`).join('')}</ol>
+          <ol class="j-flights">${t.flights.map((f, i) => passHTML(f, isConnection(f, t.flights[i + 1]))).join('')}</ol>
         </details>`;
       }).join('')}`;
   }).join('');
@@ -2505,6 +2489,11 @@ function memLi({ t, l, ti, li }, i, value = '') {
     <span class="stat-popup-value">${value}</span>
   </li>`;
 }
+// Flights with a known day: dated ones, and remembered ones whose exact day is known
+const flightsWithDay = () => [...flights, ...allMemFlights().filter(f => f.date)];
+const goOf = f => f.memory ? goAttrs('data-mem', `${f.ti}:${f.li}`) : goAttrs('data-flight', f.id);
+// A popup row for any flight, dated or remembered
+const anyLi = (f, i, value) => f.memory ? memLi({ t: memoryTrips[f.ti], l: memoryTrips[f.ti].legs[f.li], ti: f.ti, li: f.li }, i, value) : flightLi(f, i, value);
 // A titled list in a popup with several lists (the popup scrolls as a whole)
 const popupSection = (label, rows) => rows.length ? `<div class="section-label pl-label">${label}</div><ul class="stat-popup-list pl-free">${rows.join('')}</ul>` : '';
 // "Mes vols", filtered by a search (a travel companion)
@@ -2526,14 +2515,14 @@ function showUsePopup(kind, key) {
 // Favorite day: the 7 days in a chart; a click on a day lists its flights
 function showWeekdayPopup(day) {
   const wd = Array.from({ length: 7 }, () => []);
-  flights.forEach(f => wd[new Date(f.date + 'T12:00:00Z').getUTCDay()].push(f));
+  flightsWithDay().forEach(f => wd[new Date(f.date + 'T12:00:00Z').getUTCDay()].push(f));
   const max = Math.max(...wd.map(l => l.length));
   if (day == null) day = wd.findIndex(l => l.length === max);
   const list = wd[day].sort(byDateDesc);
   showStatPopup('📅 Vols par jour de la semaine', `
     <div class="wd-chart">${[1, 2, 3, 4, 5, 6, 0].map(i => `<button type="button" data-weekday="${i}" class="${i === day ? 'on' : ''}" aria-pressed="${i === day}">
       <b>${wd[i].length}</b><i style="height:${max ? Math.max(wd[i].length ? 6 : 2, Math.round(wd[i].length / max * 100)) : 2}%"></i><small>${WEEKDAYS[i].slice(0, 3)}</small></button>`).join('')}</div>
-    ${popupSection(`${plural(list.length, 'vol', 'vols')} le ${WEEKDAYS[day]}`, list.map((f, i) => flightLi(f, i, esc(f.departureTime || f.schedDep || ''))))}`);
+    ${popupSection(`${plural(list.length, 'vol', 'vols')} le ${WEEKDAYS[day]}`, list.map((f, i) => anyLi(f, i, esc(f.departureTime || f.schedDep || (f.memory ? f.airline : '')))))}`);
 }
 
 function renderFun() {
@@ -2607,13 +2596,14 @@ function renderFun() {
       '🔁', 'Le même avion, plusieurs fois', fmtInt(again.length), `${again.length > 1 ? 'avions pris plusieurs fois' : 'avion pris plusieurs fois'} : ${again.slice(0, 3).map(([r, l]) => `${esc(r)} (${l.length}×${l[0].airline ? ', ' + esc(l[0].airline) : ''})`).join(', ')}. Par exemple ${esc(reg)} le ${list.map(f => formatDate(f.date)).join(' et le ')}`);
   }
 
-  // 5. Favorite day of the week
-  if (dated.length) {
+  // 5. Favorite day of the week (dated flights, and remembered ones with an exact day)
+  const withDay = flightsWithDay().sort((a, b) => (a.date + a.departureTime).localeCompare(b.date + b.departureTime) || (a.li || 0) - (b.li || 0));
+  if (withDay.length) {
     const wd = Array(7).fill(0);
-    dated.forEach(f => wd[new Date(f.date + 'T12:00:00Z').getUTCDay()]++);
+    withDay.forEach(f => wd[new Date(f.date + 'T12:00:00Z').getUTCDay()]++);
     const max = Math.max(...wd), top = wd.indexOf(max);
     const order = [1, 2, 3, 4, 5, 6, 0];
-    popCard('weekday', () => showWeekdayPopup(), '📅', 'Jour préféré pour voler', WEEKDAYS[top], `${plural(max, 'vol', 'vols')} le ${WEEKDAYS[top]}, sur ${plural(dated.length, 'vol daté', 'vols datés')}`,
+    popCard('weekday', () => showWeekdayPopup(), '📅', 'Jour préféré pour voler', WEEKDAYS[top], `${plural(max, 'vol', 'vols')} le ${WEEKDAYS[top]}, sur ${plural(withDay.length, 'vol avec une date', 'vols avec une date')}`,
       `<span class="fun-week" aria-hidden="true">${order.map(i => `<span><i style="height:${max ? Math.max(wd[i] ? 8 : 2, Math.round(wd[i] / max * 100)) : 2}%"${i === top ? ' class="on"' : ''}></i><small>${WEEKDAYS[i].slice(0, 2)}</small></span>`).join('')}</span>`);
   }
 
@@ -2626,14 +2616,14 @@ function renderFun() {
       '🌃', 'Vols de nuit', fmtInt(night.length), `${night.length > 1 ? 'décollages' : 'décollage'} entre 22 h et 5 h. Le dernier : ${flightLabel(last)}, à ${esc(last.departureTime || last.schedDep)}`);
   }
 
-  // 7. Most flights in one day
-  if (dated.length) {
+  // 7. Most flights in one day (remembered flights with an exact day count too)
+  if (withDay.length) {
     const byDay = {};
-    dated.forEach(f => (byDay[f.date] = byDay[f.date] || []).push(f));
+    withDay.forEach(f => (byDay[f.date] = byDay[f.date] || []).push(f));
     const days = Object.entries(byDay).filter(([, l]) => l.length > 1).sort((a, b) => b[1].length - a[1].length || b[0].localeCompare(a[0]));
     if (days.length) {
       const [day, list] = days[0];
-      popCard('day', () => showStatPopup('⚡ Les jours avec plusieurs vols', `<ul class="stat-popup-list">${days.map(([d, l], i) => `<li${goAttrs('data-flight', l[0].id)}>
+      popCard('day', () => showStatPopup('⚡ Les jours avec plusieurs vols', `<ul class="stat-popup-list">${days.map(([d, l], i) => `<li${goOf(l[0])}>
           <span class="stat-popup-rank">${i + 1}</span>
           <span class="stat-popup-label" style="color:var(--accent2)">${[l[0].from, ...l.map(f => f.to)].map(esc).join(' → ')}</span>
           <span class="stat-popup-sub">${formatDate(d)}</span>
@@ -3656,10 +3646,21 @@ function plannedMin(f) {
 const PV = ' <small class="pv">prévu</small>';
 const depShown = f => f.departureTime ? esc(f.departureTime) : f.schedDep ? esc(f.schedDep) + PV : '';
 const arrShown = f => f.arrivalTime ? esc(f.arrivalTime) : f.schedArr ? esc(f.schedArr) + PV : '';
+const EST = ' <small class="pv">estimé</small>';
 function durShown(f) {
   if (f.durationMin) return fmtDur(f.durationMin);
   const m = plannedMin(f);
-  return m ? fmtDur(m) + PV : '';
+  if (m) return fmtDur(m) + PV;
+  const km = f.distKm || getDistance(f.from, f.to);
+  return km ? '≈ ' + fmtDur(Math.round(estFlightMin(km))) + EST : '';
+}
+// The same rule, in minutes (averages, sorting)
+function durMinutes(f) {
+  if (f.durationMin) return f.durationMin;
+  const m = plannedMin(f);
+  if (m) return m;
+  const km = f.distKm || getDistance(f.from, f.to);
+  return km ? Math.round(estFlightMin(km)) : 0;
 }
 function gapText(min, late = 'de retard', early = 'd\'avance') {
   if (min == null) return '';
@@ -3763,22 +3764,23 @@ function planVsRealHTML(f) {
       <table class="pr-table"><thead><tr><th></th><th>Prévu</th><th>Réel</th><th>Écart</th></tr></thead>
         <tbody>${rows.map(c => `<tr>${c.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>
       <div class="pr-legend">Heures locales de chaque aéroport. Réel : d'après le trajet Flightradar24${r?.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte : l'écart se mesure à la porte quand le trajet va jusqu'à elle, sinon à l'atterrissage.</div>
-      ${r?.track ? '<div class="pr-track" id="pr-track"><div class="detail-photo-msg" style="padding:16px">Chargement du trajet…</div></div><div class="pr-legend">Trait plein : trajet réel. Pointillés : ligne droite entre les aéroports.</div>' : ''}
     </div>`;
 }
 const trackCache = new Map();
-async function drawRealTrack(f, stillOpen) {
-  let data = trackCache.get(f.real.track);
+// The map of a flight: the shortest line between the airports (dashed), and the real track when there is one
+async function drawTrackMap(f, stillOpen) {
+  let data = f.real?.track ? trackCache.get(f.real.track) : { points: [] };
   try {
     if (!data) {
       const r = await ghFetch(ghUrl(f.real.track) + refQuery(), {}, true);
       data = JSON.parse(await r.text());
       trackCache.set(f.real.track, data);
     }
-  } catch (e) { if (stillOpen() && $('pr-track')) $('pr-track').innerHTML = '<div class="detail-photo-msg" style="padding:16px">Trajet indisponible.</div>'; return; }
+  } catch (e) { data = { points: [] }; }   // the real track is missing: the theoretical line only
   if (!stillOpen() || !$('pr-track')) return;
   const pts = (data.points || []).map(p => [p[0], p[1]]);
   const A = AIRPORTS[f.from], B = AIRPORTS[f.to];
+  if (!A || !B) { $('pr-track').innerHTML = '<div class="detail-photo-msg" style="padding:16px">Aéroports sans coordonnées.</div>'; return; }
   const gc = A && B ? greatCirclePoints(A.lat, A.lon, B.lat, B.lon, 64) : [];
   // Longitudes kept continuous (a track across the 180° meridian), then framed with a margin
   const all = [...pts, ...gc];
@@ -3798,9 +3800,9 @@ async function drawRealTrack(f, stillOpen) {
   const land = miniWorldPaths().map(p => `<path class="land" d="${p.d}"/>`).join('');
   const m = MINI;
   const t = `translate(${((m.x0 - x0) * kx).toFixed(3)} ${(y1 - m.y0).toFixed(3)}) scale(${(kx / m.k).toFixed(5)} ${(1 / m.k).toFixed(5)})`;
-  $('pr-track').innerHTML = `<svg viewBox="0 0 ${w.toFixed(3)} ${h.toFixed(3)}" role="img" aria-label="Trajet réel du vol">
+  $('pr-track').innerHTML = `<svg viewBox="0 0 ${w.toFixed(3)} ${h.toFixed(3)}" role="img" aria-label="${pts.length ? 'Trajet réel du vol' : 'Trajet théorique du vol'}">
       <g transform="${t}">${land}</g>
-      <path class="gc" d="${line(gc)}"/><path class="trk" d="${line(pts)}"/>
+      <path class="gc" d="${line(gc)}"/>${pts.length ? `<path class="trk" d="${line(pts)}"/>` : ''}
       ${[A, B].filter(Boolean).map(a => `<circle class="ap" cx="${X(a.lon)}" cy="${Y(a.lat)}" r="${(Math.max(w, h) / 120).toFixed(3)}"/>`).join('')}
     </svg>`;
 }
@@ -4458,15 +4460,15 @@ $('flights-switch').addEventListener('click', e => {
 $('flights-table').addEventListener('click', e => {
   const route = e.target.closest('[data-route]');
   if (route) { openRouteOnMap(route.dataset.route); return; }
-  const item = e.target.closest('.fl[data-flight]');
-  if (item) openFlightDetail(item.dataset.flight);
+  const item = e.target.closest('.fl[data-flight],.fl[data-mem]');
+  if (item) item.dataset.mem ? openMemoryFlight(...item.dataset.mem.split(':').map(Number)) : openFlightDetail(item.dataset.flight);
 });
 $('flights-table').addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
   const route = e.target.closest('[data-route]');
   if (route) { e.preventDefault(); openRouteOnMap(route.dataset.route); return; }
-  const item = e.target.closest('.fl[data-flight]');
-  if (item) { e.preventDefault(); openFlightDetail(item.dataset.flight); }
+  const item = e.target.closest('.fl[data-flight],.fl[data-mem]');
+  if (item) { e.preventDefault(); item.dataset.mem ? openMemoryFlight(...item.dataset.mem.split(':').map(Number)) : openFlightDetail(item.dataset.flight); }
 });
 // A detailed flight opens its card; a remembered flight opens its route on the map
 const openJournalItem = item => item.dataset.flight ? openFlightDetail(item.dataset.flight)
