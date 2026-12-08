@@ -1972,18 +1972,26 @@ const byDateDesc = (a, b) => (b.date + b.departureTime).localeCompare(a.date + a
 
 // ─── Remembered flights shaped like dated ones ───
 // Dated and remembered flights share the same displays (Journal, Mes vols, flight sheet): what is not known stays empty.
+// A remembered trip whose year is a range ("entre 1995 et 2000") and whose flights have no year of their own:
+// it gets its own section, "1995-2000", placed by its last year (after the flights of 1995, before those of 2001).
+function tripPeriod(t) {
+  if (!t || t.legs.some(l => l.year || l.date) || (t.dated || []).length) return null;
+  const r = /(\d{4})\D+(\d{4})/.exec(t.when || '');
+  return r && r[1] < r[2] ? { label: `${r[1]}-${r[2]}`, end: r[2] } : null;
+}
 const routeKm = (a, b) => routes.find(r => routeKey(r.from, r.to) === routeKey(a, b))?.distKm || getDistance(a, b) || 0;
 function memFlight(ti, li) {
   const t = memoryTrips[ti], l = t?.legs[li];
   if (!l) return null;
-  const year = String(l.date ? l.date.slice(0, 4) : l.year || t.year);
+  const P = !l.date && !l.year ? tripPeriod(t) : null;
+  const year = P ? P.label : String(l.date ? l.date.slice(0, 4) : l.year || t.year);
   return {
     memory: true, ti, li, id: '', from: l.from, to: l.to, airline: l.airline || '', flightNumber: '',
     date: l.date || '', year, month: l.date ? +l.date.slice(5, 7) : l.month || null,
     // A leg without its own year shows the trip's words ("entre 1995 et 2000")
     when: l.date ? formatDate(l.date) : !l.year && t.when ? t.when : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${year}`,
     yearShort: (r => r ? `${r[1]}-${r[2]}` : year)(!l.date && !l.year && /(\d{4})\D+(\d{4})/.exec(t.when || '')),
-    sortDate: l.date || `${year}-${String(l.month || 6).padStart(2, '0')}-15`,
+    sortDate: l.date || `${P ? P.end : year}-${String(l.month || (P && +(t.sort || '').slice(5, 7)) || 6).padStart(2, '0')}-15`,
     connection: !!l.connection, departureTime: '', arrivalTime: '', schedDep: '', schedArr: '', arrivalDate: null, durationMin: null,
     seat: '', aircraftType: '', registration: '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
     distKm: routeKm(l.from, l.to)
@@ -2015,7 +2023,7 @@ function datedConnection(f) {
 function memoryLegs(test, year = mapYear) {
   const out = [];
   memoryTrips.forEach((t, ti) => t.legs.forEach((l, li) => {
-    const y = String(l.date ? l.date.slice(0, 4) : l.year || t.year);
+    const y = !l.date && !l.year && tripPeriod(t) ? tripPeriod(t).label : String(l.date ? l.date.slice(0, 4) : l.year || t.year);
     if (test(l) && (!year || year === y)) out.push({ t, l, ti, li, sort: l.date || `${y}-${String(l.month || 0).padStart(2, '0')}` });
   }));
   return out.sort((a, b) => b.sort.localeCompare(a.sort));
@@ -2368,7 +2376,9 @@ function memoryJournalTrips() {
       memory: true, allDated, idx, title: t.title, when: t.when, note: t.note, legs: t.legs, flights: items, conn,
       ...(allDated ? { dStart: first.date, dEnd: arrivalDay(last) } : {}),
       places: t.title ? [t.title] : stops.map(city), countries: [...new Set(stops.map(c => AIRPORTS[c]?.country).filter(Boolean))],
-      people, start: allDated ? first.date : (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year), km
+      people, km, ...((P => P
+        ? { start: `${P.end}${(t.sort || '').slice(4, 7) || '-06'}-15`, year: P.label }
+        : { start: allDated ? first.date : (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year) })(tripPeriod(t)))
     };
   }).filter(t => t.flights.length);
 }
