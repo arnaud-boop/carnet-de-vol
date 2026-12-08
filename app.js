@@ -731,7 +731,7 @@ function showView(name, push = true) {
 // The address names the logbook and the tab (#arnaud/insolite): a reload stays there. Each tab is one entry of the
 // browser history, so Back returns to the previous tab. An open window (flight sheet, list, map panel) adds one
 // more entry: Back closes it first.
-const VIEW_SLUG = { passport: 'passeport', journal: 'journal', map: 'carte', flights: 'vols', analytics: 'stats', fun: 'insolite' };
+const VIEW_SLUG = { passport: 'passeport', journal: 'journal', map: 'carte', flights: 'vols', analytics: 'stats', fun: 'insolite', achievements: 'succes' };
 const SLUG_VIEW = Object.fromEntries(Object.entries(VIEW_SLUG).map(([v, sl]) => [sl, v]));
 function hashRoute() {
   const [c, v] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('/');
@@ -812,6 +812,7 @@ function renderAll() {
   else if (active === 'view-journal') renderJournal();
   else if (active === 'view-analytics') renderAnalytics();
   else if (active === 'view-fun') renderFun();
+  else if (active === 'view-achievements') renderAchievements();
 }
 const city = code => AIRPORTS[code]?.city || code || '';
 
@@ -1345,7 +1346,7 @@ function flightTicket(f, showYear) {
       <div>${formatDist(f.distKm)}</div>
       <div class="fl-sub">${durShown(f) || '–'}</div>
     </div>
-    <div class="fl-tags">${f.memory ? '<span class="memo-tag">de mémoire</span>' : f.cabinClass !== 'economy' ? classBadge(f.cabinClass) : ''}<span class="fl-ph">${pgCache?.badges.has(flightKey(f)) ? '<span class="has-badge" title="Ce vol a débloqué un badge" aria-label="avec badge">🏅</span>' : ''}${f.photo ? '<span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span class="fl-seat-slot">${f.seat ? `<span class="fl-seat" title="Siège">${esc(f.seat)}</span>` : ''}</span></div>
+    <div class="fl-tags">${f.memory ? '<span class="memo-tag">de mémoire</span>' : f.cabinClass !== 'economy' ? classBadge(f.cabinClass) : ''}<span class="fl-ph">${pgCache?.badges.has(flightKey(f)) ? '<span class="has-badge" title="Ce vol a déverrouillé un succès" aria-label="avec succès">🏅</span>' : ''}${f.photo ? '<span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span class="fl-seat-slot">${f.seat ? `<span class="fl-seat" title="Siège">${esc(f.seat)}</span>` : ''}</span></div>
   </li>`;
 }
 
@@ -2838,14 +2839,12 @@ function renderFun() {
   }).filter(Boolean);
 
   const aps = usedAirportsAll();
-  const P = progression();
   box.innerHTML = `
     <div class="st-head">
       <h1 class="fl-title">Insolite</h1>
       <span class="muted">${hist ? `${fmtInt(T.n)} vols, historique compris · ${plural(flights.length, 'vol daté', 'vols datés')}` : `${plural(flights.length, 'vol', 'vols')}`}</span>
     </div>
     <div class="fun-grid">${cards.join('')}</div>
-    ${flights.length || hist ? progressionHTML(P) : ''}
     ${aps.length ? `<section class="st-card st-wide">
       <div class="st-card-head"><h2>Aux quatre coins du monde</h2><span>tous les aéroports du carnet</span></div>
       <div class="extremes">${extremesHTML(aps)}</div>
@@ -2859,18 +2858,6 @@ function renderFun() {
       </div>
       ${hist ? `<p class="muted st-cov">Vols datés, et vols de mémoire dont l'année est connue. Pays : l'année du premier séjour (les pays vus seulement en correspondance ne comptent pas). Avions : vols datés seulement.${nMaybe ? ' <span class="nt-tag fun-maybe">En pointillés</span> : peut-être plus tôt, car l\'historique de l\'Excel contient aussi des vols sans année vers ce pays, cet aéroport, sur ce trajet ou avec cette compagnie.' : ''}${unknownYear.length ? ` Encore sans année : ${unknownYear.join(', ')}.` : ''} Ces années se mettent à jour toutes seules quand des vols ou des souvenirs datés sont ajoutés.</p>` : ''}
     </section>` : ''}`;
-  box.querySelectorAll('[data-pg-trophy]').forEach(b => { b.onclick = () => { const t = P.trophies[+b.dataset.pgTrophy]; if (t?.f) flightSheet(t.f); }; });
-  wireMysteries(box, P);
-  if (!pgQuiet) {
-    // Mystery badges already earned but never celebrated on this device: their discovery, now
-    const seen = mysterySeen(), fresh = P.mysteries.filter(m => m.done && !seen.has(m.id));
-    if (fresh.length) { markMysterySeen(fresh.map(m => m.id)); setTimeout(() => celebrate(fresh.map(mysteryItem)), 500); }
-  }
-  box.querySelectorAll('[data-pg-fam]').forEach(c => {
-    const play = () => { const F = P.fams.find(x => x.k === c.dataset.pgFam); if (F?.level) celebrate([pgLevelItem(F, F.level - 1)]); };
-    c.onclick = play;
-    c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } };
-  });
 }
 
 // ═══════════════════════════════════════
@@ -3168,8 +3155,8 @@ function progression() {
 function flightBadges(f, P = progression()) { return P.badges.get(flightKey(f)) || []; }
 function badgeChipsHTML(list) {
   if (!list.length) return '';
-  return `<div class="pg-chips" aria-label="Badges de ce vol">${list.map((b, i) => `<button type="button" class="pg-chip${b.medal ? ' pg-' + b.medal : ''}${b.approx ? ' pg-approx' : ''}" data-pg-replay="${i}" title="${esc(b.sub || '')}${b.approx ? ' · à quelques vols près' : ''} · rejouer l'animation">${b.icon} ${b.approx ? '≈ ' : ''}${esc(b.title)}</button>`).join('')}
-    <button type="button" class="pg-chip pg-replay" data-pg-replay="all" title="Rejouer l'animation de tous les badges de ce vol">▶ Rejouer</button></div>`;
+  return `<div class="pg-chips" aria-label="Succès de ce vol">${list.map((b, i) => `<button type="button" class="pg-chip${b.medal ? ' pg-' + b.medal : ''}${b.approx ? ' pg-approx' : ''}" data-pg-replay="${i}" title="${esc(b.sub || '')}${b.approx ? ' · à quelques vols près' : ''} · rejouer l'animation">${b.icon} ${b.approx ? '≈ ' : ''}${esc(b.title)}</button>`).join('')}
+    <button type="button" class="pg-chip pg-replay" data-pg-replay="all" title="Rejouer l'animation de tous les succès de ce vol">▶ Rejouer</button></div>`;
 }
 
 // The Progression section of Insolite
@@ -3201,7 +3188,7 @@ function progressionHTML(P) {
     }).join('')}</div></div>`;
   }).join('');
   return `<section class="st-card st-wide pg" id="progression">
-    <div class="st-card-head"><h2>Progression</h2><span>niveaux, prochaines étapes et trophées</span></div>
+    <div class="st-card-head"><h2>Progression</h2><span>niveaux, rang et prochaines étapes</span></div>
     <div class="pg-rank${P.ultimate ? ' pg-ultimate' : ''}">
       <div class="pg-rank-name"><small>Rang</small><b>${esc(rank)}</b></div>
       <div class="pg-rank-bar"><div class="pg-bar"><i style="width:${(P.points / maxPts * 100).toFixed(1)}%"></i></div>
@@ -3216,13 +3203,43 @@ function progressionHTML(P) {
         <div class="pg-abc" aria-label="Alphabet : ${P.letters} lettres sur 26">${P.alphabet.map(a => `<span class="${a.done ? 'on' : ''}">${a.L}</span>`).join('')}</div>
       </div>
     </div>
-    ${P.mysteries.length ? `<h3 class="pg-trophies-head">Badges mystères <span>${plural(P.mysteries.filter(m => m.done).length, 'découvert', 'découverts')} sur ${P.mysteries.length}</span></h3>
-    <p class="muted pg-note">Certains se débloqueront peut-être un jour, d'autres non. Pour en savoir plus sur un badge : « Un indice ? », puis « Révéler la condition ».</p>
+    ${P.mysteries.length ? `<h3 class="pg-trophies-head">Succès mystères <span>${plural(P.mysteries.filter(m => m.done).length, 'déverrouillé', 'déverrouillés')} sur ${P.mysteries.length}</span></h3>
+    <p class="muted pg-note">Certains se déverrouilleront peut-être un jour, d'autres non. Pour en savoir plus sur un succès : « Un indice ? », puis « Révéler la condition ».</p>
     <div class="pg-mysteries">${P.mysteries.map(m => mysteryCardHTML(m)).join('')}</div>` : ''}
-    <h3 class="pg-trophies-head">Trophées <span>${P.trophies.length}</span></h3>
+    <h3 class="pg-trophies-head">Succès <span>${P.trophies.length}</span></h3>
     ${trophyList}
-    <p class="muted st-cov">Calculé à partir du carnet. ≈ : à quelques vols près, parce que ${P.nLoose ? `${plural(P.nLoose, 'vol de l\'Excel n\'a', 'vols de l\'Excel n\'ont')} pas encore de date, ou que ` : ''}la date d'un vol de mémoire n'est pas exacte. Heures : estimées quand la durée réelle manque. Un clic sur un trophée ouvre son vol.</p>
+    <p class="muted st-cov">Calculé à partir du carnet. ≈ : à quelques vols près, parce que ${P.nLoose ? `${plural(P.nLoose, 'vol de l\'Excel n\'a', 'vols de l\'Excel n\'ont')} pas encore de date, ou que ` : ''}la date d'un vol de mémoire n'est pas exacte. Heures : estimées quand la durée réelle manque. Un clic sur un succès ouvre son vol, un clic sur une carte de niveau rejoue son animation.</p>
   </section>`;
+}
+
+// ─── Succès tab: levels, rank, next steps, mystery achievements and achievements ───
+function renderAchievements() {
+  const box = $('ach-container');
+  if (!box) return;
+  const hist = hasHistory();
+  if (!flights.length && !hist) {
+    box.innerHTML = '<div class="empty-state"><div class="emoji">🏆</div><p>Ajoutez des vols pour déverrouiller des succès.</p></div>';
+    return;
+  }
+  const P = progression();
+  const got = P.trophies.length + P.mysteries.filter(m => m.done).length;
+  box.innerHTML = `<div class="st-head">
+      <h1 class="fl-title">Succès</h1>
+      <span class="muted">${esc(P.ultimate ? PG_ULTIMATE : PG_RANKS[P.rankIdx][1])} · ${plural(got, 'succès déverrouillé', 'succès déverrouillés')}</span>
+    </div>
+    ${progressionHTML(P)}`;
+  box.querySelectorAll('[data-pg-trophy]').forEach(b => { b.onclick = () => { const t = P.trophies[+b.dataset.pgTrophy]; if (t?.f) flightSheet(t.f); }; });
+  wireMysteries(box, P);
+  if (!pgQuiet) {
+    // Mystery badges already earned but never celebrated on this device: their discovery, now
+    const seen = mysterySeen(), fresh = P.mysteries.filter(m => m.done && !seen.has(m.id));
+    if (fresh.length) { markMysterySeen(fresh.map(m => m.id)); setTimeout(() => celebrate(fresh.map(mysteryItem)), 500); }
+  }
+  box.querySelectorAll('[data-pg-fam]').forEach(c => {
+    const play = () => { const F = P.fams.find(x => x.k === c.dataset.pgFam); if (F?.level) celebrate([pgLevelItem(F, F.level - 1)]); };
+    c.onclick = play;
+    c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } };
+  });
 }
 
 // ─── Mystery badges ───
@@ -3264,10 +3281,10 @@ function mysteryCardHTML(m, step = '') {
         <span class="pg-mq-actions"><button type="button" data-mq-act="yes2">Oui, la condition</button><button type="button" data-mq-act="no">Non</button></span>`
     : lvl >= 2 ? `<b>${esc(m.name)}</b><small>${esc(m.rule)}</small>`
     : lvl === 1 ? `<small>Indice : ${esc(m.hint)}</small><span class="pg-mq-actions"><button type="button" data-mq-act="rule">Révéler la condition</button></span>`
-    : `<small>Pas encore découvert.</small><span class="pg-mq-actions"><button type="button" data-mq-act="hint">Un indice ?</button></span>`;
+    : `<small>Pas encore déverrouillé.</small><span class="pg-mq-actions"><button type="button" data-mq-act="hint">Un indice ?</button></span>`;
   return `<div class="pg-mq${lvl >= 2 ? ' pg-mq-known' : ''}" data-mq="${m.id}">
       <span class="pg-t-icon pg-mq-q" aria-hidden="true">${lvl >= 2 ? m.icon : '?'}</span>
-      <span class="pg-t-text">${lvl >= 2 && !step ? '' : `<b>Badge mystère n°${m.n}</b>`}${body}</span>
+      <span class="pg-t-text">${lvl >= 2 && !step ? '' : `<b>Succès mystère n°${m.n}</b>`}${body}</span>
     </div>`;
 }
 function wireMysteries(box, P) {
@@ -3351,7 +3368,7 @@ function celebrate(items) {
     el.className = 'pgc';
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-label', 'Badge débloqué');
+    el.setAttribute('aria-label', 'Succès déverrouillé');
     el.innerHTML = '<canvas class="pgc-confetti" aria-hidden="true"></canvas><div class="pgc-stage"></div>';
     document.body.appendChild(el);
     el.addEventListener('click', e => { if (!e.target.closest('.pgc-close')) pgcNext(); });
@@ -3368,7 +3385,7 @@ function pgcShow() {
   const el = $('pg-celebrate'), it = pgcQueue[pgcIndex];
   if (!el || !it) return;
   const tone = it.kind === 'mystery' ? 'mystery' : it.medal || 'trophy';
-  const kicker = it.kind === 'level' ? 'Niveau atteint' : it.kind === 'record' ? 'Nouveau record' : it.kind === 'mystery' ? 'Badge mystère découvert' : 'Nouveau trophée';
+  const kicker = it.kind === 'level' ? 'Niveau atteint' : it.kind === 'record' ? 'Nouveau record' : it.kind === 'mystery' ? 'Succès mystère déverrouillé' : 'Succès déverrouillé';
   const many = pgcQueue.length > 1;
   el.querySelector('.pgc-stage').innerHTML = `<div class="pgc-card pgc-${tone}">
       <button type="button" class="pgc-close" aria-label="Fermer">✕</button>
