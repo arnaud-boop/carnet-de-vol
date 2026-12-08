@@ -1378,7 +1378,11 @@ function renderFlightsTable() {
     const nDated = flights.length + memoryTrips.reduce((s, t) => s + t.legs.length, 0), nRoutes = allLegs().length;
     sw.innerHTML = [['flights', `Vols (${nDated})`], ['routes', `Tous les trajets (${nRoutes})`]].map(([k, l]) =>
       `<button type="button" role="tab" data-flights-view="${k}" aria-selected="${flightsView === k}" class="${flightsView === k ? 'on' : ''}">${l}</button>`).join('');
+    // What the two counts mean: the routes hold every flight, even those not yet placed in time
+    const nAll = allLegs().reduce((t, l) => t + l.n, 0), nLoose = nAll - nDated;
+    $('flights-switch-note').innerHTML = `<b>Vols</b> : chaque vol un par un, daté ou de mémoire. <b>Tous les trajets</b> : une ligne par paire d'aéroports, aller et retour ensemble, avec tous les vols du carnet (${fmtInt(nAll)})${nLoose > 0 ? `, y compris ${plural(nLoose, 'vol', 'vols')} de l'Excel encore sans date ni voyage` : ''}.`;
   }
+  $('flights-switch-note').hidden = !H;
   const sel = $('sort-select');
   flightSortOptions = flightSortOptions || sel.innerHTML;
   $('search-input').placeholder = routesView ? 'Aéroport, ville, pays, compagnie…' : 'Aéroport, ville, compagnie, avion, accompagnant…';
