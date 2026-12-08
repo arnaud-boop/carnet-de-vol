@@ -1517,6 +1517,7 @@ function openMemoryFlight(ti, li) {
 // The sheet of a flight, dated or remembered: the same blocks in the same order, "–" where nothing is known
 async function flightSheet(f) {
   const mem = !!f.memory;
+  const myBadges = flightBadges(f);
   detailId = mem ? `m${f.ti}:${f.li}` : f.id;
   const myId = detailId;
   const fromA = AIRPORTS[f.from] || {}, toA = AIRPORTS[f.to] || {};
@@ -1537,7 +1538,7 @@ async function flightSheet(f) {
     <button class="modal-close" onclick="closeModal('detail-modal')" aria-label="Fermer">✕</button>
     <div class="detail-route">${esc(f.from || '?')} <span style="color:var(--text3)">→</span> ${esc(f.to || '?')}</div>
     <div class="detail-sub">${[esc([f.airline, f.flightNumber].filter(Boolean).join(' · ')), esc(flightWhen(f)), mem ? '<span class="memo-badge">de mémoire</span>' : '', connection ? 'correspondance' : ''].filter(Boolean).join(' · ')}</div>
-    ${badgeChipsHTML(flightBadges(f))}
+    ${badgeChipsHTML(myBadges)}
 
     <div class="detail-photo" id="detail-photo">
       ${f.registration
@@ -1589,6 +1590,9 @@ async function flightSheet(f) {
     </div>`;
   const tb = $('detail-modal-body').querySelector('[data-sheet-trip]');
   if (tb) tb.onclick = () => { closeModal('detail-modal'); openJournalTripOf(f); };
+  $('detail-modal-body').querySelectorAll('[data-pg-replay]').forEach(b => {
+    b.onclick = () => celebrate(b.dataset.pgReplay === 'all' ? myBadges.map(pgReplayItem) : [pgReplayItem(myBadges[+b.dataset.pgReplay])]);
+  });
   $('detail-modal').classList.add('open');
   const stillOpen = () => detailId === myId && $('detail-modal').classList.contains('open');
   drawTrackMap(f, stillOpen);
@@ -2856,6 +2860,11 @@ function renderFun() {
       ${hist ? `<p class="muted st-cov">Vols datés, et vols de mémoire dont l'année est connue. Pays : l'année du premier séjour (les pays vus seulement en correspondance ne comptent pas). Avions : vols datés seulement.${nMaybe ? ' <span class="nt-tag fun-maybe">En pointillés</span> : peut-être plus tôt, car l\'historique de l\'Excel contient aussi des vols sans année vers ce pays, cet aéroport, sur ce trajet ou avec cette compagnie.' : ''}${unknownYear.length ? ` Encore sans année : ${unknownYear.join(', ')}.` : ''} Ces années se mettent à jour toutes seules quand des vols ou des souvenirs datés sont ajoutés.</p>` : ''}
     </section>` : ''}`;
   box.querySelectorAll('[data-pg-trophy]').forEach(b => { b.onclick = () => { const t = P.trophies[+b.dataset.pgTrophy]; if (t?.f) flightSheet(t.f); }; });
+  box.querySelectorAll('[data-pg-fam]').forEach(c => {
+    const play = () => { const F = P.fams.find(x => x.k === c.dataset.pgFam); if (F?.level) celebrate([pgLevelItem(F, F.level - 1)]); };
+    c.onclick = play;
+    c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } };
+  });
 }
 
 // ═══════════════════════════════════════
@@ -3151,7 +3160,8 @@ function progression() {
 function flightBadges(f, P = progression()) { return P.badges.get(flightKey(f)) || []; }
 function badgeChipsHTML(list) {
   if (!list.length) return '';
-  return `<div class="pg-chips" aria-label="Badges de ce vol">${list.map(b => `<span class="pg-chip${b.medal ? ' pg-' + b.medal : ''}${b.approx ? ' pg-approx' : ''}" title="${esc(b.sub || '')}${b.approx ? ' · à quelques vols près' : ''}">${b.icon} ${b.approx ? '≈ ' : ''}${esc(b.title)}</span>`).join('')}</div>`;
+  return `<div class="pg-chips" aria-label="Badges de ce vol">${list.map((b, i) => `<button type="button" class="pg-chip${b.medal ? ' pg-' + b.medal : ''}${b.approx ? ' pg-approx' : ''}" data-pg-replay="${i}" title="${esc(b.sub || '')}${b.approx ? ' · à quelques vols près' : ''} · rejouer l'animation">${b.icon} ${b.approx ? '≈ ' : ''}${esc(b.title)}</button>`).join('')}
+    <button type="button" class="pg-chip pg-replay" data-pg-replay="all" title="Rejouer l'animation de tous les badges de ce vol">▶ Rejouer</button></div>`;
 }
 
 // The Progression section of Insolite
@@ -3161,7 +3171,7 @@ function progressionHTML(P) {
   const maxPts = PG_FAMILIES.length * 5;
   const famCards = P.fams.map(F => {
     const m = F.level ? MEDALS[F.level - 1] : null;
-    return `<div class="pg-fam${m ? ' pg-' + m.k : ''}">
+    return `<div class="pg-fam${m ? ' pg-' + m.k : ''}"${m ? ` data-pg-fam="${F.k}" role="button" tabindex="0" title="Rejouer l'animation du niveau ${m.name}"` : ''}>
       <div class="pg-fam-head"><span class="pg-fam-icon" aria-hidden="true">${F.icon}</span><b>${esc(F.name)}</b><span class="pg-medal" title="${m ? m.name : 'Pas encore de niveau'}">${m ? m.icon + ' ' + m.name : '–'}</span></div>
       <div class="pg-fam-val">${esc(F.fmt(F.v))}</div>
       <div class="pg-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(F.pct * 100)}"><i style="width:${(F.pct * 100).toFixed(1)}%"></i></div>
@@ -3202,6 +3212,143 @@ function progressionHTML(P) {
     ${trophyList}
     <p class="muted st-cov">Calculé à partir du carnet. ≈ : à quelques vols près, parce que ${P.nLoose ? `${plural(P.nLoose, 'vol de l\'Excel n\'a', 'vols de l\'Excel n\'ont')} pas encore de date, ou que ` : ''}la date d'un vol de mémoire n'est pas exacte. Heures : estimées quand la durée réelle manque. Un clic sur un trophée ouvre son vol.</p>
   </section>`;
+}
+
+// ─── Celebration: the animation shown when a saved flight unlocks a badge (and on replay) ───
+// What was earned, as stable ids: a level of a family, or a trophy (records also carry their flight: a new record celebrates)
+function pgEarned(P) {
+  const m = new Map();
+  P.fams.forEach(F => F.steps.forEach((s, i) => {
+    if (i < F.level) m.set(`L:${F.k}:${i}`, pgLevelItem(F, i));
+  }));
+  P.trophies.forEach(t => {
+    const id = `T:${t.group}:${t.title}${t.group === 'Records' && t.f ? ':' + flightKey(t.f) : ''}`;
+    m.set(id, { kind: t.group === 'Records' ? 'record' : 'trophy', icon: t.icon, title: t.title, sub: t.sub, approx: t.approx, f: t.f });
+  });
+  return m;
+}
+function pgLevelItem(F, i) {
+  const next = F.steps[i + 1];
+  return {
+    kind: 'level', medal: MEDALS[i].k, icon: MEDALS[i].icon, famIcon: F.icon,
+    title: `${F.name} : ${MEDALS[i].name}`, sub: `${F.fmt(F.steps[i])} atteints`,
+    next: next ? `Prochain niveau : ${MEDALS[i + 1].icon} ${MEDALS[i + 1].name} à ${F.fmt(next)}` : 'Le plus haut niveau de cette famille'
+  };
+}
+// Called after a save: celebrates what the save unlocked
+function celebrateNew(before) {
+  if (!before) return;
+  const after = pgEarned(progression());
+  const fresh = [...after].filter(([id]) => !before.has(id)).map(([, it]) => it);
+  // Levels first, then trophies; one family shows only its highest new level
+  const best = {};
+  fresh.filter(it => it.kind === 'level').forEach(it => { const k = it.title.split(' : ')[0]; if (!best[k] || MEDALS.findIndex(m => m.k === it.medal) > MEDALS.findIndex(m => m.k === best[k].medal)) best[k] = it; });
+  const list = [...Object.values(best), ...fresh.filter(it => it.kind !== 'level')];
+  if (list.length) celebrate(list);
+}
+// A badge of a flight sheet or of Progression, shaped for the animation
+function pgReplayItem(b) {
+  if (b.medal && b.fam) {
+    const F = progression().fams.find(x => x.k === b.fam);
+    const i = MEDALS.findIndex(m => m.k === b.medal);
+    if (F && i >= 0) return pgLevelItem(F, i);
+  }
+  return { kind: b.kind || 'trophy', icon: b.icon, title: b.title, sub: b.sub, approx: b.approx, medal: b.medal };
+}
+
+const PGC_COLORS = {
+  bronze: ['#F2B880', '#CD7F32', '#8C5523'], silver: ['#FFFFFF', '#C9CED6', '#8C96A3'], gold: ['#FFF1B8', '#F2C94C', '#B8860B'],
+  platinum: ['#E6FBFF', '#8ED8E6', '#3E9BB0'], diamond: ['#F3EEFF', '#B8A6FF', '#7B61E8'], trophy: ['#FFE3C2', '#F6A15B', '#D4553A'],
+  mystery: ['#F3EEFF', '#9C7BFF', '#2A1F55']
+};
+let pgcQueue = [], pgcIndex = 0, pgcStop = null;
+function celebrate(items) {
+  if (!items?.length) return;
+  pgcQueue = items; pgcIndex = 0;
+  let el = $('pg-celebrate');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'pg-celebrate';
+    el.className = 'pgc';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', 'Badge débloqué');
+    el.innerHTML = '<canvas class="pgc-confetti" aria-hidden="true"></canvas><div class="pgc-stage"></div>';
+    document.body.appendChild(el);
+    el.addEventListener('click', e => { if (!e.target.closest('.pgc-close')) pgcNext(); });
+    document.addEventListener('keydown', e => {
+      if (!$('pg-celebrate')?.classList.contains('open')) return;
+      if (e.key === 'Escape') { e.preventDefault(); pgcClose(); }
+      else if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); pgcNext(); }
+    }, true);
+  }
+  el.classList.add('open');
+  pgcShow();
+}
+function pgcShow() {
+  const el = $('pg-celebrate'), it = pgcQueue[pgcIndex];
+  if (!el || !it) return;
+  const tone = it.kind === 'mystery' ? 'mystery' : it.medal || 'trophy';
+  const kicker = it.kind === 'level' ? 'Niveau atteint' : it.kind === 'record' ? 'Nouveau record' : it.kind === 'mystery' ? 'Badge mystère découvert' : 'Nouveau trophée';
+  const many = pgcQueue.length > 1;
+  el.querySelector('.pgc-stage').innerHTML = `<div class="pgc-card pgc-${tone}">
+      <button type="button" class="pgc-close" aria-label="Fermer">✕</button>
+      <div class="pgc-kicker">${kicker}</div>
+      <div class="pgc-medal-wrap"><div class="pgc-rays" aria-hidden="true"></div>
+        <div class="pgc-medal"><span>${it.kind === 'level' && it.famIcon ? it.famIcon : it.icon}</span>${it.kind === 'level' ? `<i class="pgc-medal-tag">${it.icon}</i>` : ''}</div></div>
+      <h2 class="pgc-title">${it.approx ? '≈ ' : ''}${esc(it.title)}</h2>
+      ${it.sub ? `<p class="pgc-sub">${esc(it.sub)}</p>` : ''}
+      ${it.next ? `<p class="pgc-next">${esc(it.next)}</p>` : ''}
+      <div class="pgc-foot">${many ? `<span>${pgcIndex + 1} sur ${pgcQueue.length}</span>` : '<span></span>'}<span class="pgc-tap">${pgcIndex < pgcQueue.length - 1 ? 'Toucher pour continuer' : 'Toucher pour fermer'}</span></div>
+    </div>`;
+  el.querySelector('.pgc-close').onclick = e => { e.stopPropagation(); pgcClose(); };
+  el.querySelector('.pgc-close').focus({ preventScroll: true });
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce) {
+    pgcConfetti(el.querySelector('.pgc-confetti'), PGC_COLORS[tone]);
+    try { navigator.vibrate?.(it.kind === 'level' ? [40, 60, 90] : [30, 40, 50]); } catch (e) { /* no vibration here */ }
+  }
+}
+function pgcNext() {
+  if (pgcIndex < pgcQueue.length - 1) { pgcIndex++; pgcShow(); } else pgcClose();
+}
+function pgcClose() {
+  const el = $('pg-celebrate');
+  if (pgcStop) { pgcStop(); pgcStop = null; }
+  if (el) el.classList.remove('open');
+  pgcQueue = [];
+}
+// Confetti on a full-screen canvas: a burst from the medal, then a gentle fall
+function pgcConfetti(canvas, colors) {
+  if (pgcStop) pgcStop();
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.width = innerWidth * dpr, H = canvas.height = innerHeight * dpr;
+  const cx = W / 2, cy = H * 0.42;
+  const parts = Array.from({ length: 170 }, (_, i) => {
+    const a = Math.random() * Math.PI * 2, v = (6 + Math.random() * 12) * dpr;
+    return {
+      x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 6 * dpr, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+      w: (6 + Math.random() * 6) * dpr, h: (3 + Math.random() * 4) * dpr, c: colors[i % colors.length], star: i % 9 === 0
+    };
+  });
+  let raf = 0, t0 = performance.now(), alive = true;
+  const step = now => {
+    if (!alive) return;
+    const t = (now - t0) / 1000;
+    ctx.clearRect(0, 0, W, H);
+    parts.forEach(p => {
+      p.vx *= 0.985; p.vy = p.vy * 0.985 + 0.32 * dpr; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.globalAlpha = Math.max(0, 1 - Math.max(0, t - 2.2) / 1.2);
+      ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+      if (p.star) { ctx.beginPath(); for (let k = 0; k < 5; k++) { const ang = k * 4 * Math.PI / 5; ctx.lineTo(Math.cos(ang) * p.w, Math.sin(ang) * p.w); } ctx.fill(); }
+      else ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2)));
+      ctx.restore();
+    });
+    if (t < 3.4) raf = requestAnimationFrame(step); else ctx.clearRect(0, 0, W, H);
+  };
+  raf = requestAnimationFrame(step);
+  pgcStop = () => { alive = false; cancelAnimationFrame(raf); ctx.clearRect(0, 0, W, H); };
 }
 
 // ═══════════════════════════════════════
@@ -3678,6 +3825,7 @@ async function saveFlight(e) {
 
   const id = $('flight-id').value || uid();
   const existing = flights.find(f => f.id === id);
+  const pgBefore = pgEarned(progression());   // to celebrate what this save unlocks
   const cabinClass = $('cabin-class').value;
   let dist = getDistance(from, to);
   if (!dist && existing && existing.from === from && existing.to === to) dist = existing.distKm;
@@ -3742,6 +3890,7 @@ async function saveFlight(e) {
     closeModal('flight-modal');
     showToast(existing ? '✅ Vol modifié et enregistré.' : '✅ Vol ajouté et enregistré.');
     renderAll();
+    celebrateNew(pgBefore);
     if (alsoOther) {
       const other = CARNETS[otherCarnet()];
       setStatus('busy', `Ajout au carnet ${other.of}…`);
