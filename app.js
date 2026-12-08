@@ -2728,15 +2728,17 @@ function renderFun() {
     if (undated <= 0) return;
     maybe.route.add(routeKey(r.from, r.to));
     [r.from, r.to].forEach(c => { maybe.airport.add(c); if (AIRPORTS[c]?.country) maybe.country.add(AIRPORTS[c].country); });
-    if (r.airline) maybe.airline.add(r.airline);
-    Object.keys(r.airlineMix || {}).forEach(a => maybe.airline.add(a));
+    // Airlines: only those that could have flown this route. If the route names none,
+    // the airlines the Excel lists at both of its airports.
+    const named = [r.airline, ...Object.keys(r.airlineMix || {})].filter(Boolean);
+    const both = (airportAirlines[r.from] || []).filter(a => (airportAirlines[r.to] || []).includes(a));
+    (named.length ? named : both).forEach(a => maybe.airline.add(a));
   });
-  Object.values(airportAirlines).forEach(list => list.forEach(a => maybe.airline.add(a)));
   const tag = (k, key) => {
     const m = maybe[k].has(key);
     if (m) nMaybe++;
     const text = k === 'country' ? `${countryFlag(key)} ${esc(countryName(key))}`
-      : k === 'route' ? `${esc(key.split('-')[0])} ↔ ${esc(key.split('-')[1])}`
+      : k === 'route' ? (([a, b]) => a === b ? `${esc(a)} ↺ boucle` : `${esc(a)} ↔ ${esc(b)}`)(key.split('-'))
       : k === 'airport' ? `<b>${esc(key)}</b> ${esc(city(key))}` : esc(key);
     return `<button type="button" class="nt-tag nt-${k}${m ? ' fun-maybe' : ''}" data-kind="${k}" data-key="${esc(key)}"${m ? ' title="Peut-être plus tôt : l\'historique a aussi des vols sans année"' : ''}>${text}</button>`;
   };
