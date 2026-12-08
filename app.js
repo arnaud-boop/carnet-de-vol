@@ -1978,9 +1978,10 @@ const byDateDesc = (a, b) => (b.date + b.departureTime).localeCompare(a.date + a
 // Dated and remembered flights share the same displays (Journal, Mes vols, flight sheet): what is not known stays empty.
 // A remembered flight can carry its aircraft (type and registration) when Arnaud remembers it.
 // A remembered trip whose year is a range ("entre 1995 et 2000") and whose flights have no year of their own:
-// it gets its own section, "1995-2000", placed by its last year (after the flights of 1995, before those of 2001).
+// those flights get their own section, "1995-2000", placed by its last year (after 1995, before 2001).
+// The Journal does the same for the trip, unless some of its flights are dated: it then stays in its year.
 function tripPeriod(t) {
-  if (!t || t.legs.some(l => l.year || l.date) || (t.dated || []).length) return null;
+  if (!t || t.legs.some(l => l.year || l.date)) return null;
   const r = /(\d{4})\D+(\d{4})/.exec(t.when || '');
   return r && r[1] < r[2] ? { label: `${r[1]}-${r[2]}`, end: r[2] } : null;
 }
@@ -1996,7 +1997,8 @@ function memFlight(ti, li) {
     // A leg without its own year shows the trip's words ("entre 1995 et 2000")
     when: l.date ? formatDate(l.date) : !l.year && t.when ? t.when : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${year}`,
     yearShort: (r => r ? `${r[1]}-${r[2]}` : year)(!l.date && !l.year && /(\d{4})\D+(\d{4})/.exec(t.when || '')),
-    sortDate: l.date || `${P ? P.end : year}-${String(l.month || (P && +(t.sort || '').slice(5, 7)) || 6).padStart(2, '0')}-15`,
+    // Sort key only (never shown): a period (2018-2019) sorts between the flights of its last year (2019) and the year before
+    sortDate: l.date || (P ? `${P.end - 1}-12-99` : `${year}-${String(l.month || 6).padStart(2, '0')}-15`),
     connection: !!l.connection, departureTime: '', arrivalTime: '', schedDep: '', schedArr: '', arrivalDate: null, durationMin: null,
     seat: '', aircraftType: l.aircraftType || '', registration: l.registration || '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
     distKm: routeKm(l.from, l.to)
@@ -2383,7 +2385,7 @@ function memoryJournalTrips() {
       places: t.title ? [t.title] : stops.map(city), countries: [...new Set(stops.map(c => AIRPORTS[c]?.country).filter(Boolean))],
       people, km, ...((P => P
         ? { start: `${P.end}${(t.sort || '').slice(4, 7) || '-06'}-15`, year: P.label }
-        : { start: allDated ? first.date : (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year) })(tripPeriod(t)))
+        : { start: allDated ? first.date : (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year) })(!(t.dated || []).length && tripPeriod(t)))
     };
   }).filter(t => t.flights.length);
 }
