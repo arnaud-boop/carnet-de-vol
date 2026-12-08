@@ -277,6 +277,7 @@ function applyDoc(doc) {
       year: Number.isInteger(l?.year) ? l.year : null, month: Number.isInteger(l?.month) && l.month >= 1 && l.month <= 12 ? l.month : null,
       date: /^\d{4}-\d{2}-\d{2}$/.test(l?.date || '') ? l.date : null,   // exact day, when a source gives it
       registration: /^[A-Z0-9-]{2,10}$/.test(String(l?.registration || '').toUpperCase()) ? String(l.registration).toUpperCase() : '',
+      aircraftType: String(l?.aircraftType || '').trim().slice(0, 60),
       connection: !!l?.connection
     })).filter(l => /^[A-Z0-9]{3,4}$/.test(l.from) && /^[A-Z0-9]{3,4}$/.test(l.to)),
     // Dated flights of the same trip, by id, with their place among the remembered ones
@@ -319,6 +320,7 @@ function buildDoc() {
       if (l.month) x.month = l.month;
       if (l.date) x.date = l.date;
       if (l.registration) x.registration = l.registration;
+      if (l.aircraftType) x.aircraftType = l.aircraftType;
       if (l.connection) x.connection = true;
       return x;
     }) }));
@@ -1974,6 +1976,7 @@ const byDateDesc = (a, b) => (b.date + b.departureTime).localeCompare(a.date + a
 
 // ─── Remembered flights shaped like dated ones ───
 // Dated and remembered flights share the same displays (Journal, Mes vols, flight sheet): what is not known stays empty.
+// A remembered flight can carry its aircraft (type and registration) when Arnaud remembers it.
 // A remembered trip whose year is a range ("entre 1995 et 2000") and whose flights have no year of their own:
 // it gets its own section, "1995-2000", placed by its last year (after the flights of 1995, before those of 2001).
 function tripPeriod(t) {
@@ -1995,7 +1998,7 @@ function memFlight(ti, li) {
     yearShort: (r => r ? `${r[1]}-${r[2]}` : year)(!l.date && !l.year && /(\d{4})\D+(\d{4})/.exec(t.when || '')),
     sortDate: l.date || `${P ? P.end : year}-${String(l.month || (P && +(t.sort || '').slice(5, 7)) || 6).padStart(2, '0')}-15`,
     connection: !!l.connection, departureTime: '', arrivalTime: '', schedDep: '', schedArr: '', arrivalDate: null, durationMin: null,
-    seat: '', aircraftType: '', registration: l.registration || '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
+    seat: '', aircraftType: l.aircraftType || '', registration: l.registration || '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
     distKm: routeKm(l.from, l.to)
   };
 }
