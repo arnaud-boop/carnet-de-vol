@@ -2728,11 +2728,16 @@ function renderFun() {
     if (undated <= 0) return;
     maybe.route.add(routeKey(r.from, r.to));
     [r.from, r.to].forEach(c => { maybe.airport.add(c); if (AIRPORTS[c]?.country) maybe.country.add(AIRPORTS[c].country); });
-    // Airlines: only those that could have flown this route. If the route names none,
-    // the airlines the Excel lists at both of its airports.
+    // Airlines: only those that could have flown this route. If the route names none, the airlines
+    // already seen on it (dated or remembered flights) that the Excel also lists at both airports.
+    // Failing that, the airlines seen on it, then the airlines the Excel lists at both airports.
+    const key = routeKey(r.from, r.to);
     const named = [r.airline, ...Object.keys(r.airlineMix || {})].filter(Boolean);
+    const seen = [...new Set([...dated.filter(f => routeKey(f.from, f.to) === key).map(f => f.airline),
+      ...(r.known || []).map(k => k.airline)].filter(Boolean))];
     const both = (airportAirlines[r.from] || []).filter(a => (airportAirlines[r.to] || []).includes(a));
-    (named.length ? named : both).forEach(a => maybe.airline.add(a));
+    const seenBoth = seen.filter(a => both.includes(a));
+    [named, seenBoth, seen, both].find(l => l.length)?.forEach(a => maybe.airline.add(a));
   });
   const tag = (k, key) => {
     const m = maybe[k].has(key);
