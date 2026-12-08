@@ -281,7 +281,7 @@ function applyDoc(doc) {
     // Dated flights of the same trip, by id, with their place among the remembered ones
     ...((d => d.length ? { dated: d } : {})((Array.isArray(t?.dated) ? t.dated : [])
       .filter(d => typeof d?.id === 'string' && Number.isInteger(d?.at) && d.at >= 0).map(d => ({ id: d.id, at: d.at }))))
-  })).filter(t => t.year && t.legs.length);
+  })).filter(t => t.year && (t.legs.length || t.dated?.length));   // a titled trip can hold only dated flights
   airportAirlines = {};
   const aa = obj.airportAirlines;
   if (aa && typeof aa === 'object') {
@@ -1481,7 +1481,8 @@ async function flightSheet(f) {
   const place = a => a.name ? `${esc(a.name)}<br>${esc(a.city)}, ${esc(countryName(a.country))}` : '';
   const arrDay = f.arrivalDate && f.arrivalDate !== f.date ? ` <span style="font-size:11px;color:var(--text3)">(${formatDate(f.arrivalDate)})</span>` : '';
   const trip = journalTripOf(f);
-  const tripWhen = !trip ? '' : trip.memory ? trip.when : trip.start === trip.end ? formatDate(trip.start) : `${formatDate(trip.start)} → ${formatDate(trip.end)}`;
+  const [ts, te] = trip?.allDated ? [trip.dStart, trip.dEnd] : [trip?.start, trip?.end];
+  const tripWhen = !trip ? '' : trip.memory && !trip.allDated ? trip.when : ts === te ? formatDate(ts) : `${formatDate(ts)} → ${formatDate(te)}`;
   const connection = mem ? f.connection : datedConnection(f);
   const item = (label, value, sub = '', wide = false) => `<div class="detail-item"${wide ? ' style="grid-column:1/-1"' : ''}>
         <div class="detail-item-label">${label}</div>
@@ -2349,12 +2350,16 @@ function memoryJournalTrips() {
     items.forEach((f, i) => { if (!conn[i] && city(f.to) !== city(origin) && !stops.includes(f.to)) stops.push(f.to); });   // home is a city (LCCT and KUL)
     const km = items.reduce((s, f) => s + (f.distKm || 0), 0);
     const people = [...new Set(items.flatMap(f => (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && !/^seule?$/i.test(p))))];
+    // Every flight dated: the trip shows its dates like the other dated trips
+    const allDated = !t.legs.length;
+    const first = items[0], last = items[items.length - 1];
     return {
-      memory: true, idx, title: t.title, when: t.when, note: t.note, legs: t.legs, flights: items, conn,
+      memory: true, allDated, idx, title: t.title, when: t.when, note: t.note, legs: t.legs, flights: items, conn,
+      ...(allDated ? { dStart: first.date, dEnd: arrivalDay(last) } : {}),
       places: t.title ? [t.title] : stops.map(city), countries: [...new Set(stops.map(c => AIRPORTS[c]?.country).filter(Boolean))],
-      people, start: (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year), km
+      people, start: allDated ? first.date : (t.sort || String(t.year)).padEnd(7, '-06') + '-15', year: String(t.year), km
     };
-  });
+  }).filter(t => t.flights.length);
 }
 // Dated flights that belong to a remembered trip (they leave the automatic trips of the Journal)
 const flightsInMemoryTrips = () => new Set(memoryTrips.flatMap(t => (t.dated || []).map(d => d.id)));
@@ -2366,13 +2371,16 @@ function memoryItinerary(items, conn) {
 function memoryTripHTML(t) {
   const key = tripKey(t);
   const legs = t.legs;
-  return `<details class="j-trip j-memory" data-trip="${esc(key)}"${openTrips.has(key) ? ' open' : ''}>
+  const days = t.allDated ? daysBetween(t.dStart, t.dEnd) + 1 : 0;
+  const when = t.allDated ? (t.dStart === t.dEnd ? formatDate(t.dStart) : `${formatDate(t.dStart)} → ${formatDate(t.dEnd)}`) : t.when;
+  return `<details class="j-trip${t.allDated ? '' : ' j-memory'}" data-trip="${esc(key)}"${openTrips.has(key) ? ' open' : ''}>
     <summary class="j-trip-head">
       <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.places.join(' · '))}</div>
       <div class="j-itin">${itineraryHTML(memoryItinerary(t.flights, t.conn))}</div>
       <div class="j-chips">
-        <span>${esc(t.when)}</span>
-        <span class="memo">${legs.every(l => l.date) ? 'de mémoire' : legs.some(l => l.date) || t.flights.length > legs.length ? 'de mémoire · dates en partie connues' : 'de mémoire · dates inconnues'}</span>
+        <span>${esc(when)}</span>
+        ${days > 1 ? `<span>${days} jours</span>` : ''}
+        ${t.allDated ? '' : `<span class="memo">${legs.every(l => l.date) ? 'de mémoire' : legs.some(l => l.date) || t.flights.length > legs.length ? 'de mémoire · dates en partie connues' : 'de mémoire · dates inconnues'}</span>`}
         <span>${plural(t.flights.length, 'vol', 'vols')}</span>
         <span>${fmtInt(t.km)} km</span>
         ${t.people.map(p => `<span class="person">${esc(p)}</span>`).join('')}
