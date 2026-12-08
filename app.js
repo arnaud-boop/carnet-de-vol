@@ -36,6 +36,7 @@ let homes = [];                       // where the person lived: [{ from: 'YYYY-
 let memoryTrips = [];                 // history: trips Arnaud remembers, flight by flight, without dates (Journal only)
 let historyUntil = '';                // last day covered by the history (YYYY-MM-DD)
 let countryStatus = {};               // passport: country code -> 'visited' | 'stopover' | 'land'
+let aircraftPhotos = {};              // the person's own photos of an aircraft: registration -> ['photos/<name>.jpg', ...]
 let dataSha = null;                  // version of the data file this device last saw
 let saving = false;
 const hasHistory = () => routes.length > 0;
@@ -298,6 +299,14 @@ function applyDoc(doc) {
   if (cs && typeof cs === 'object') {
     for (const [cc, st] of Object.entries(cs)) if (/^[A-Z]{2}$/.test(cc) && ['visited', 'stopover', 'land'].includes(st)) countryStatus[cc] = st;
   }
+  aircraftPhotos = {};
+  const ap = obj.aircraftPhotos;
+  if (ap && typeof ap === 'object') {
+    for (const [reg, list] of Object.entries(ap)) {
+      const paths = (Array.isArray(list) ? list : []).filter(p => typeof p === 'string' && /^photos\/[A-Za-z0-9_.-]+\.jpg$/.test(p));
+      if (/^[A-Z0-9-]{2,10}$/.test(reg) && paths.length) aircraftPhotos[reg] = paths;
+    }
+  }
 }
 
 // The file content: flights sorted by date, plus every airport they use.
@@ -329,6 +338,7 @@ function buildDoc() {
   if (homes.length) doc.homes = homes;
   const cs = Object.keys(countryStatus).sort();
   if (cs.length) doc.countryStatus = Object.fromEntries(cs.map(cc => [cc, countryStatus[cc]]));
+  if (Object.keys(aircraftPhotos).length) doc.aircraftPhotos = aircraftPhotos;
   return doc;
 }
 
@@ -670,7 +680,7 @@ async function switchCarnet(name, push = true) {
   if (name === carnet) { updateCarnetUI(); setRoute(false); return; }
   carnet = name;
   setRoute(push);
-  flights = []; routes = []; airlinesList = []; airportAirlines = {}; memoryTrips = []; homes = []; historyUntil = ''; countryStatus = {}; dataSha = null;
+  flights = []; routes = []; airlinesList = []; airportAirlines = {}; memoryTrips = []; homes = []; historyUntil = ''; countryStatus = {}; aircraftPhotos = {}; dataSha = null;
   mapYear = ''; journalYear = ''; fittedFor = '';
   closeMapPanel();
   $('search-input').value = ''; $('filter-year').value = ''; $('filter-class').value = '';
@@ -1574,6 +1584,18 @@ async function flightSheet(f) {
   if (f.registration) {
     const box = () => (stillOpen() ? $('detail-photo') : null);
     const none = msg => { const el = box(); if (el) el.innerHTML = `<div class="detail-photo-placeholder">✈️</div><div class="detail-photo-msg">${esc(msg)}</div>`; };
+    // The person's own photos of this aircraft come first (stored in the data repository)
+    const own = aircraftPhotos[f.registration];
+    if (own) {
+      try {
+        const urls = await Promise.all(own.map(photoURL));
+        const el = box();
+        if (!el) return;
+        el.innerHTML = `<div class="detail-photo-own">${urls.map(u => `<img alt="${esc(f.registration)}" src="${esc(u)}">`).join('')}</div>
+          <div class="detail-photo-credit">📸 ${plural(urls.length, 'photo personnelle', 'photos personnelles')} de ${esc(f.registration)}</div>`;
+        return;
+      } catch (e) { /* no own photo reachable: try Planespotters */ }
+    }
     try {
       const resp = await fetch(`https://api.planespotters.net/pub/photos/reg/${encodeURIComponent(f.registration)}`);
       const p = (await resp.json()).photos?.[0];
@@ -4161,13 +4183,14 @@ function exportData() {
 
 // Runs fn on another logbook's data, then puts the open logbook back as it was
 function withDoc(name, doc, fn) {
-  const saved = { carnet, flights, routes, airlinesList, airportAirlines, historyUntil, countryStatus };
+  // Everything applyDoc replaces, so the open logbook keeps its trips, homes and photos (an export must not lose them)
+  const saved = { carnet, flights, routes, airlinesList, airportAirlines, memoryTrips, homes, historyUntil, countryStatus, aircraftPhotos };
   try {
     carnet = name;
     applyDoc(doc || { flights: [] });
     return fn();
   } finally {
-    ({ carnet, flights, routes, airlinesList, airportAirlines, historyUntil, countryStatus } = saved);
+    ({ carnet, flights, routes, airlinesList, airportAirlines, memoryTrips, homes, historyUntil, countryStatus, aircraftPhotos } = saved);
   }
 }
 
