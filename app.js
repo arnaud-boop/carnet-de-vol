@@ -2860,6 +2860,12 @@ function renderFun() {
       ${hist ? `<p class="muted st-cov">Vols datés, et vols de mémoire dont l'année est connue. Pays : l'année du premier séjour (les pays vus seulement en correspondance ne comptent pas). Avions : vols datés seulement.${nMaybe ? ' <span class="nt-tag fun-maybe">En pointillés</span> : peut-être plus tôt, car l\'historique de l\'Excel contient aussi des vols sans année vers ce pays, cet aéroport, sur ce trajet ou avec cette compagnie.' : ''}${unknownYear.length ? ` Encore sans année : ${unknownYear.join(', ')}.` : ''} Ces années se mettent à jour toutes seules quand des vols ou des souvenirs datés sont ajoutés.</p>` : ''}
     </section>` : ''}`;
   box.querySelectorAll('[data-pg-trophy]').forEach(b => { b.onclick = () => { const t = P.trophies[+b.dataset.pgTrophy]; if (t?.f) flightSheet(t.f); }; });
+  wireMysteries(box, P);
+  if (!pgQuiet) {
+    // Mystery badges already earned but never celebrated on this device: their discovery, now
+    const seen = mysterySeen(), fresh = P.mysteries.filter(m => m.done && !seen.has(m.id));
+    if (fresh.length) { markMysterySeen(fresh.map(m => m.id)); setTimeout(() => celebrate(fresh.map(mysteryItem)), 500); }
+  }
   box.querySelectorAll('[data-pg-fam]').forEach(c => {
     const play = () => { const F = P.fams.find(x => x.k === c.dataset.pgFam); if (F?.level) celebrate([pgLevelItem(F, F.level - 1)]); };
     c.onclick = play;
@@ -3153,7 +3159,9 @@ function progression() {
   steps.push({ icon: '🔤', title: 'Alphabet', text: `${letters.size} lettres sur 26${letters.size >= 20 && letters.size < 26 ? `, il manque : ${alphabet.filter(a => !a.done).map(a => a.L).join(', ')}` : ''}`, pct: letters.size / 26 });
   steps.sort((a, b) => b.pct - a.pct);
 
-  return { hist, value, fams, points, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose };
+  const mysteries = pgMysteries(ordered);
+  mysteries.filter(m => m.done).forEach(m => addBadge(m.f, { icon: m.icon, title: m.name, sub: m.rule, kind: 'mystery' }));
+  return { hist, value, fams, points, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries };
 }
 
 // Badges a flight earned, for its sheet and for the 🏅 in Mes vols
@@ -3208,11 +3216,80 @@ function progressionHTML(P) {
         <div class="pg-abc" aria-label="Alphabet : ${P.letters} lettres sur 26">${P.alphabet.map(a => `<span class="${a.done ? 'on' : ''}">${a.L}</span>`).join('')}</div>
       </div>
     </div>
+    ${P.mysteries.length ? `<h3 class="pg-trophies-head">Badges mystères <span>${plural(P.mysteries.filter(m => m.done).length, 'découvert', 'découverts')} sur ${P.mysteries.length}</span></h3>
+    <p class="muted pg-note">Certains se débloqueront peut-être un jour, d'autres non. Pour en savoir plus sur un badge : « Un indice ? », puis « Révéler la condition ».</p>
+    <div class="pg-mysteries">${P.mysteries.map(m => mysteryCardHTML(m)).join('')}</div>` : ''}
     <h3 class="pg-trophies-head">Trophées <span>${P.trophies.length}</span></h3>
     ${trophyList}
     <p class="muted st-cov">Calculé à partir du carnet. ≈ : à quelques vols près, parce que ${P.nLoose ? `${plural(P.nLoose, 'vol de l\'Excel n\'a', 'vols de l\'Excel n\'ont')} pas encore de date, ou que ` : ''}la date d'un vol de mémoire n'est pas exacte. Heures : estimées quand la durée réelle manque. Un clic sur un trophée ouvre son vol.</p>
   </section>`;
 }
+
+// ─── Mystery badges ───
+// Their conditions stay a surprise: stored encoded (base64, reversed), decoded only to run. Each device remembers what was
+// revealed (hint, then condition) and which discoveries were already celebrated.
+const PG_MYSTERY = '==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';
+let pgMysteryFn = null;
+function pgMysteries(ordered) {
+  if (!pgMysteryFn) {
+    try { pgMysteryFn = new Function('ctx', new TextDecoder().decode(Uint8Array.from(atob([...PG_MYSTERY].reverse().join('')), c => c.charCodeAt(0)))); }
+    catch (e) { pgMysteryFn = () => []; }
+  }
+  const ctx = { ordered, airports: AIRPORTS, localParts, trips: () => [...buildTrips().map(t => t.flights), ...memoryJournalTrips().map(t => t.flights)] };
+  try {
+    return pgMysteryFn(ctx).map((m, i) => { let f = null; try { f = m.test() || null; } catch (e) { f = null; } return { id: m.id, icon: m.icon, name: m.name, hint: m.hint, rule: m.rule, n: i + 1, f, done: !!f }; });
+  } catch (e) { return []; }
+}
+const pgStore = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch (e) { return fallback; } };
+const pgSave = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* private window: not kept */ } };
+const mysteryReveal = id => pgStore('carnet_mystery_reveal', {})[carnet]?.[id] || 0;
+function setMysteryReveal(id, level) { const st = pgStore('carnet_mystery_reveal', {}); (st[carnet] = st[carnet] || {})[id] = level; pgSave('carnet_mystery_reveal', st); }
+const mysterySeen = () => new Set(pgStore('carnet_mystery_seen', {})[carnet] || []);
+function markMysterySeen(ids) { const st = pgStore('carnet_mystery_seen', {}); st[carnet] = [...new Set([...(st[carnet] || []), ...ids])]; pgSave('carnet_mystery_seen', st); }
+const mysteryItem = m => ({ kind: 'mystery', mid: m.id, icon: m.icon, title: m.name, sub: m.rule });
+// One card; step: '' (resting), 'c1' (confirm the hint), 'c2' (confirm the condition)
+function mysteryCardHTML(m, step = '') {
+  if (m.done) {
+    return `<div class="pg-mq pg-mq-done" data-mq="${m.id}">
+      <span class="pg-t-icon" aria-hidden="true">${m.icon}</span>
+      <span class="pg-t-text"><b>${esc(m.name)}</b><small>${esc(m.rule)}</small>
+        <small class="pg-t-when">${esc(pgLabel(m.f))} · ${esc(flightWhen(m.f))}</small>
+        <span class="pg-mq-actions"><button type="button" data-mq-act="open">Voir le vol</button><button type="button" data-mq-act="play" aria-label="Rejouer l'animation">▶ Rejouer</button></span></span>
+    </div>`;
+  }
+  const lvl = mysteryReveal(m.id);
+  const body = step === 'c1' ? `<small>Sûr ? Ce ne sera plus tout à fait une surprise.</small>
+        <span class="pg-mq-actions"><button type="button" data-mq-act="yes1">Oui, un indice</button><button type="button" data-mq-act="no">Non</button></span>`
+    : step === 'c2' ? `<small>${esc(m.hint)}</small><small>Vraiment ? Tu sauras exactement quoi faire.</small>
+        <span class="pg-mq-actions"><button type="button" data-mq-act="yes2">Oui, la condition</button><button type="button" data-mq-act="no">Non</button></span>`
+    : lvl >= 2 ? `<b>${esc(m.name)}</b><small>${esc(m.rule)}</small>`
+    : lvl === 1 ? `<small>Indice : ${esc(m.hint)}</small><span class="pg-mq-actions"><button type="button" data-mq-act="rule">Révéler la condition</button></span>`
+    : `<small>Pas encore découvert.</small><span class="pg-mq-actions"><button type="button" data-mq-act="hint">Un indice ?</button></span>`;
+  return `<div class="pg-mq${lvl >= 2 ? ' pg-mq-known' : ''}" data-mq="${m.id}">
+      <span class="pg-t-icon pg-mq-q" aria-hidden="true">${lvl >= 2 ? m.icon : '?'}</span>
+      <span class="pg-t-text">${lvl >= 2 && !step ? '' : `<b>Badge mystère n°${m.n}</b>`}${body}</span>
+    </div>`;
+}
+function wireMysteries(box, P) {
+  const wrap = box.querySelector('.pg-mysteries');
+  if (!wrap) return;
+  wrap.onclick = e => {
+    const btn = e.target.closest('[data-mq-act]'), card = e.target.closest('[data-mq]');
+    if (!btn || !card) return;
+    const m = P.mysteries.find(x => x.id === card.dataset.mq);
+    if (!m) return;
+    const act = btn.dataset.mqAct;
+    let step = '';
+    if (act === 'open') { flightSheet(m.f); return; }
+    if (act === 'play') { celebrate([mysteryItem(m)]); return; }
+    if (act === 'hint') step = 'c1';
+    if (act === 'rule') step = 'c2';
+    if (act === 'yes1') setMysteryReveal(m.id, 1);
+    if (act === 'yes2') setMysteryReveal(m.id, 2);
+    card.outerHTML = mysteryCardHTML(m, step);
+  };
+}
+let pgQuiet = false;   // true while a save re-renders: the save celebrates by itself
 
 // ─── Celebration: the animation shown when a saved flight unlocks a badge (and on replay) ───
 // What was earned, as stable ids: a level of a family, or a trophy (records also carry their flight: a new record celebrates)
@@ -3225,6 +3302,7 @@ function pgEarned(P) {
     const id = `T:${t.group}:${t.title}${t.group === 'Records' && t.f ? ':' + flightKey(t.f) : ''}`;
     m.set(id, { kind: t.group === 'Records' ? 'record' : 'trophy', icon: t.icon, title: t.title, sub: t.sub, approx: t.approx, f: t.f });
   });
+  (P.mysteries || []).filter(x => x.done).forEach(x => m.set(`M:${x.id}`, mysteryItem(x)));
   return m;
 }
 function pgLevelItem(F, i) {
@@ -3243,7 +3321,8 @@ function celebrateNew(before) {
   // Levels first, then trophies; one family shows only its highest new level
   const best = {};
   fresh.filter(it => it.kind === 'level').forEach(it => { const k = it.title.split(' : ')[0]; if (!best[k] || MEDALS.findIndex(m => m.k === it.medal) > MEDALS.findIndex(m => m.k === best[k].medal)) best[k] = it; });
-  const list = [...Object.values(best), ...fresh.filter(it => it.kind !== 'level')];
+  const list = [...Object.values(best), ...fresh.filter(it => it.kind !== 'level' && it.kind !== 'mystery'), ...fresh.filter(it => it.kind === 'mystery')];
+  markMysterySeen([...after.values()].filter(it => it.kind === 'mystery').map(it => it.mid));
   if (list.length) celebrate(list);
 }
 // A badge of a flight sheet or of Progression, shaped for the animation
@@ -3295,7 +3374,7 @@ function pgcShow() {
       <button type="button" class="pgc-close" aria-label="Fermer">✕</button>
       <div class="pgc-kicker">${kicker}</div>
       <div class="pgc-medal-wrap"><div class="pgc-rays" aria-hidden="true"></div>
-        <div class="pgc-medal"><span>${it.kind === 'level' && it.famIcon ? it.famIcon : it.icon}</span>${it.kind === 'level' ? `<i class="pgc-medal-tag">${it.icon}</i>` : ''}</div></div>
+        <div class="pgc-medal"><span>${it.kind === 'level' && it.famIcon ? it.famIcon : it.icon}</span>${it.kind === 'level' ? `<i class="pgc-medal-tag">${it.icon}</i>` : ''}${it.kind === 'mystery' ? '<b class="pgc-q" aria-hidden="true"><i>?</i><i>?</i></b>' : ''}</div></div>
       <h2 class="pgc-title">${it.approx ? '≈ ' : ''}${esc(it.title)}</h2>
       ${it.sub ? `<p class="pgc-sub">${esc(it.sub)}</p>` : ''}
       ${it.next ? `<p class="pgc-next">${esc(it.next)}</p>` : ''}
@@ -3889,7 +3968,8 @@ async function saveFlight(e) {
     const alsoOther = !existing && $('also-other').checked;
     closeModal('flight-modal');
     showToast(existing ? '✅ Vol modifié et enregistré.' : '✅ Vol ajouté et enregistré.');
-    renderAll();
+    pgQuiet = true;
+    try { renderAll(); } finally { pgQuiet = false; }
     celebrateNew(pgBefore);
     if (alsoOther) {
       const other = CARNETS[otherCarnet()];
