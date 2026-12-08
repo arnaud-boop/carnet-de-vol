@@ -2899,7 +2899,7 @@ function renderAnalytics() {
 
     <section class="st-card st-wide">
       <div class="st-card-head"><h2>Mois de départ</h2><span>toutes années</span></div>
-      <div class="months">${byMonth.map((n, i) => `<div class="month${n && i === topMonth ? ' top' : ''}" title="${MONTHS[i]} : ${plural(n, 'vol', 'vols')}">
+      <div class="months">${byMonth.map((n, i) => `<div class="month${n && i === topMonth ? ' best' : ''}" title="${MONTHS[i]} : ${plural(n, 'vol', 'vols')}">
           <span class="mv">${n || ''}</span><span class="mb" style="height:${maxMonth ? Math.max(n ? 6 : 2, Math.round(n / maxMonth * 100)) : 2}%"></span><span class="ml">${MONTHS_SHORT[i]}</span></div>`).join('')}</div>
       ${cov(withMonth, 'Mois connu')}
     </section>
@@ -2916,7 +2916,7 @@ function renderAnalytics() {
 
     <section class="st-card st-wide">
       <div class="st-card-head"><h2>Distance des vols</h2><span>nombre de vols, en km</span></div>
-      <div class="months buckets">${buckets.map((n, i) => `<div class="month${n && i === topB ? ' top' : ''}" title="${DIST_BUCKETS[i][2]} km : ${plural(n, 'vol', 'vols')}">
+      <div class="months buckets">${buckets.map((n, i) => `<div class="month${n && i === topB ? ' best' : ''}" title="${DIST_BUCKETS[i][2]} km : ${plural(n, 'vol', 'vols')}">
           <span class="mv">${n || ''}</span><span class="mb" style="height:${maxB ? Math.max(n ? 6 : 2, Math.round(n / maxB * 100)) : 2}%"></span><span class="ml">${DIST_BUCKETS[i][2]}</span></div>`).join('')}</div>
     </section>
 

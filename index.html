@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-08.3">
+  <meta name="app-version" content="2026-12-08.4">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -494,9 +494,9 @@
     .months{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;height:150px;align-items:end;}
     .month{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px;}
     .month .mb{width:100%;max-width:34px;background:var(--bg3);border-radius:6px 6px 3px 3px;}
-    .month.top .mb,.month:hover .mb{background:var(--accent);}
+    .month.best .mb,.month:hover .mb{background:var(--accent);}
     .month .mb{background:color-mix(in srgb,var(--accent) 45%,var(--bg3));}
-    .month.top .mb{background:var(--accent);}
+    .month.best .mb{background:var(--accent);}
     .month .mv{font:500 11px var(--mono);color:var(--text2);min-height:14px;}
     .month .ml{font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.03em;}
     .months.buckets{grid-template-columns:repeat(6,1fr);height:170px;}
