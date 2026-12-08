@@ -2905,7 +2905,7 @@ const AIRLINE_INFO = {
   'KLM': ['NL', 'SkyTeam'], 'LATAM': ['CL', [['oneworld', '', '2020-04-30']]], 'LOT': ['PL', 'Star Alliance'], 'La Compagnie': ['FR'],
   'Lufthansa': ['DE', 'Star Alliance'], 'Malaysian Airlines': ['MY', [['oneworld', '2013-02-01', '']]], 'Milford Flights': ['NZ'], 'Norwegian': ['NO'],
   'Pegasus': ['TR'], 'Pegasus (SunExpress)': ['TR'], 'Qatar Airways': ['QA', 'oneworld'], 'Rossiya': ['RU'], 'Ryanair': ['IE'],
-  'SAS': ['SE', [['Star Alliance', '', '2024-08-31'], ['SkyTeam', '2024-09-01', '']]], 'Satena': ['CO'], 'Scoot': ['SG'],
+  'SAS': ['SE', [['Star Alliance', '', '2024-08-31'], ['SkyTeam', '2024-09-01', '']]], 'Satena': ['CO'], 'Searca': ['CO'], 'Scoot': ['SG'],
   'Singapore Airlines': ['SG', 'Star Alliance'], 'SriLankan Airlines': ['LK', 'oneworld'], 'Swiss': ['CH', 'Star Alliance'], 'TAP': ['PT', 'Star Alliance'],
   'Thai Airways': ['TH', 'Star Alliance'], 'Titan Airways': ['GB'], 'Transavia': ['NL'], 'United Airlines': ['US', 'Star Alliance'],
   'Vietnam Airlines': ['VN', 'SkyTeam'], 'Viva Colombia': ['CO'], 'Vueling': ['ES'], 'Cercle Aérien Peugeot': ['FR'], 'Scandinavian Airlines': ['SE', 'SkyTeam']
@@ -2926,7 +2926,7 @@ const AC_RANGES = [
 const AC_FOUR = [['A340', /A34\d/], ['A380', /A38\d/], ['747', /\b747/]];
 const AC_RETIRING = [['A318', /A318/], ['A340', /A34\d/], ['757', /\b757/], ['A380', /A38\d/], ['747', /\b747/], ['A300/A310', /A30\d|A310/],
   ['MD-80', /MD-?8\d/], ['737 Classic', /737-[345]00/], ['Fokker', /Fokker/i], ['Avro RJ', /Avro|RJ[0-9]{2,3}|BAe 146/i], ['CRJ', /CRJ/]];
-const AC_PROP = /ATR|Dash|DHC|Q[234]00|Saab 340|Saab 2000|Fokker 50|Twin Otter|Jetstream|Islander|Beech|Caravan|GA8|Airvan|Dornier 228|Let 410/i;
+const AC_PROP = /ATR|Dash|DHC|Q[234]00|Saab 340|Saab 2000|Fokker 50|Twin Otter|Jetstream|Islander|Beech|Caravan|GA8|Airvan|Dornier 228|Let 410|L-?410|Twin Otter|Dash ?8/i;
 const AC_LIGHT = /DA-?20|DA-?40|Cessna 1\d\d|Robin|DR ?400|Piper|Katana|Tecnam|Cirrus SR|Diamond Aircraft/i;
 
 const flightKey = f => f.memory ? `m${f.ti}.${f.li}` : f.id;
