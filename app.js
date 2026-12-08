@@ -1378,9 +1378,14 @@ function renderFlightsTable() {
     const nDated = flights.length + memoryTrips.reduce((s, t) => s + t.legs.length, 0), nRoutes = allLegs().length;
     sw.innerHTML = [['flights', `Vols (${nDated})`], ['routes', `Tous les trajets (${nRoutes})`]].map(([k, l]) =>
       `<button type="button" role="tab" data-flights-view="${k}" aria-selected="${flightsView === k}" class="${flightsView === k ? 'on' : ''}">${l}</button>`).join('');
-    // What the two counts mean: the routes hold every flight, even those not yet placed in time
-    const nAll = allLegs().reduce((t, l) => t + l.n, 0), nLoose = nAll - nDated;
-    $('flights-switch-note').innerHTML = `<b>Vols</b> : chaque vol un par un, daté ou de mémoire. <b>Tous les trajets</b> : une ligne par paire d'aéroports, aller et retour ensemble, avec tous les vols du carnet (${fmtInt(nAll)})${nLoose > 0 ? `, y compris ${plural(nLoose, 'vol', 'vols')} de l'Excel encore sans date ni voyage` : ''}.`;
+    // What « Vols » holds, and which flights of the history are left out of it, and why
+    const one = {};
+    [...flights, ...allMemFlights()].forEach(f => { const k = routeKey(f.from, f.to); one[k] = (one[k] || 0) + 1; });
+    const loose = allLegs().map(l => ({ l, n: l.n - (one[l.key] || 0) })).filter(x => x.n > 0).sort((a, b) => b.n - a.n);
+    const nLoose = loose.reduce((t, x) => t + x.n, 0);
+    const ex = loose.slice(0, 3).map(x => `${x.n} ${esc(x.l.a)} ↔ ${esc(x.l.b)}`).join(', ');
+    $('flights-switch-note').innerHTML = `<b>Vols</b> : les ${fmtInt(nDated)} vols connus un par un, avec leur date ou leur voyage de mémoire.`
+      + (nLoose > 0 ? ` Il en manque ${fmtInt(nLoose)} sur les ${fmtInt(nDated + nLoose)} du carnet. Ils viennent de l'Excel, qui donne seulement le nombre de vols par trajet, sans date ni voyage (${ex}${loose.length > 3 ? '…' : ''}). Ils ne peuvent donc pas être affichés un par un. Ils sont comptés dans <b>Tous les trajets</b>, qui regroupe les vols par paire d'aéroports.` : '');
   }
   $('flights-switch-note').hidden = !H;
   const sel = $('sort-select');
