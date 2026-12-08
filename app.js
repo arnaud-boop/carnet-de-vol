@@ -37,6 +37,7 @@ let memoryTrips = [];                 // history: trips Arnaud remembers, flight
 let historyUntil = '';                // last day covered by the history (YYYY-MM-DD)
 let countryStatus = {};               // passport: country code -> 'visited' | 'stopover' | 'land'
 let aircraftPhotos = {};              // the person's own photos of an aircraft: registration -> ['photos/<name>.jpg', ...]
+let milestones = [];                  // flights the person counted themself: [{ n: 100, id: '<flight id>' }]
 let dataSha = null;                  // version of the data file this device last saw
 let saving = false;
 const hasHistory = () => routes.length > 0;
@@ -206,7 +207,9 @@ function normalizeFlight(f) {
     distKm: num(f.distKm), co2kg: num(f.co2kg), photo,
     // Planned times (local, from the boarding pass or the airline) and real data (Flightradar24 track)
     schedDep: time(f.schedDep), schedArr: time(f.schedArr),
-    real: normalizeReal(f.real)
+    real: normalizeReal(f.real),
+    // A flight that made history (first A380 on a route…), written by hand in the data; kept when the flight is edited
+    ...(s(f.historic) ? { historic: s(f.historic).slice(0, 200) } : {})
   };
 }
 // Real data of a flight, from a Flightradar24 track: UTC times, distance flown, highest altitude, track file
@@ -279,6 +282,7 @@ function applyDoc(doc) {
       date: /^\d{4}-\d{2}-\d{2}$/.test(l?.date || '') ? l.date : null,   // exact day, when a source gives it
       registration: /^[A-Z0-9-]{2,10}$/.test(String(l?.registration || '').toUpperCase()) ? String(l.registration).toUpperCase() : '',
       aircraftType: String(l?.aircraftType || '').trim().slice(0, 60),
+      historic: String(l?.historic || '').trim().slice(0, 200),
       connection: !!l?.connection
     })).filter(l => /^[A-Z0-9]{3,4}$/.test(l.from) && /^[A-Z0-9]{3,4}$/.test(l.to)),
     // Dated flights of the same trip, by id, with their place among the remembered ones
@@ -307,6 +311,8 @@ function applyDoc(doc) {
       if (/^[A-Z0-9-]{2,10}$/.test(reg) && paths.length) aircraftPhotos[reg] = paths;
     }
   }
+  milestones = (Array.isArray(obj.milestones) ? obj.milestones : [])
+    .filter(m => Number.isInteger(m?.n) && m.n > 0 && typeof m?.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(m.id)).map(m => ({ n: m.n, id: m.id }));
 }
 
 // The file content: flights sorted by date, plus every airport they use.
@@ -330,6 +336,7 @@ function buildDoc() {
       if (l.date) x.date = l.date;
       if (l.registration) x.registration = l.registration;
       if (l.aircraftType) x.aircraftType = l.aircraftType;
+      if (l.historic) x.historic = l.historic;
       if (l.connection) x.connection = true;
       return x;
     }) }));
@@ -339,6 +346,7 @@ function buildDoc() {
   const cs = Object.keys(countryStatus).sort();
   if (cs.length) doc.countryStatus = Object.fromEntries(cs.map(cc => [cc, countryStatus[cc]]));
   if (Object.keys(aircraftPhotos).length) doc.aircraftPhotos = aircraftPhotos;
+  if (milestones.length) doc.milestones = milestones;
   return doc;
 }
 
@@ -680,7 +688,7 @@ async function switchCarnet(name, push = true) {
   if (name === carnet) { updateCarnetUI(); setRoute(false); return; }
   carnet = name;
   setRoute(push);
-  flights = []; routes = []; airlinesList = []; airportAirlines = {}; memoryTrips = []; homes = []; historyUntil = ''; countryStatus = {}; aircraftPhotos = {}; dataSha = null;
+  flights = []; routes = []; airlinesList = []; airportAirlines = {}; memoryTrips = []; homes = []; historyUntil = ''; countryStatus = {}; aircraftPhotos = {}; milestones = []; dataSha = null;
   mapYear = ''; journalYear = ''; fittedFor = '';
   closeMapPanel();
   $('search-input').value = ''; $('filter-year').value = ''; $('filter-class').value = '';
@@ -840,6 +848,16 @@ function countryInfo() {
     touch(AIRPORTS[f.to]?.country, arrivalDay(f), ti, !transit, hist ? 0 : 1);
     if (i === 0 && f.from !== home) touch(AIRPORTS[f.from]?.country, f.date, ti, true, hist ? 0 : 1);
   }));
+  // Dated flights kept in a titled trip of the Journal are not in the automatic trips: their countries count here.
+  // A connection is not a stay. Their remembered flights are already in the history (routes).
+  memoryJournalTrips().filter(t => t.flights.some(f => !f.memory)).forEach(t => {
+    const items = t.flights, conn = connectionsOf(items);
+    items.forEach((f, i) => {
+      if (f.memory) return;
+      touch(AIRPORTS[f.to]?.country, arrivalDay(f), -1, !conn[i], hist ? 0 : 1);
+      if (i === 0 && f.from !== home) touch(AIRPORTS[f.from]?.country, f.date, -1, true, hist ? 0 : 1);
+    });
+  });
   const visited = [], stopover = [];
   for (const [cc, c] of Object.entries(auto)) {
     const autoStatus = c.stay ? 'visited' : 'stopover';
@@ -1327,7 +1345,7 @@ function flightTicket(f, showYear) {
       <div>${formatDist(f.distKm)}</div>
       <div class="fl-sub">${durShown(f) || '–'}</div>
     </div>
-    <div class="fl-tags">${f.memory ? '<span class="memo-tag">de mémoire</span>' : f.cabinClass !== 'economy' ? classBadge(f.cabinClass) : ''}<span class="fl-ph">${f.photo ? '<span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span class="fl-seat-slot">${f.seat ? `<span class="fl-seat" title="Siège">${esc(f.seat)}</span>` : ''}</span></div>
+    <div class="fl-tags">${f.memory ? '<span class="memo-tag">de mémoire</span>' : f.cabinClass !== 'economy' ? classBadge(f.cabinClass) : ''}<span class="fl-ph">${pgCache?.badges.has(flightKey(f)) ? '<span class="has-badge" title="Ce vol a débloqué un badge" aria-label="avec badge">🏅</span>' : ''}${f.photo ? '<span class="has-photo" title="Photo dans la fiche du vol" aria-label="avec photo">📷</span>' : ''}</span><span class="fl-seat-slot">${f.seat ? `<span class="fl-seat" title="Siège">${esc(f.seat)}</span>` : ''}</span></div>
   </li>`;
 }
 
@@ -1384,7 +1402,9 @@ function renderRoutesTable() {
 }
 
 let flightSortOptions = null;   // the sort menu of the flights, kept while the routes use it
+let pgCache = null;   // progression of the open logbook, for the 🏅 of Mes vols
 function renderFlightsTable() {
+  pgCache = progression();
   const H = hasHistory(), routesView = H && flightsView === 'routes';
   const sw = $('flights-switch');
   sw.hidden = !H;
@@ -1517,6 +1537,7 @@ async function flightSheet(f) {
     <button class="modal-close" onclick="closeModal('detail-modal')" aria-label="Fermer">✕</button>
     <div class="detail-route">${esc(f.from || '?')} <span style="color:var(--text3)">→</span> ${esc(f.to || '?')}</div>
     <div class="detail-sub">${[esc([f.airline, f.flightNumber].filter(Boolean).join(' · ')), esc(flightWhen(f)), mem ? '<span class="memo-badge">de mémoire</span>' : '', connection ? 'correspondance' : ''].filter(Boolean).join(' · ')}</div>
+    ${badgeChipsHTML(flightBadges(f))}
 
     <div class="detail-photo" id="detail-photo">
       ${f.registration
@@ -2022,7 +2043,7 @@ function memFlight(ti, li) {
     // Sort key only (never shown): a period (2014-2019) sorts after every flight of its first year (2014), before the next year
     sortDate: l.date || (P ? `${P.start}-12-99` : `${year}-${String(l.month || 6).padStart(2, '0')}-15`),
     connection: !!l.connection, departureTime: '', arrivalTime: '', schedDep: '', schedArr: '', arrivalDate: null, durationMin: null,
-    seat: '', aircraftType: l.aircraftType || '', registration: l.registration || '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
+    seat: '', aircraftType: l.aircraftType || '', registration: l.registration || '', cabinClass: '', historic: l.historic || '', coTravelers: '', notes: '', photo: null, real: null,
     distKm: routeKm(l.from, l.to)
   };
 }
@@ -2813,12 +2834,14 @@ function renderFun() {
   }).filter(Boolean);
 
   const aps = usedAirportsAll();
+  const P = progression();
   box.innerHTML = `
     <div class="st-head">
       <h1 class="fl-title">Insolite</h1>
       <span class="muted">${hist ? `${fmtInt(T.n)} vols, historique compris · ${plural(flights.length, 'vol daté', 'vols datés')}` : `${plural(flights.length, 'vol', 'vols')}`}</span>
     </div>
     <div class="fun-grid">${cards.join('')}</div>
+    ${flights.length || hist ? progressionHTML(P) : ''}
     ${aps.length ? `<section class="st-card st-wide">
       <div class="st-card-head"><h2>Aux quatre coins du monde</h2><span>tous les aéroports du carnet</span></div>
       <div class="extremes">${extremesHTML(aps)}</div>
@@ -2832,6 +2855,353 @@ function renderFun() {
       </div>
       ${hist ? `<p class="muted st-cov">Vols datés, et vols de mémoire dont l'année est connue. Pays : l'année du premier séjour (les pays vus seulement en correspondance ne comptent pas). Avions : vols datés seulement.${nMaybe ? ' <span class="nt-tag fun-maybe">En pointillés</span> : peut-être plus tôt, car l\'historique de l\'Excel contient aussi des vols sans année vers ce pays, cet aéroport, sur ce trajet ou avec cette compagnie.' : ''}${unknownYear.length ? ` Encore sans année : ${unknownYear.join(', ')}.` : ''} Ces années se mettent à jour toutes seules quand des vols ou des souvenirs datés sont ajoutés.</p>` : ''}
     </section>` : ''}`;
+  box.querySelectorAll('[data-pg-trophy]').forEach(b => { b.onclick = () => { const t = P.trophies[+b.dataset.pgTrophy]; if (t?.f) flightSheet(t.f); }; });
+}
+
+// ═══════════════════════════════════════
+//  PROGRESSION: levels, rank and trophies
+// ═══════════════════════════════════════
+// Everything is computed from the logbook; only Arnaud's counted milestones (milestones) and the historic flights
+// (flight.historic) are written in the data. Levels were set on 08/12/2026 from Arnaud's pace in 2016-2025 (0.8 x):
+// Silver is about today, Gold in 7 to 10 years, Platinum in about 20 years, Diamond a little above that pace in 35 years.
+const MEDALS = [
+  { k: 'bronze', name: 'Bronze', icon: '🥉' }, { k: 'silver', name: 'Argent', icon: '🥈' }, { k: 'gold', name: 'Or', icon: '🥇' },
+  { k: 'platinum', name: 'Platine', icon: '💎' }, { k: 'diamond', name: 'Diamant', icon: '👑' }
+];
+const PG_FAMILIES = [
+  { k: 'flights', icon: '✈️', name: 'Vols', steps: [100, 250, 500, 650, 800], fmt: v => fmtInt(v), unit: ['vol', 'vols'] },
+  { k: 'km', icon: '🌍', name: 'Distance', steps: [100000, 500000, 1000000, 1400000, 1750000], fmt: v => `${fmtInt(v)} km`, unit: ['km', 'km'] },
+  { k: 'hours', icon: '⏱', name: 'Heures en vol', steps: [250, 1000, 1400, 1900, 2400], fmt: v => `${fmtInt(v)} h`, unit: ['h', 'h'] },
+  { k: 'long', icon: '🌙', name: 'Long-courriers', steps: [10, 50, 85, 115, 145], fmt: v => fmtInt(v), unit: ['long-courrier', 'long-courriers'] },
+  { k: 'airports', icon: '🛬', name: 'Aéroports', steps: [25, 75, 120, 145, 165], fmt: v => fmtInt(v), unit: ['aéroport', 'aéroports'] },
+  { k: 'countries', icon: '🛂', name: 'Pays', steps: [10, 30, 50, 58, 65], fmt: v => fmtInt(v), unit: ['pays', 'pays'] },
+  { k: 'continents', icon: '🗺', name: 'Continents', steps: [2, 3, 5, 6, 7], fmt: v => `${v} sur 7`, fmtLeft: v => plural(v, 'continent', 'continents'), unit: ['continent', 'continents'] }
+];
+const PG_RANKS = [[0, 'Passager'], [7, 'Voyageur'], [14, 'Globe-trotter'], [21, 'Grand voyageur'], [28, 'Légende']];
+const PG_ULTIMATE = 'Légende des quatre coins';
+const LONG_HAUL_KM = 4000;
+// Country -> continent (ISO codes). The Canary Islands are Spain, so Europe; Turkey and Cyprus, Asia.
+const CONTINENT_OF = (() => {
+  const m = {};
+  [['Europe', 'AD AL AT AX BA BE BG BY CH CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SJ SK SM UA VA XK'],
+   ['Asie', 'AE AF AM AZ BD BH BN BT CN CY GE HK ID IL IN IO IQ IR JO JP KG KH KP KR KW KZ LA LB LK MM MN MO MV MY NP OM PH PK PS QA SA SG SY TH TJ TL TM TR TW UZ VN YE'],
+   ['Afrique', 'AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML MR MU MW MZ NA NE NG RE RW SC SD SH SL SN SO SS ST SZ TD TG TN TZ UG YT ZA ZM ZW'],
+   ['Amérique du Nord', 'AG AI AW BB BL BM BQ BS BZ CA CR CU CW DM DO GD GL GP GT HN HT JM KN KY LC MF MQ MS MX NI PA PM PR SV SX TC TT US VC VG VI'],
+   ['Amérique du Sud', 'AR BO BR CL CO EC FK GF GY PE PY SR UY VE'],
+   ['Océanie', 'AS AU CK FJ FM GU KI MH MP NC NF NR NU NZ PF PG PN PW SB TK TO TV VU WF WS'],
+   ['Antarctique', 'AQ BV GS HM TF']].forEach(([c, list]) => list.split(' ').forEach(cc => { m[cc] = c; }));
+  return m;
+})();
+// Airlines: home country and alliance. Membership by date when it changed (to = last day, from = first day).
+const AIRLINE_INFO = {
+  'Aer Lingus': ['IE', [['oneworld', '', '2007-03-31']]], 'Aigle Azur': ['FR'], 'Air Algerie': ['DZ'], 'Air Asia': ['MY'], 'Air Asia X': ['MY'],
+  'Air Canada': ['CA', 'Star Alliance'], 'Air Canada Rouge': ['CA', 'Star Alliance'], 'Air Europa': ['ES', 'SkyTeam'], 'Air France': ['FR', 'SkyTeam'],
+  'Air New Zealand': ['NZ', 'Star Alliance'], 'Alitalia': ['IT', [['SkyTeam', '', '2021-10-14']]], 'Avianca': ['CO', 'Star Alliance'],
+  'BMI': ['GB', [['Star Alliance', '', '2012-04-19']]], 'Bangkok Airways': ['TH'], 'Berjaya Air': ['MY'], 'CityJet': ['IE'], 'Copa Airlines': ['PA', 'Star Alliance'],
+  'DAT': ['DK'], 'Delta': ['US', 'SkyTeam'], 'Easy Jet': ['GB'], 'Egypt Air': ['EG', 'Star Alliance'], 'Emirates': ['AE'], 'Finnair': ['FI', 'oneworld'],
+  'Firefly': ['MY'], 'Flyr': ['NO'], 'Garuda Indonesia': ['ID', [['SkyTeam', '2014-03-05', '']]], 'Iberia': ['ES', 'oneworld'], 'Joon': ['FR'],
+  'KLM': ['NL', 'SkyTeam'], 'LATAM': ['CL', [['oneworld', '', '2020-04-30']]], 'LOT': ['PL', 'Star Alliance'], 'La Compagnie': ['FR'],
+  'Lufthansa': ['DE', 'Star Alliance'], 'Malaysian Airlines': ['MY', [['oneworld', '2013-02-01', '']]], 'Milford Flights': ['NZ'], 'Norwegian': ['NO'],
+  'Pegasus': ['TR'], 'Pegasus (SunExpress)': ['TR'], 'Qatar Airways': ['QA', 'oneworld'], 'Rossiya': ['RU'], 'Ryanair': ['IE'],
+  'SAS': ['SE', [['Star Alliance', '', '2024-08-31'], ['SkyTeam', '2024-09-01', '']]], 'Satena': ['CO'], 'Scoot': ['SG'],
+  'Singapore Airlines': ['SG', 'Star Alliance'], 'SriLankan Airlines': ['LK', 'oneworld'], 'Swiss': ['CH', 'Star Alliance'], 'TAP': ['PT', 'Star Alliance'],
+  'Thai Airways': ['TH', 'Star Alliance'], 'Titan Airways': ['GB'], 'Transavia': ['NL'], 'United Airlines': ['US', 'Star Alliance'],
+  'Vietnam Airlines': ['VN', 'SkyTeam'], 'Viva Colombia': ['CO'], 'Vueling': ['ES'], 'Cercle Aérien Peugeot': ['FR'], 'Scandinavian Airlines': ['SE', 'SkyTeam']
+};
+function allianceOf(airline, day) {
+  const a = AIRLINE_INFO[airline]?.[1];
+  if (!a) return '';
+  if (typeof a === 'string') return a;
+  const hit = a.find(([, from, to]) => (!from || day >= from) && (!to || day <= to));
+  return hit ? hit[0] : '';
+}
+// Aircraft collections: the current ranges of the big makers, four-engine jets, types near retirement, propellers, light aircraft
+const AC_RANGES = [
+  { k: 'airbus', name: 'Gamme Airbus', items: [['A220', /A220|BCS[13]|CS[13]00/], ['famille A320', /A31[89]|A32[01]/], ['A330', /A33\d/], ['A340', /A34\d/], ['A350', /A35\d/], ['A380', /A38\d/]] },
+  { k: 'boeing', name: 'Gamme Boeing', items: [['737', /\b737/], ['747', /\b747/], ['757', /\b757/], ['767', /\b767/], ['777', /\b777/], ['787', /\b787/]] },
+  { k: 'ejet', name: 'Gamme Embraer E-Jet', items: [['E170', /E-?170/], ['E175', /E-?175(?!-?E2)/], ['E190', /E-?190(?!-?E2)/], ['E195', /E-?195(?!-?E2)/], ['E2', /E-?1[79]5?-?E2|E-?190-?E2/]] }
+];
+const AC_FOUR = [['A340', /A34\d/], ['A380', /A38\d/], ['747', /\b747/]];
+const AC_RETIRING = [['A318', /A318/], ['A340', /A34\d/], ['757', /\b757/], ['A380', /A38\d/], ['747', /\b747/], ['A300/A310', /A30\d|A310/],
+  ['MD-80', /MD-?8\d/], ['737 Classic', /737-[345]00/], ['Fokker', /Fokker/i], ['Avro RJ', /Avro|RJ[0-9]{2,3}|BAe 146/i], ['CRJ', /CRJ/]];
+const AC_PROP = /ATR|Dash|DHC|Q[234]00|Saab 340|Saab 2000|Fokker 50|Twin Otter|Jetstream|Islander|Beech|Caravan|GA8|Airvan|Dornier 228|Let 410/i;
+const AC_LIGHT = /DA-?20|DA-?40|Cessna 1\d\d|Robin|DR ?400|Piper|Katana|Tecnam|Cirrus SR|Diamond Aircraft/i;
+
+const flightKey = f => f.memory ? `m${f.ti}.${f.li}` : f.id;
+const pgLabel = f => `${f.from} → ${f.to}`;
+// Flights one by one in time order (dated and remembered); remembered ones keep their trip order
+function orderedFlights() {
+  const when = f => (f.sortDate || f.date) + (f.departureTime || f.schedDep || '');
+  return [...flights, ...allMemFlights()].sort((a, b) => when(a).localeCompare(when(b)));
+}
+
+function progression() {
+  const hist = hasHistory();
+  const T = logTotals(), legs = T.legs;
+  const ordered = orderedFlights();
+  const until = historyUntil || '9999-12-31';
+  // Excel flights without a date: unknown place in time. They count first in the running totals (most are old),
+  // and any milestone that depends on them is marked approximate (≈).
+  const one = {};
+  ordered.forEach(f => { const k = routeKey(f.from, f.to); one[k] = (one[k] || 0) + 1; });
+  const loose = hist ? legs.map(l => ({ l, n: Math.max(0, l.n - (one[l.key] || 0)) })).filter(x => x.n > 0) : [];
+  const nLoose = loose.reduce((s, x) => s + x.n, 0);
+  const approxOf = f => !!(f && hist && (f.memory || (nLoose > 0 && (f.sortDate || f.date) <= until)));
+  const minOf = f => f.durationMin || estFlightMin(f.distKm || 0);
+  const visitedCC = new Set(countryInfo().visited.map(r => r.cc));
+  const contOf = cc => CONTINENT_OF[cc] || '';
+
+  // ── Current values ──
+  const minutes = routes.reduce((s, r) => s + r.count * estFlightMin(r.distKm), 0) + flights.reduce((s, f) => s + minOf(f), 0);
+  const aps = usedAirportsAll();
+  const conts = new Set([...visitedCC].map(contOf).filter(Boolean));
+  const value = {
+    flights: T.n, km: Math.round(T.km), hours: Math.round(minutes / 60),
+    long: legs.reduce((s, l) => s + (l.km >= LONG_HAUL_KM ? l.n : 0), 0),
+    airports: aps.length, countries: visitedCC.size, continents: conts.size
+  };
+
+  // ── Running totals, to find the flight that crossed each step ──
+  const badges = new Map();   // flight key -> [{ icon, title, sub, approx, medal }]
+  const addBadge = (f, b) => { if (!f) return; const k = flightKey(f); (badges.get(k) || badges.set(k, []).get(k)).push(b); };
+  const run = { flights: 0, km: 0, hours: 0, long: 0, airports: new Set(), countries: new Set(), continents: new Set() };
+  loose.forEach(({ l, n }) => {
+    run.flights += n; run.km += n * l.km; run.hours += n * estFlightMin(l.km) / 60; if (l.km >= LONG_HAUL_KM) run.long += n;
+    [l.a, l.b].forEach(c => { if (AIRPORTS[c]) run.airports.add(c); const cc = AIRPORTS[c]?.country; if (visitedCC.has(cc)) { run.countries.add(cc); if (contOf(cc)) run.continents.add(contOf(cc)); } });
+  });
+  const crossed = {};   // family -> [flight crossing step i]
+  const DIST_MARKS = [[40075, '🌍', 'Un tour de la Terre'], [200375, '🌍', 'Cinq tours de la Terre'], [384400, '🌕', 'Distance Terre-Lune'],
+    [400750, '🌍', 'Dix tours de la Terre'], [768800, '🌕', 'Aller-retour vers la Lune'], [1000000, '💫', 'Un million de km'],
+    [2 * 384400 * 1.5, '🌕', 'Trois fois la distance de la Lune']];
+  const distHit = [];
+  const val = () => ({ flights: run.flights, km: run.km, hours: run.hours, long: run.long, airports: run.airports.size, countries: run.countries.size, continents: run.continents.size });
+  PG_FAMILIES.forEach(F => { crossed[F.k] = F.steps.map(s => (val()[F.k] >= s ? null : undefined)); });   // null: already reached by undated flights
+  ordered.forEach(f => {
+    const before = run.km;
+    run.flights++; run.km += f.distKm || 0; run.hours += minOf(f) / 60; if ((f.distKm || 0) >= LONG_HAUL_KM) run.long++;
+    [f.from, f.to].forEach(c => { if (AIRPORTS[c]) run.airports.add(c); const cc = AIRPORTS[c]?.country; if (visitedCC.has(cc)) { run.countries.add(cc); if (contOf(cc)) run.continents.add(contOf(cc)); } });
+    const v = val();
+    PG_FAMILIES.forEach(F => F.steps.forEach((s, i) => { if (crossed[F.k][i] === undefined && v[F.k] >= s) crossed[F.k][i] = f; }));
+    DIST_MARKS.forEach(([m, icon, title]) => { if (before < m && run.km >= m) distHit.push({ m, icon, title, f }); });
+  });
+
+  // ── Levels ──
+  const fams = PG_FAMILIES.map(F => {
+    const v = value[F.k];
+    const level = F.steps.filter(s => v >= s).length;   // 0 to 5
+    const next = F.steps[level];
+    const prev = level ? F.steps[level - 1] : 0;
+    F.steps.forEach((s, i) => {
+      const f = crossed[F.k][i];
+      if (i < level && f) addBadge(f, { icon: MEDALS[i].icon, title: `${F.name} : ${MEDALS[i].name}`, sub: `${F.fmt(s)} atteints avec ce vol`, approx: approxOf(f), medal: MEDALS[i].k, fam: F.k });
+    });
+    return { ...F, v, level, next, prev, pct: next ? Math.max(0, Math.min(1, (v - prev) / (next - prev))) : 1, left: next ? next - v : 0, nextFlight: null };
+  });
+  const points = fams.reduce((s, F) => s + F.level, 0);
+  const rankIdx = PG_RANKS.filter(([p]) => points >= p).length - 1;
+
+  // ── Légende des quatre coins: the four extreme airports of the world, and an airport for every letter ──
+  const apSet = new Set(aps);
+  const coins = ['n', 's', 'e', 'w'].map(k => ({ k, code: EXT_MAX[k].code, city: EXT_MAX[k].city, done: apSet.has(EXT_MAX[k].code) }));
+  const letters = new Set(aps.filter(c => /^[A-Z]{3}$/.test(c)).map(c => c[0]));
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(L => ({ L, done: letters.has(L) }));
+  const ultimate = rankIdx === PG_RANKS.length - 1 && coins.every(c => c.done) && alphabet.every(a => a.done);
+
+  // ── Trophies ──
+  const trophies = [];
+  // Undated Excel flights are short ones (Algiers, Geneva, Oslo): they cannot change a first or a record. Only a remembered
+  // flight (its day unknown) makes those approximate; milestones and shuttles pass approxOf explicitly.
+  const trophy = (group, icon, title, sub, f, approx = !!(hist && f?.memory)) => {
+    const t = { group, icon, title, sub, f, approx };
+    trophies.push(t);
+    if (f) addBadge(f, { icon, title, sub, approx });
+    return t;
+  };
+  // Milestones: the first flight, every 50 flights, the distances
+  if (ordered[0]) trophy('Jalons', '🛫', 'Premier vol', 'le tout premier du carnet', ordered[0], false);
+  const anchors = Object.fromEntries((milestones || []).map(m => [m.n, flights.find(f => f.id === m.id)]).filter(([, f]) => f));
+  [50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000].forEach(n => {
+    if (n > T.n) return;
+    if (anchors[n]) { trophy('Jalons', '🏅', `${n}e vol`, 'compté par Arnaud', anchors[n], false); return; }
+    const f = ordered[n - 1 - nLoose];
+    if (f) trophy('Jalons', '🏅', `${n}e vol`, nLoose && approxOf(f) ? `à quelques vols près (${plural(nLoose, 'vol', 'vols')} sans date)` : 'dans l\'ordre du carnet', f, approxOf(f));
+  });
+  distHit.forEach(({ m, icon, title, f }) => trophy('Jalons', icon, title, `${fmtInt(m)} km au total`, f, approxOf(f)));
+
+  // Firsts
+  const lat = c => AIRPORTS[c]?.lat ?? 0, lon = c => AIRPORTS[c]?.lon ?? 0;
+  const firstOf = (test, icon, title, sub) => { const f = ordered.find(test); if (f) trophy('Premières fois', icon, title, sub, f); };
+  firstOf(f => (f.distKm || 0) >= LONG_HAUL_KM, '🌙', 'Premier long-courrier', `${fmtInt(LONG_HAUL_KM)} km ou plus`);
+  firstOf(f => (f.distKm || 0) >= 10000, '🚀', 'Plus de 10,000 km', 'le premier vol aussi long');
+  firstOf(f => lat(f.from) * lat(f.to) < 0, '🧭', 'Traversée de l\'équateur', 'la première fois');
+  firstOf(f => Math.abs(lon(f.from) - lon(f.to)) > 180, '📅', 'Ligne de changement de date', 'la première fois');
+  firstOf(f => f.from === f.to, '🔄', 'Premier vol en boucle', 'départ et arrivée au même endroit');
+  firstOf(f => /A38\d/.test(f.aircraftType || ''), '🐳', 'Premier A380', 'le plus gros avion de ligne');
+  firstOf(f => /\b787/.test(f.aircraftType || ''), '✨', 'Premier 787', 'le Dreamliner');
+  firstOf(f => AC_LIGHT.test(f.aircraftType || ''), '🛩', 'Petit avion', 'un avion léger');
+  firstOf(f => AC_PROP.test(f.aircraftType || ''), '🌀', 'Hélices', 'un avion de ligne à hélices');
+  const seenCont = new Set();
+  ordered.forEach(f => [f.from, f.to].forEach(c => {
+    const ct = contOf(AIRPORTS[c]?.country);
+    if (ct && !seenCont.has(ct)) { seenCont.add(ct); if (ct !== contOf(AIRPORTS[homeAirport()]?.country) || seenCont.size > 1) trophy('Premières fois', '🗺', `Premier vol : ${ct}`, AIRPORTS[c] ? city(c) : c, f); }
+  }));
+  const seenWho = new Set();
+  ordered.forEach(f => (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && !/^seule?$/i.test(p)).forEach(p => {
+    if (!seenWho.has(p)) { seenWho.add(p); trophy('Premières fois', '👥', `Premier vol avec ${p}`, 'ensemble pour la première fois', f); }
+  }));
+
+  // Historic flights (written in the data)
+  ordered.filter(f => f.historic).forEach(f => trophy('Vols historiques', '🏛', f.historic, 'un vol entré dans l\'histoire', f, false));
+
+  // Records
+  const real = ordered.filter(f => f.from !== f.to && (f.distKm || 0) > 0);
+  if (real.length) {
+    const far = real.reduce((a, b) => (b.distKm > a.distKm ? b : a)), near = real.reduce((a, b) => (b.distKm < a.distKm ? b : a));
+    trophy('Records', '📏', 'Le plus long', `${fmtInt(far.distKm)} km`, far);
+    trophy('Records', '🤏', 'Le plus court', `${fmtInt(near.distKm)} km`, near);
+    const north = ordered.reduce((a, b) => (Math.max(lat(b.from), lat(b.to)) > Math.max(lat(a.from), lat(a.to)) ? b : a));
+    const south = ordered.reduce((a, b) => (Math.min(lat(b.from), lat(b.to)) < Math.min(lat(a.from), lat(a.to)) ? b : a));
+    const nc = lat(north.from) > lat(north.to) ? north.from : north.to, sc = lat(south.from) < lat(south.to) ? south.from : south.to;
+    trophy('Records', '⬆️', 'Le plus au nord', `${city(nc)}, ${Math.abs(lat(nc)).toFixed(1)}° N`, north);
+    trophy('Records', '⬇️', 'Le plus au sud', `${city(sc)}, ${Math.abs(lat(sc)).toFixed(1)}° ${lat(sc) < 0 ? 'S' : 'N'}`, south);
+  }
+
+  // Aircraft collections
+  const types = ordered.filter(f => f.aircraftType);
+  const firstType = re => types.find(f => re.test(f.aircraftType));
+  const collections = [];
+  const collect = (icon, name, items, needed, sub) => {
+    const got = items.map(([label, re]) => ({ label, f: firstType(re) }));
+    const have = got.filter(x => x.f);
+    const done = have.length >= needed;
+    // The flight that completed it: the latest of the first flights needed
+    const last = done ? have.map(x => x.f).sort((a, b) => ((a.sortDate || a.date) > (b.sortDate || b.date) ? 1 : -1))[needed - 1] : null;
+    collections.push({ icon, name, have: have.length, needed, total: items.length, missing: got.filter(x => !x.f).map(x => x.label), done });
+    if (done) trophy('Avions', icon, name, sub, last);
+  };
+  AC_RANGES.forEach(R => collect('🧩', R.name, R.items, R.items.length, 'toute la gamme actuelle'));
+  collect('✈️', 'Quatre moteurs', AC_FOUR, AC_FOUR.length, 'A340, A380 et 747');
+  collect('🕰', 'Avant qu\'ils disparaissent', AC_RETIRING, 3, 'trois types en fin de carrière');
+  const makers = [...new Set(types.map(f => f.aircraftType.split(' ')[0]))];
+  [5, 7].forEach(n => collections.push({ icon: '🏭', name: `${n} constructeurs`, have: makers.length, needed: n, total: n, missing: [], done: makers.length >= n }));
+  makers.length >= 5 && trophy('Avions', '🏭', `${makers.length >= 7 ? 7 : 5} constructeurs`, makers.join(', '), null);
+  const byReg = {};
+  types.concat(ordered.filter(f => f.registration && !f.aircraftType)).forEach(f => {
+    if (!f.registration || AC_LIGHT.test(f.aircraftType || '')) return;
+    (byReg[f.registration] = byReg[f.registration] || []).push(f);
+  });
+  const again = Object.entries(byReg).filter(([, l]) => l.length >= 2);
+  if (again.length) {
+    const f = again.map(([, l]) => l[1]).sort((a, b) => a.date.localeCompare(b.date))[0];
+    trophy('Avions', '🔁', 'Retrouvailles', `le même avion deux fois (${f.registration})`, f);
+    const thrice = again.filter(([, l]) => l.length >= 3);
+    if (thrice.length) { const g = thrice.map(([, l]) => l[2]).sort((a, b) => a.date.localeCompare(b.date))[0]; trophy('Avions', '🔁', 'Vieux amis', `le même avion trois fois (${g.registration})`, g); }
+  }
+
+  // Airlines: the three alliances, and an airline from every inhabited continent
+  const ally = {}, airCont = {};
+  ordered.forEach(f => {
+    const day = f.date || f.sortDate || '';
+    const a = allianceOf(f.airline, day);
+    if (a && !ally[a]) ally[a] = f;
+    const ct = contOf(AIRLINE_INFO[f.airline]?.[0]);
+    if (ct && ct !== 'Antarctique' && !airCont[ct]) airCont[ct] = f;
+  });
+  const ALL3 = ['SkyTeam', 'Star Alliance', 'oneworld'];
+  collections.push({ icon: '🤝', name: 'Trois alliances', have: ALL3.filter(a => ally[a]).length, needed: 3, total: 3, missing: ALL3.filter(a => !ally[a]), done: ALL3.every(a => ally[a]) });
+  if (ALL3.every(a => ally[a])) trophy('Compagnies', '🤝', 'Trois alliances', 'SkyTeam, Star Alliance et oneworld', ALL3.map(a => ally[a]).sort((a, b) => (a.sortDate || a.date).localeCompare(b.sortDate || b.date))[2]);
+  const CONTS6 = ['Europe', 'Asie', 'Afrique', 'Amérique du Nord', 'Amérique du Sud', 'Océanie'];
+  collections.push({ icon: '🌐', name: 'Une compagnie par continent', have: CONTS6.filter(c => airCont[c]).length, needed: 6, total: 6, missing: CONTS6.filter(c => !airCont[c]), done: CONTS6.every(c => airCont[c]) });
+  if (CONTS6.every(c => airCont[c])) trophy('Compagnies', '🌐', 'Une compagnie par continent', 'six continents, six compagnies', CONTS6.map(c => airCont[c]).sort((a, b) => (a.sortDate || a.date).localeCompare(b.sortDate || b.date))[5]);
+
+  // Shuttles: two cities linked 10, 25, 50 or 100 times (all their airports together: Paris CDG and Orly)
+  const SHUTTLE = [10, 25, 50, 100];
+  const shuttles = [];
+  const cityKey = (a, b) => [city(a), city(b)].sort().join(' ↔ ');
+  const pairs = {};
+  legs.forEach(l => {
+    if (l.a === l.b || city(l.a) === city(l.b)) return;
+    const k = cityKey(l.a, l.b);
+    const p = pairs[k] = pairs[k] || { k, n: 0, lo: 0 };
+    p.n += l.n; p.lo += loose.find(x => x.l.key === l.key)?.n || 0;
+  });
+  Object.values(pairs).forEach(p => {
+    const mine = ordered.filter(f => f.from !== f.to && cityKey(f.from, f.to) === p.k);
+    SHUTTLE.forEach(t => {
+      if (p.n < t) return;
+      const f = mine[t - 1 - p.lo] || null;
+      trophy('Navettes', '🔁', `${p.k} : ${t} vols`, p.lo ? `à quelques vols près (${plural(p.lo, 'vol', 'vols')} sans date)` : 'aller et retour comptés ensemble', f, p.lo > 0 || approxOf(f));
+    });
+    const next = SHUTTLE.find(t => t > p.n);
+    if (next && p.n >= 5) shuttles.push({ k: p.k, n: p.n, next });
+  });
+
+  // ── Next steps, nearest first ──
+  const steps = [];
+  fams.filter(F => F.next).forEach(F => steps.push({ icon: MEDALS[F.level].icon, title: `${F.name} : ${MEDALS[F.level].name}`, text: `${F.fmt(F.v)}, ${MEDALS[F.level].name} à ${F.fmt(F.next)} : encore ${(F.fmtLeft || F.fmt)(F.left)}`, pct: F.pct }));
+  collections.filter(c => !c.done).forEach(c => steps.push({ icon: c.icon, title: c.name, text: `${c.have} sur ${c.needed}${c.missing.length && c.missing.length <= 3 ? `, il manque : ${c.missing.join(', ')}` : ''}`, pct: c.have / c.needed }));
+  shuttles.sort((a, b) => b.n / b.next - a.n / a.next).slice(0, 2).forEach(s => steps.push({ icon: '🔁', title: `${s.k} : ${s.next} vols`, text: `${s.n} sur ${s.next}, encore ${s.next - s.n}`, pct: s.n / s.next }));
+  steps.push({ icon: '🔤', title: 'Alphabet', text: `${letters.size} lettres sur 26${letters.size >= 20 && letters.size < 26 ? `, il manque : ${alphabet.filter(a => !a.done).map(a => a.L).join(', ')}` : ''}`, pct: letters.size / 26 });
+  steps.sort((a, b) => b.pct - a.pct);
+
+  return { hist, value, fams, points, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose };
+}
+
+// Badges a flight earned, for its sheet and for the 🏅 in Mes vols
+function flightBadges(f, P = progression()) { return P.badges.get(flightKey(f)) || []; }
+function badgeChipsHTML(list) {
+  if (!list.length) return '';
+  return `<div class="pg-chips" aria-label="Badges de ce vol">${list.map(b => `<span class="pg-chip${b.medal ? ' pg-' + b.medal : ''}${b.approx ? ' pg-approx' : ''}" title="${esc(b.sub || '')}${b.approx ? ' · à quelques vols près' : ''}">${b.icon} ${b.approx ? '≈ ' : ''}${esc(b.title)}</span>`).join('')}</div>`;
+}
+
+// The Progression section of Insolite
+function progressionHTML(P) {
+  const rank = P.ultimate ? PG_ULTIMATE : PG_RANKS[P.rankIdx][1];
+  const nextRank = PG_RANKS[P.rankIdx + 1];
+  const maxPts = PG_FAMILIES.length * 5;
+  const famCards = P.fams.map(F => {
+    const m = F.level ? MEDALS[F.level - 1] : null;
+    return `<div class="pg-fam${m ? ' pg-' + m.k : ''}">
+      <div class="pg-fam-head"><span class="pg-fam-icon" aria-hidden="true">${F.icon}</span><b>${esc(F.name)}</b><span class="pg-medal" title="${m ? m.name : 'Pas encore de niveau'}">${m ? m.icon + ' ' + m.name : '–'}</span></div>
+      <div class="pg-fam-val">${esc(F.fmt(F.v))}</div>
+      <div class="pg-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(F.pct * 100)}"><i style="width:${(F.pct * 100).toFixed(1)}%"></i></div>
+      <div class="pg-fam-next">${F.next ? `${MEDALS[F.level].icon} ${MEDALS[F.level].name} à ${esc(F.fmt(F.next))} · encore ${esc((F.fmtLeft || F.fmt)(F.left))}` : 'Niveau maximum atteint'}</div>
+      <div class="pg-steps" aria-hidden="true">${F.steps.map((s, i) => `<span class="${i < F.level ? 'on' : ''}" title="${MEDALS[i].name} : ${esc(F.fmt(s))}">${MEDALS[i].icon}</span>`).join('')}</div>
+    </div>`;
+  }).join('');
+  const groups = ['Jalons', 'Premières fois', 'Vols historiques', 'Records', 'Avions', 'Compagnies', 'Navettes'];
+  const trophyList = groups.map(g => {
+    const list = P.trophies.filter(t => t.group === g);
+    if (!list.length) return '';
+    return `<div class="pg-group"><h3>${esc(g)} <span>${list.length}</span></h3><div class="pg-trophies">${list.map((t, i) => {
+      const idx = P.trophies.indexOf(t);
+      const when = t.f ? `${pgLabel(t.f)} · ${flightWhen(t.f)}` : '';
+      return `<button type="button" class="pg-trophy${t.approx ? ' pg-approx' : ''}" data-pg-trophy="${idx}"${t.f ? '' : ' disabled'}>
+        <span class="pg-t-icon" aria-hidden="true">${t.icon}</span>
+        <span class="pg-t-text"><b>${t.approx ? '≈ ' : ''}${esc(t.title)}</b><small>${esc(t.sub)}</small>${when ? `<small class="pg-t-when">${esc(when)}</small>` : ''}</span>
+      </button>`;
+    }).join('')}</div></div>`;
+  }).join('');
+  return `<section class="st-card st-wide pg" id="progression">
+    <div class="st-card-head"><h2>Progression</h2><span>niveaux, prochaines étapes et trophées</span></div>
+    <div class="pg-rank${P.ultimate ? ' pg-ultimate' : ''}">
+      <div class="pg-rank-name"><small>Rang</small><b>${esc(rank)}</b></div>
+      <div class="pg-rank-bar"><div class="pg-bar"><i style="width:${(P.points / maxPts * 100).toFixed(1)}%"></i></div>
+        <span>${P.points} points sur ${maxPts}${nextRank ? ` · ${esc(nextRank[1])} à ${nextRank[0]} points, encore ${nextRank[0] - P.points}` : P.ultimate ? '' : ` · ${PG_ULTIMATE} : les quatre coins et l'alphabet`}</span></div>
+    </div>
+    <div class="pg-fams">${famCards}</div>
+    <div class="pg-two">
+      <div><h3>Prochaines étapes</h3><ol class="pg-next">${P.steps.slice(0, 6).map(s => `<li><span class="pg-t-icon" aria-hidden="true">${s.icon}</span><span><b>${esc(s.title)}</b><small>${esc(s.text)}</small><span class="pg-bar"><i style="width:${(s.pct * 100).toFixed(1)}%"></i></span></span></li>`).join('')}</ol></div>
+      <div><h3>${esc(PG_ULTIMATE)}</h3>
+        <p class="muted pg-note">Le rang au-dessus de Légende : en plus, les quatre aéroports extrêmes du monde et un aéroport pour chaque lettre de l'alphabet (code IATA).</p>
+        <div class="pg-coins">${P.coins.map(c => `<span class="${c.done ? 'on' : ''}" title="${esc(EXT_LABEL[c.k])}">${c.done ? '✅' : '⬜'} <b>${esc(c.code)}</b> ${esc(c.city)}</span>`).join('')}</div>
+        <div class="pg-abc" aria-label="Alphabet : ${P.letters} lettres sur 26">${P.alphabet.map(a => `<span class="${a.done ? 'on' : ''}">${a.L}</span>`).join('')}</div>
+      </div>
+    </div>
+    <h3 class="pg-trophies-head">Trophées <span>${P.trophies.length}</span></h3>
+    ${trophyList}
+    <p class="muted st-cov">Calculé à partir du carnet. ≈ : à quelques vols près, parce que ${P.nLoose ? `${plural(P.nLoose, 'vol de l\'Excel n\'a', 'vols de l\'Excel n\'ont')} pas encore de date, ou que ` : ''}la date d'un vol de mémoire n'est pas exacte. Heures : estimées quand la durée réelle manque. Un clic sur un trophée ouvre son vol.</p>
+  </section>`;
 }
 
 // ═══════════════════════════════════════
@@ -3302,7 +3672,6 @@ async function saveFlight(e) {
   if (saving) return;
   const from = $('from-code').value, to = $('to-code').value;
   if (!AIRPORTS[from] || !AIRPORTS[to]) { showToast('Choisissez les deux aéroports dans la liste proposée.', true); return; }
-  if (from === to) { showToast('Le départ et l\'arrivée ne peuvent pas être le même aéroport.', true); return; }
   const durText = $('duration').value.trim();
   const durationMin = durText ? parseDuration(durText) : null;
   if (durText && !durationMin) { showToast('La durée n\'est pas reconnue. Exemples : 2h 05m, 2:05.', true); return; }
@@ -3325,7 +3694,8 @@ async function saveFlight(e) {
     seat: $('seat').value.toUpperCase(), coTravelers: $('co-travelers').value, notes: $('notes').value,
     distKm: dist, co2kg: calcCO2(dist, cabinClass),
     schedDep: $('sched-dep').value, schedArr: $('sched-arr').value,
-    real: pendingTrack ? pendingTrack.real : existing?.real
+    real: pendingTrack ? pendingTrack.real : existing?.real,
+    historic: existing?.historic
   });
   if (flight.arrivalDate === flight.date) flight.arrivalDate = null;
   const label = `${from}-${to} du ${formatDate(flight.date)}`;
@@ -4184,13 +4554,13 @@ function exportData() {
 // Runs fn on another logbook's data, then puts the open logbook back as it was
 function withDoc(name, doc, fn) {
   // Everything applyDoc replaces, so the open logbook keeps its trips, homes and photos (an export must not lose them)
-  const saved = { carnet, flights, routes, airlinesList, airportAirlines, memoryTrips, homes, historyUntil, countryStatus, aircraftPhotos };
+  const saved = { carnet, flights, routes, airlinesList, airportAirlines, memoryTrips, homes, historyUntil, countryStatus, aircraftPhotos, milestones };
   try {
     carnet = name;
     applyDoc(doc || { flights: [] });
     return fn();
   } finally {
-    ({ carnet, flights, routes, airlinesList, airportAirlines, memoryTrips, homes, historyUntil, countryStatus, aircraftPhotos } = saved);
+    ({ carnet, flights, routes, airlinesList, airportAirlines, memoryTrips, homes, historyUntil, countryStatus, aircraftPhotos, milestones } = saved);
   }
 }
 
