@@ -1298,7 +1298,7 @@ function flightTicket(f, showYear) {
   const meta = [f.aircraftType, f.registration].filter(Boolean).join(' · ');
   // A remembered flight without its day: the month (or a dash) and the year
   const day = f.date ? `<b>${esc(f.date.slice(8, 10))}</b><span>${esc(monthShort(f.date))}${showYear ? ' ' + esc(f.date.slice(0, 4)) : ''}</span>`
-    : `<b>${f.month ? esc(monthShort(`${f.year}-${String(f.month).padStart(2, '0')}-15`)) : '–'}</b><span>${esc(f.year)}</span>`;
+    : `<b>${f.month ? esc(monthShort(`${f.year}-${String(f.month).padStart(2, '0')}-15`)) : '–'}</b><span>${esc(f.yearShort || f.year)}</span>`;
   return `<li class="fl" ${f.memory ? `data-mem="${f.ti}:${f.li}"` : `data-flight="${esc(f.id)}"`} tabindex="0" role="button" aria-label="Voir le vol ${esc(f.from)} vers ${esc(f.to)}, ${esc(flightWhen(f))}">
     <div class="fl-date">${day}</div>
     <div class="fl-route">
@@ -1971,7 +1971,9 @@ function memFlight(ti, li) {
   return {
     memory: true, ti, li, id: '', from: l.from, to: l.to, airline: l.airline || '', flightNumber: '',
     date: l.date || '', year, month: l.date ? +l.date.slice(5, 7) : l.month || null,
-    when: l.date ? formatDate(l.date) : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${year}`,
+    // A leg without its own year shows the trip's words ("entre 1995 et 2000")
+    when: l.date ? formatDate(l.date) : !l.year && t.when ? t.when : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${year}`,
+    yearShort: (r => r ? `${r[1]}-${r[2]}` : year)(!l.date && !l.year && /(\d{4})\D+(\d{4})/.exec(t.when || '')),
     sortDate: l.date || `${year}-${String(l.month || 6).padStart(2, '0')}-15`,
     connection: !!l.connection, departureTime: '', arrivalTime: '', schedDep: '', schedArr: '', arrivalDate: null, durationMin: null,
     seat: '', aircraftType: '', registration: '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
@@ -2012,7 +2014,7 @@ function memoryLegs(test, year = mapYear) {
 function memoryRows(items, here) {
   return `<ul class="mp-flights">${items.map(({ t, l, ti, li }) => {
     const code = c => `<span class="${c === here ? 'mp-here' : ''}">${esc(c)}</span>`;
-    const when = l.date ? formatDate(l.date) : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || t.year}`;
+    const when = l.date ? formatDate(l.date) : !l.year && t.when ? t.when : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || t.year}`;
     return `<li><button type="button" data-mem="${ti}:${li}">
       <span class="mp-date">${esc(when)}</span>
       <span class="mp-route">${code(l.from)} → ${code(l.to)}</span>
@@ -2489,7 +2491,7 @@ let funPopups = {};
 function showFunPopup(key) { if (funPopups[key]) funPopups[key](); }
 // A remembered flight of the history in a popup list
 function memLi({ t, l, ti, li }, i, value = '') {
-  const when = l.date ? formatDate(l.date) : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || t.year}`;
+  const when = l.date ? formatDate(l.date) : !l.year && t.when ? t.when : `${l.month ? MONTHS[l.month - 1] + ' ' : ''}${l.year || t.year}`;
   return `<li${goAttrs('data-mem', `${ti}:${li}`)}>
     <span class="stat-popup-rank">${i + 1}</span>
     <span class="stat-popup-label" style="color:var(--accent2)">${esc(l.from)} → ${esc(l.to)}</span>
@@ -2709,7 +2711,8 @@ function renderFun() {
     if (i === 0) see('country', AIRPORTS[f.from]?.country, f.date.slice(0, 4));
   }));
   memoryTrips.forEach(t => t.legs.forEach((l, i) => {
-    const y = String(l.date ? l.date.slice(0, 4) : l.year || t.year);
+    if (!l.date && !l.year) return;   // a flight whose year is a range ("entre 1995 et 2000") sets no first
+    const y = String(l.date ? l.date.slice(0, 4) : l.year);
     if (!l.connection) see('country', AIRPORTS[l.to]?.country, y);
     if (i === 0) see('country', AIRPORTS[l.from]?.country, y);
   }));
@@ -3717,7 +3720,7 @@ const signMin = m => (m == null ? '–' : `${m > 0 ? '+' : m < 0 ? '−' : ''}${
 function lineHTML(from, to, exceptId) {
   const list = flights.filter(f => f.from === from && f.to === to);
   const mem = [];
-  memoryTrips.forEach(t => t.legs.forEach(l => { if (l.from === from && l.to === to) mem.push({ l, y: String(l.date ? l.date.slice(0, 4) : l.year || t.year) }); }));
+  memoryTrips.forEach(t => t.legs.forEach(l => { if (l.from === from && l.to === to) mem.push({ l, y: String(l.date ? l.date.slice(0, 4) : l.year || t.when || t.year) }); }));
   if (list.length + mem.length < 2) return '';
   const S = punctStats(list);
   const count = key => { const c = {}; list.forEach(f => { if (f[key]) c[f[key]] = (c[f[key]] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1]); };
