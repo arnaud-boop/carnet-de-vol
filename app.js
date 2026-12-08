@@ -276,6 +276,7 @@ function applyDoc(doc) {
       from: String(l?.from || '').toUpperCase(), to: String(l?.to || '').toUpperCase(), airline: String(l?.airline || '').trim(),
       year: Number.isInteger(l?.year) ? l.year : null, month: Number.isInteger(l?.month) && l.month >= 1 && l.month <= 12 ? l.month : null,
       date: /^\d{4}-\d{2}-\d{2}$/.test(l?.date || '') ? l.date : null,   // exact day, when a source gives it
+      registration: /^[A-Z0-9-]{2,10}$/.test(String(l?.registration || '').toUpperCase()) ? String(l.registration).toUpperCase() : '',
       connection: !!l?.connection
     })).filter(l => /^[A-Z0-9]{3,4}$/.test(l.from) && /^[A-Z0-9]{3,4}$/.test(l.to)),
     // Dated flights of the same trip, by id, with their place among the remembered ones
@@ -317,6 +318,7 @@ function buildDoc() {
       const x = { from: l.from, to: l.to, airline: l.airline, year: l.year };
       if (l.month) x.month = l.month;
       if (l.date) x.date = l.date;
+      if (l.registration) x.registration = l.registration;
       if (l.connection) x.connection = true;
       return x;
     }) }));
@@ -1993,7 +1995,7 @@ function memFlight(ti, li) {
     yearShort: (r => r ? `${r[1]}-${r[2]}` : year)(!l.date && !l.year && /(\d{4})\D+(\d{4})/.exec(t.when || '')),
     sortDate: l.date || `${P ? P.end : year}-${String(l.month || (P && +(t.sort || '').slice(5, 7)) || 6).padStart(2, '0')}-15`,
     connection: !!l.connection, departureTime: '', arrivalTime: '', schedDep: '', schedArr: '', arrivalDate: null, durationMin: null,
-    seat: '', aircraftType: '', registration: '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
+    seat: '', aircraftType: '', registration: l.registration || '', cabinClass: '', coTravelers: '', notes: '', photo: null, real: null,
     distKm: routeKm(l.from, l.to)
   };
 }
