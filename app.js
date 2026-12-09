@@ -233,7 +233,8 @@ function addAirports(map) {
     if (!/^[A-Z0-9]{3,4}$/.test(code) || !a || !Number.isFinite(a.lat) || !Number.isFinite(a.lon)) continue;
     AIRPORTS[code] = {
       name: String(a.name || code), city: String(a.city || a.name || code), country: String(a.country || ''),
-      lat: a.lat, lon: a.lon, tz: a.tz || AIRPORTS[code]?.tz || null
+      lat: a.lat, lon: a.lon, tz: a.tz || AIRPORTS[code]?.tz || null,
+      ...(Number.isFinite(a.elev) ? { elev: Math.round(a.elev) } : Number.isFinite(AIRPORTS[code]?.elev) ? { elev: AIRPORTS[code].elev } : {})
     };
   }
 }
@@ -323,7 +324,7 @@ function buildDoc() {
   const airports = {};
   [...new Set([...sorted, ...routes].flatMap(f => [f.from, f.to]).filter(Boolean))].sort().forEach(c => {
     const a = AIRPORTS[c];
-    if (a) airports[c] = { name: a.name, city: a.city, country: a.country, lat: a.lat, lon: a.lon, tz: a.tz || null };
+    if (a) airports[c] = { name: a.name, city: a.city, country: a.country, lat: a.lat, lon: a.lon, tz: a.tz || null, ...(Number.isFinite(a.elev) ? { elev: a.elev } : {}) };
   });
   const doc = { schema: 1, airports, flights: sorted };
   if (routes.length) {
@@ -2909,7 +2910,7 @@ const AIRLINE_INFO = {
   'SAS': ['SE', [['Star Alliance', '', '2024-08-31'], ['SkyTeam', '2024-09-01', '']]], 'Satena': ['CO'], 'Searca': ['CO'], 'Scoot': ['SG'],
   'Singapore Airlines': ['SG', 'Star Alliance'], 'SriLankan Airlines': ['LK', 'oneworld'], 'Swiss': ['CH', 'Star Alliance'], 'TAP': ['PT', 'Star Alliance'],
   'Thai Airways': ['TH', 'Star Alliance'], 'Titan Airways': ['GB'], 'Transavia': ['NL'], 'United Airlines': ['US', 'Star Alliance'],
-  'Vietnam Airlines': ['VN', 'SkyTeam'], 'Viva Colombia': ['CO'], 'Vueling': ['ES'], 'Cercle Aérien Peugeot': ['FR'], 'Scandinavian Airlines': ['SE', 'SkyTeam']
+  'Vietnam Airlines': ['VN', 'SkyTeam'], 'Viva Colombia': ['CO'], 'ITA Airways': ['IT', [['SkyTeam', '', '2025-04-30'], ['Star Alliance', '2026-04-01', '']]], 'Vueling': ['ES'], 'Cercle Aérien Peugeot': ['FR'], 'Scandinavian Airlines': ['SE', 'SkyTeam']
 };
 function allianceOf(airline, day) {
   const a = AIRLINE_INFO[airline]?.[1];
@@ -2918,6 +2919,22 @@ function allianceOf(airline, day) {
   const hit = a.find(([, from, to]) => (!from || day >= from) && (!to || day <= to));
   return hit ? hit[0] : '';
 }
+// Highest and lowest airports with scheduled flights and an IATA code (OurAirports list, September 2025)
+const EXT_ELEV = { high: { code: 'DCY', city: 'Daocheng Yading, Chine', m: 4411 }, low: { code: 'GUW', city: 'Atyrau, Kazakhstan', m: -22 } };
+// Flag carriers: the national airline of one or more countries (SAS for Denmark, Norway and Sweden)
+const FLAG_CARRIER = {
+  'Aer Lingus': ['IE'], 'Air Algerie': ['DZ'], 'Air Canada': ['CA'], 'Air France': ['FR'], 'Air New Zealand': ['NZ'], 'Alitalia': ['IT'], 'ITA Airways': ['IT'],
+  'Avianca': ['CO'], 'Copa Airlines': ['PA'], 'Egypt Air': ['EG'], 'Emirates': ['AE'], 'Finnair': ['FI'], 'Garuda Indonesia': ['ID'], 'Iberia': ['ES'],
+  'KLM': ['NL'], 'LATAM': ['CL'], 'LOT': ['PL'], 'Lufthansa': ['DE'], 'Malaysian Airlines': ['MY'], 'Qatar Airways': ['QA'], 'SAS': ['DK', 'NO', 'SE'],
+  'Singapore Airlines': ['SG'], 'SriLankan Airlines': ['LK'], 'Swiss': ['CH'], 'TAP': ['PT'], 'Thai Airways': ['TH'], 'Vietnam Airlines': ['VN'],
+  'Royal Air Maroc': ['MA'], 'Tunisair': ['TN'], 'Turkish Airlines': ['TR'], 'British Airways': ['GB'], 'Aeroflot': ['RU'], 'Icelandair': ['IS'],
+  'Air India': ['IN'], 'Japan Airlines': ['JP'], 'Korean Air': ['KR'], 'Qantas': ['AU'], 'Air China': ['CN'], 'Ethiopian Airlines': ['ET'],
+  'Kenya Airways': ['KE'], 'South African Airways': ['ZA'], 'Aeromexico': ['MX'], 'Aerolíneas Argentinas': ['AR'], 'Air Seychelles': ['SC'],
+  'Air Mauritius': ['MU'], 'Fiji Airways': ['FJ'], 'Philippine Airlines': ['PH'], 'Saudia': ['SA'], 'Oman Air': ['OM'], 'Gulf Air': ['BH'],
+  'Royal Jordanian': ['JO'], 'Middle East Airlines': ['LB'], 'El Al': ['IL'], 'Air Serbia': ['RS'], 'Croatia Airlines': ['HR'], 'airBaltic': ['LV'],
+  'Luxair': ['LU'], 'Austrian Airlines': ['AT'], 'Brussels Airlines': ['BE'], 'Aegean Airlines': ['GR'], 'Air Malta': ['MT'], 'TAROM': ['RO'],
+  'Air Tahiti Nui': ['PF'], 'Air Senegal': ['SN'], 'Air Côte d\'Ivoire': ['CI'], 'Cathay Pacific': ['HK'], 'Lao Airlines': ['LA'], 'Cambodia Angkor Air': ['KH']
+};
 // The 10 busiest airports in the world by passengers, ACI World 2024 ranking (published in 2025)
 const GIANT_AIRPORTS = [['ATL', 'Atlanta'], ['DXB', 'Dubaï'], ['DFW', 'Dallas-Fort Worth'], ['HND', 'Tokyo Haneda'], ['LHR', 'Londres Heathrow'],
   ['DEN', 'Denver'], ['IST', 'Istanbul'], ['ORD', 'Chicago O\'Hare'], ['DEL', 'New Delhi'], ['PVG', 'Shanghai Pudong']];
@@ -3141,6 +3158,20 @@ function progression() {
     T.value = `${fmtInt(v)} passages`;
   }
   {
+    // Altitude: the highest airport reached, toward the highest airport with scheduled flights in the world
+    const T = newTrack('Géographie', '⛰', 'Altitude', `l'aéroport le plus haut où tu as atterri ou décollé ; record du monde : ${EXT_ELEV.high.city}, ${fmtInt(EXT_ELEV.high.m)} m`);
+    const el = c => AIRPORTS[c]?.elev;
+    const top = f => Math.max(...[f.from, f.to].map(c => el(c) ?? -1e9));
+    const steps = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000];
+    let best = -1e9; const cross = steps.map(() => null);
+    ordered.forEach(f => { const h = top(f); steps.forEach((n, i) => { if (!cross[i] && best < n && h >= n) cross[i] = f; }); best = Math.max(best, h); });
+    const v = Math.max(...aps.map(c => el(c) ?? -1e9));
+    if (Number.isFinite(v) && v > -1e8) {
+      steps.forEach((n, i) => { if (v >= n) reached(T, `${fmtInt(n)} m`, `Plus de ${fmtInt(n)} m d'altitude`, 'un aéroport au moins aussi haut', cross[i], !!cross[i]?.memory); else ahead(T, `${fmtInt(n)} m`, `encore ${fmtInt(n - v)} m`); });
+      T.value = `${fmtInt(v)} m, ${Math.round(v / EXT_ELEV.high.m * 100)} % du record`;
+    }
+  }
+  {
     const T = newTrack('Géographie', '🧭', 'Hémisphères et grandes lignes', 'les quatre hémisphères, l\'équateur, les tropiques et la ligne de changement de date');
     T.items = true;
     const cross = (a, b, v) => (lat(a) - v) * (lat(b) - v) < 0;
@@ -3195,7 +3226,18 @@ function progression() {
     const nc = lat(north.from) > lat(north.to) ? north.from : north.to, sc = lat(south.from) < lat(south.to) ? south.from : south.to;
     trophy('Records', '⬆️', 'Le plus au nord', `${city(nc)}, ${Math.abs(lat(nc)).toFixed(1)}° N`, north);
     trophy('Records', '⬇️', 'Le plus au sud', `${city(sc)}, ${Math.abs(lat(sc)).toFixed(1)}° ${lat(sc) < 0 ? 'S' : 'N'}`, south);
+    // Highest and lowest airports, compared with the world records
+    const el = c => AIRPORTS[c]?.elev;
+    const withEl = ordered.filter(f => Number.isFinite(el(f.from)) || Number.isFinite(el(f.to)));
+    if (withEl.length) {
+      const hiOf = f => Math.max(...[f.from, f.to].map(c => el(c) ?? -1e9)), loOf = f => Math.min(...[f.from, f.to].map(c => el(c) ?? 1e9));
+      const hf = withEl.reduce((a, b) => (hiOf(b) > hiOf(a) ? b : a)), lf = withEl.reduce((a, b) => (loOf(b) < loOf(a) ? b : a));
+      const hc = el(hf.from) >= (el(hf.to) ?? -1e9) ? hf.from : hf.to, lc = (el(lf.from) ?? 1e9) <= (el(lf.to) ?? 1e9) ? lf.from : lf.to;
+      trophy('Records', '🏔', 'Le plus haut', `${city(hc)}, ${fmtInt(el(hc))} m · record du monde : ${EXT_ELEV.high.city} (${EXT_ELEV.high.code}), ${fmtInt(EXT_ELEV.high.m)} m`, hf);
+      trophy('Records', '🏖', 'Le plus bas', `${city(lc)}, ${el(lc) < 0 ? '' : ''}${fmtInt(el(lc))} m${el(lc) < 0 ? ', sous le niveau de la mer' : ''} · record du monde : ${EXT_ELEV.low.city} (${EXT_ELEV.low.code}), ${EXT_ELEV.low.m} m`, lf);
+    }
   }
+  firstOf(f => [f.from, f.to].some(c => AIRPORTS[c]?.elev < 0), '🌊', 'Sous le niveau de la mer', 'un aéroport plus bas que la mer');
 
   // ── Avions: collections ──
   const types = ordered.filter(f => f.aircraftType);
@@ -3247,6 +3289,26 @@ function progression() {
     if (ct && ct !== 'Antarctique' && !airCont[ct]) airCont[ct] = f;
   });
   collect('Compagnies', '🤝', 'Trois alliances', ['SkyTeam', 'Star Alliance', 'oneworld'].map(a => [a, ally[a] || null]), 3, 'SkyTeam, Star Alliance et oneworld');
+  // Alliances in depth: how many member airlines of each alliance (a member at the time of the flight)
+  ['SkyTeam', 'Star Alliance', 'oneworld'].forEach(al => {
+    const T = newTrack('Compagnies', al === 'SkyTeam' ? '🔵' : al === 'Star Alliance' ? '⭐' : '🟣', al, 'compagnies membres prises (membres au moment du vol)');
+    const seenA = new Set();
+    const steps = [3, 5, 10, 15, 20];
+    // A brand of the same airline (Air Canada Rouge) counts with its parent
+    const own = a => ({ 'Air Canada Rouge': 'Air Canada' })[a] || a;
+    const cross = crossingsOf(steps, 0, ordered, f => (allianceOf(f.airline, f.date || f.sortDate || '') === al && !seenA.has(own(f.airline)) ? (seenA.add(own(f.airline)), 1) : 0));
+    countTrack(T, steps, seenA.size, cross, n => `${al} : ${n} compagnies`, () => [...seenA].join(', '), () => false);
+    T.value = seenA.size ? `${seenA.size} : ${[...seenA].join(', ')}` : 'aucune';
+  });
+  {
+    // Flag carriers: one country counts once, whatever the number of its national airlines
+    const T = newTrack('Compagnies', '🏳️', 'Compagnies nationales', 'la compagnie nationale d\'un pays (SAS compte pour trois)');
+    const seenC = new Set();
+    const steps = [5, 10, 20, 30, 40, 50];
+    const cross = crossingsOf(steps, 0, ordered, f => (FLAG_CARRIER[f.airline] || []).filter(cc => !seenC.has(cc) && seenC.add(cc)).length);
+    countTrack(T, steps, seenC.size, cross, n => `${n} compagnies nationales`, n => `${n} pays par leur compagnie nationale`, () => false);
+    T.value = `${seenC.size} pays`;
+  }
   collect('Compagnies', '🌐', 'Une compagnie par continent', ['Europe', 'Asie', 'Afrique', 'Amérique du Nord', 'Amérique du Sud', 'Océanie'].map(c => [c, airCont[c] || null]), 6, 'six continents, six compagnies');
 
   // ── Navettes: two cities linked again and again (all their airports together: Paris CDG and Orly) ──
@@ -4606,7 +4668,7 @@ async function loadExtAirDb() {
     const head = parseCSVLine(lines[0]);
     const col = n => head.indexOf(n);
     const iT = col('type'), iN = col('name'), iLat = col('latitude_deg'), iLon = col('longitude_deg'),
-      iC = col('iso_country'), iM = col('municipality'), iI = col('iata_code');
+      iC = col('iso_country'), iM = col('municipality'), iI = col('iata_code'), iE = col('elevation_ft');
     if ([iT, iN, iLat, iLon, iC, iM, iI].some(i => i < 0)) throw new Error('format');
     const VALID = new Set(['small_airport', 'medium_airport', 'large_airport']);
     for (let i = 1; i < lines.length; i++) {
@@ -4618,7 +4680,9 @@ async function loadExtAirDb() {
       const lat = parseFloat(c[iLat]), lon = parseFloat(c[iLon]);
       if (isNaN(lat) || isNaN(lon)) continue;
       const name = (c[iN] || '').trim();
-      AIRPORTS[iata] = { name, city: (c[iM] || '').trim() || name, country: (c[iC] || '').trim(), lat: +lat.toFixed(4), lon: +lon.toFixed(4), tz: null };
+      const ft = parseFloat(c[iE]);
+      AIRPORTS[iata] = { name, city: (c[iM] || '').trim() || name, country: (c[iC] || '').trim(), lat: +lat.toFixed(4), lon: +lon.toFixed(4), tz: null,
+        ...(Number.isFinite(ft) ? { elev: Math.round(ft * 0.3048) } : {}) };
     }
     extDb.loaded = true;
   } catch (e) {
