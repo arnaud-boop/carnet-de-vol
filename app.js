@@ -4851,19 +4851,21 @@ async function recapEncoder(stream) {
   venc.configure(vcfg);
   const aenc = acfg ? new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => { X.err = e; } }) : null;
   aenc?.configure(acfg);
-  // The captured picture, drawn on a 1080 × 1920 canvas 30 times per second
-  const video = document.createElement('video');
-  video.muted = true; video.playsInline = true; video.srcObject = new MediaStream([vt]);
-  await video.play().catch(() => {});
+  // The captured images are read straight from the track (a hidden <video> player can be paused by Chrome, and the
+  // film then freezes on its first image); the latest one is drawn on a 1080 × 1920 canvas 30 times per second
+  const vreader = new MediaStreamTrackProcessor({ track: vt }).readable.getReader();
+  let latest = null;
+  (async () => { for (;;) { const r = await vreader.read().catch(() => ({ done: true })); if (r.done) break; latest?.close(); latest = r.value; } })();
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   const t0 = performance.now();
   let n = 0;
   X.timer = setInterval(() => {
-    if (X.err || !video.videoWidth || venc.encodeQueueSize > 6) return;
-    const k = Math.max(W / video.videoWidth, H / video.videoHeight), w = video.videoWidth * k, h = video.videoHeight * k;
+    if (X.err || !latest || venc.encodeQueueSize > 6) return;
+    const iw = latest.displayWidth, ih = latest.displayHeight;
+    const k = Math.max(W / iw, H / ih), w = iw * k, h = ih * k;
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-    g.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
+    g.drawImage(latest, (W - w) / 2, (H - h) / 2, w, h);
     const frame = new VideoFrame(canvas, { timestamp: Math.round((performance.now() - t0) * 1000), duration: Math.round(1e6 / FPS) });
     venc.encode(frame, { keyFrame: n % (FPS * 2) === 0 });
     frame.close(); n++;
@@ -4886,8 +4888,9 @@ async function recapEncoder(stream) {
   X.finish = async keep => {
     clearInterval(X.timer);
     reader?.cancel().catch(() => {});
+    vreader.cancel().catch(() => {});
     stream.getTracks().forEach(t => t.stop());
-    video.srcObject = null;
+    latest?.close(); latest = null;
     if (!keep) return null;
     await venc.flush(); if (aenc) await aenc.flush();
     if (X.err) throw X.err;
