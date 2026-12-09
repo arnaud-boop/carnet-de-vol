@@ -226,16 +226,26 @@ function normalizeReal(r) {
   return x.takeoff && x.landing ? x : null;
 }
 
+// City names in French where French has its own name (Athènes, Lisbonne, Varsovie…). The airport lists are in English:
+// the French name is shown everywhere, the English one is kept (cityEn) for the search and for the data file.
+const FR_CITY = {"Algiers": "Alger", "Athens": "Athènes", "Barcelona": "Barcelone", "Brussels": "Bruxelles", "Cairo": "Le Caire", "Cape Town": "Le Cap", "Cartagena": "Carthagène", "Copenhagen": "Copenhague", "Edinburgh": "Édimbourg", "Frankfurt": "Francfort", "Geneva": "Genève", "Hamburg": "Hambourg", "Hanoi": "Hanoï", "Ho Chi Minh City": "Hô Chi Minh-Ville", "Lisbon": "Lisbonne", "London": "Londres", "Moscow": "Moscou", "Málaga": "Malaga", "Panama City": "Panama", "Seoul": "Séoul", "Singapore": "Singapour", "Warsaw": "Varsovie", "Dubai": "Dubaï", "Tenerife": "Ténérife", "Vienna": "Vienne", "Venice": "Venise", "Seville": "Séville", "Krakow": "Cracovie", "Kraków": "Cracovie", "Gothenburg": "Göteborg", "Mexico City": "Mexico", "Beijing": "Pékin", "Basel": "Bâle", "Valletta": "La Valette", "Saint Petersburg": "Saint-Pétersbourg", "St Petersburg": "Saint-Pétersbourg", "Marrakesh": "Marrakech", "Bucharest": "Bucarest", "Manila": "Manille", "Sao Paulo": "São Paulo", "Havana": "La Havane", "Montreal": "Montréal", "Quebec City": "Québec", "New Orleans": "La Nouvelle-Orléans", "Philadelphia": "Philadelphie", "Kathmandu": "Katmandou", "Jerusalem": "Jérusalem", "Thessaloniki": "Thessalonique", "Heraklion": "Héraklion", "Corfu": "Corfou", "Genoa": "Gênes", "Bologna": "Bologne", "Pisa": "Pise", "Palermo": "Palerme", "Catania": "Catane", "Palma de Mallorca": "Palma de Majorque", "Valencia": "Valence", "Antwerp": "Anvers", "The Hague": "La Haye", "Nicosia": "Nicosie", "Granada": "Grenade", "Cordoba": "Cordoue", "Saragossa": "Saragosse", "Zaragoza": "Saragosse", "Dresden": "Dresde", "Mainz": "Mayence", "Aachen": "Aix-la-Chapelle", "Salzburg": "Salzbourg", "Luxor": "Louxor", "Alexandria": "Alexandrie", "Guangzhou": "Canton", "Macau": "Macao", "Yangon": "Rangoun", "Tangier": "Tanger", "Fez": "Fès", "Mumbai": "Bombay"};
+function frenchCity(a) {
+  const fr = a && FR_CITY[a.city];
+  if (fr) { a.cityEn = a.city; a.city = fr; }
+  return a;
+}
+Object.values(AIRPORTS).forEach(frenchCity);
+
 // Codes are IATA (3 letters). A field without one keeps its ICAO code (4 letters, e.g. LFPX).
 function addAirports(map) {
   if (!map || typeof map !== 'object') return;
   for (const [code, a] of Object.entries(map)) {
     if (!/^[A-Z0-9]{3,4}$/.test(code) || !a || !Number.isFinite(a.lat) || !Number.isFinite(a.lon)) continue;
-    AIRPORTS[code] = {
+    AIRPORTS[code] = frenchCity({
       name: String(a.name || code), city: String(a.city || a.name || code), country: String(a.country || ''),
       lat: a.lat, lon: a.lon, tz: a.tz || AIRPORTS[code]?.tz || null,
       ...(Number.isFinite(a.elev) ? { elev: Math.round(a.elev) } : Number.isFinite(AIRPORTS[code]?.elev) ? { elev: AIRPORTS[code].elev } : {})
-    };
+    });
   }
 }
 
@@ -324,7 +334,7 @@ function buildDoc() {
   const airports = {};
   [...new Set([...sorted, ...routes].flatMap(f => [f.from, f.to]).filter(Boolean))].sort().forEach(c => {
     const a = AIRPORTS[c];
-    if (a) airports[c] = { name: a.name, city: a.city, country: a.country, lat: a.lat, lon: a.lon, tz: a.tz || null, ...(Number.isFinite(a.elev) ? { elev: a.elev } : {}) };
+    if (a) airports[c] = { name: a.name, city: a.cityEn || a.city, country: a.country, lat: a.lat, lon: a.lon, tz: a.tz || null, ...(Number.isFinite(a.elev) ? { elev: a.elev } : {}) };
   });
   const doc = { schema: 1, airports, flights: sorted };
   if (routes.length) {
@@ -4467,8 +4477,67 @@ function recapMapSVG(R, stepS) {
     return `<path class="rc-arc" pathLength="1" d="${d}" style="animation-delay:${(0.6 + i * stepS).toFixed(2)}s"/>`;
   }).join('');
   const dots = codes.map((c, i) => `<circle class="rc-dot" cx="${X(AIRPORTS[c].lon).toFixed(1)}" cy="${Yp(AIRPORTS[c].lat).toFixed(1)}" r="${(w / 160).toFixed(2)}"/>`).join('');
+  // The names, once the flights are drawn: the countries of the year (in capitals, faint), then the cities next to their dot
+  const top = cy - h / 2, fs = w / 34, late = (0.8 + R.flights.length * stepS).toFixed(2);
+  const inBox = (x, y, half) => [Math.min(x0 + w - half - fs * 0.3, Math.max(x0 + half + fs * 0.3, x)), Math.min(top + h - fs, Math.max(top + fs * 1.2, y))];
+  const countryLabel = cc => {
+    const ctr = countryCenter(cc);
+    if (!ctr) return '';
+    const name = countryName(cc).toUpperCase(), half = name.length * fs * 0.36, hh = fs * 0.8;
+    // the middle of the country, or a little above or below it, where no city name is
+    let pos = null;
+    for (const dy of [0, -1.4, 1.4, -2.8, 2.8]) {
+      const [x, y] = inBox(X(ctr[0]), Yp(ctr[1]) + dy * fs, half);
+      const box = [x - half, y - hh, x + half, y + fs * 0.2];
+      if (!placed.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) { pos = [x, y]; placed.push(box); break; }
+    }
+    if (!pos) return '';
+    const [x, y] = pos;
+    return `<text class="rc-lbl rc-lbl-cc" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="${(fs * 0.78).toFixed(2)}" letter-spacing="${(fs * 0.12).toFixed(2)}" fill="#ffffff" fill-opacity="0.38" font-family="Inter, system-ui, sans-serif" font-weight="700" style="animation-delay:${late}s">${esc(name)}</text>`;
+  };
+  // one name per city (two airports of the same city share it), on the side with more room
+  const cities = new Map();
+  codes.forEach(c => { const a = AIRPORTS[c], k = a.city; if (!cities.has(k)) cities.set(k, []); cities.get(k).push([X(a.lon), Yp(a.lat)]); });
+  const placed = codes.map(c => { const x = X(AIRPORTS[c].lon), y = Yp(AIRPORTS[c].lat), r = w / 120; return [x - r, y - r, x + r, y + r]; });
+  const labels = [...cities].sort((a, b) => a[1][0][1] - b[1][0][1]).map(([city, pts]) => {
+    const px = pts.reduce((t, p) => t + p[0], 0) / pts.length, py = pts.reduce((t, p) => t + p[1], 0) / pts.length;
+    const tw = city.length * fs * 0.56, gap = w / 90;
+    const tries = [px > x0 + w * 0.62 ? 'l' : 'r', px > x0 + w * 0.62 ? 'r' : 'l'].flatMap(side => [[side, 0], [side, -fs * 0.9], [side, fs * 0.9]]);
+    let best = null;
+    for (const [side, dy] of tries) {
+      const lx = side === 'r' ? px + gap : px - gap - tw, ly = py + fs * 0.35 + dy;
+      const box = [lx, ly - fs * 0.85, lx + tw, ly + fs * 0.2];
+      const out = box[0] < x0 || box[2] > x0 + w || box[1] < top || box[3] > top + h;
+      const hit = placed.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]));
+      if (!out && !hit) { best = [side, ly, box]; break; }
+      if (!best && !out) best = [side, ly, box];
+    }
+    if (!best) best = ['r', py + fs * 0.35, [px, py, px, py]];
+    placed.push(best[2]);
+    const [side, ly] = best;
+    return `<text class="rc-lbl" x="${(side === 'r' ? px + gap : px - gap).toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${side === 'r' ? 'start' : 'end'}" font-size="${fs.toFixed(2)}" fill="#ffffff" font-family="Inter, system-ui, sans-serif" font-weight="600" stroke="#101a33" stroke-width="${(fs * 0.22).toFixed(2)}" stroke-linejoin="round" paint-order="stroke" style="animation-delay:${late}s">${esc(city)}</text>`;
+  }).join('');
   return `<svg class="rc-map" viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-    ${miniWorldPaths().map(p => `<path class="rc-land" d="${p.d}"/>`).join('')}${arcs}${dots}</svg>`;
+    ${miniWorldPaths().map(p => `<path class="rc-land" d="${p.d}"/>`).join('')}${R.countries.map(countryLabel).join('')}${arcs}${dots}${labels}</svg>`;
+}
+// The middle of a country (its largest piece of land), in degrees [lon, lat]
+const countryCenters = {};
+function countryCenter(cc) {
+  if (cc in countryCenters) return countryCenters[cc];
+  const c = typeof WORLD !== 'undefined' && WORLD.countries.find(k => k.c === cc);
+  let best = null, bestA = 0;
+  (c?.r || []).forEach(r => {
+    let x = 0, y = 0;
+    const pts = [];
+    for (let i = 0; i < r.length; i += 2) { x += r[i]; y += r[i + 1]; pts.push([x / 100, y / 100]); }
+    let a = 0, cx = 0, cy = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length], f = x1 * y2 - x2 * y1;
+      a += f; cx += (x1 + x2) * f; cy += (y1 + y2) * f;
+    }
+    if (Math.abs(a) > bestA && a) { bestA = Math.abs(a); best = [cx / (3 * a), cy / (3 * a)]; }
+  });
+  return (countryCenters[cc] = best);
 }
 
 // The screens. kind: 'static' (waits for a tap) or 'anim' (plays for dur seconds, then goes on)
@@ -4490,9 +4559,9 @@ function recapSlides(R) {
     <div class="rc-big"><span data-count="${R.n}">0</span></div><div class="rc-unit">vols</div>
     <div class="rc-row rc-late1"><b data-count="${Math.round(R.km)}" data-fmt="1">0</b> km</div>
     <div class="rc-row rc-late2"><b data-count="${Math.round(R.mins / 60)}">0</b> heures dans les airs</div>
-    <p class="rc-p rc-late3">soit ${earth >= 1 ? `${earth.toFixed(1)} fois` : `${Math.round(earth * 100)} %`} le tour de la Terre</p>` });
+    <p class="rc-p rc-late3">soit ${earth >= 1 ? `${earth.toFixed(1)} fois le` : `${Math.round(earth * 100)} % du`} tour de la Terre</p>` });
   const step = Math.min(0.7, 5 / R.n);
-  S.push({ kind: 'anim', dur: Math.min(12, 2.2 + R.n * step + 1.5), bg: 'rc-bg-3', html: `
+  S.push({ kind: 'anim', dur: Math.min(14, 2.2 + R.n * step + 3), bg: 'rc-bg-3', html: `
     <div class="rc-kicker">Ton année, vol après vol</div>
     ${recapMapSVG(R, step)}
     <p class="rc-p">${plural(R.countries.length, 'pays', 'pays')} · ${plural(new Set(R.flights.flatMap(f => [f.from, f.to])).size, 'aéroport', 'aéroports')}</p>` });
@@ -4820,6 +4889,17 @@ async function filmPrep(el) {
       if (cs.getPropertyValue('vector-effect') === 'non-scaling-stroke') { n.style.setProperty('stroke-width', String(parseFloat(cs.strokeWidth) * k)); n.style.setProperty('vector-effect', 'none'); }
       else n.style.setProperty('stroke-width', cs.getPropertyValue('stroke-width'));
     });
+  });
+  // A text on one line on screen stays on one line in the picture (the picture's text can come out a hair wider,
+  // and then breaks where the screen did not: « Distance : / Bronze »)
+  const range = document.createRange();
+  el.querySelectorAll('.rc-stage *').forEach(n => {
+    if (n.closest('svg')) return;
+    const texts = [...n.childNodes].filter(t => t.nodeType === 3 && t.textContent.trim());
+    if (!texts.length) return;
+    const tops = new Set();
+    texts.forEach(t => { range.selectNodeContents(t); [...range.getClientRects()].forEach(r => r.width && tops.add(Math.round(r.top / 4))); });
+    if (tops.size <= 1) n.style.whiteSpace = 'nowrap';
   });
   const bg = el.querySelector('.rc-bgimg');
   for (let k = 0; bg && k < 50 && !bg.classList.contains('ready'); k++) await new Promise(r => setTimeout(r, 100));
@@ -5781,6 +5861,7 @@ async function loadExtAirDb() {
       const ft = parseFloat(c[iE]);
       AIRPORTS[iata] = { name, city: (c[iM] || '').trim() || name, country: (c[iC] || '').trim(), lat: +lat.toFixed(4), lon: +lon.toFixed(4), tz: null,
         ...(Number.isFinite(ft) ? { elev: Math.round(ft * 0.3048) } : {}) };
+      frenchCity(AIRPORTS[iata]);
     }
     extDb.loaded = true;
   } catch (e) {
@@ -5805,9 +5886,9 @@ function airportSearch(which) {
 
   const scored = [];
   for (const [code, ap] of Object.entries(AIRPORTS)) {
-    const c = norm(ap.city), n = norm(ap.name);
-    const score = code === q ? 100 : code.startsWith(q) ? 80 : c.startsWith(q) ? 50 : n.startsWith(q) ? 40
-      : c.includes(q) ? 30 : n.includes(q) ? 20 : 0;
+    const c = norm(ap.city), n = norm(ap.name), e = norm(ap.cityEn || '');
+    const score = code === q ? 100 : code.startsWith(q) ? 80 : c.startsWith(q) || (e && e.startsWith(q)) ? 50 : n.startsWith(q) ? 40
+      : c.includes(q) || (e && e.includes(q)) ? 30 : n.includes(q) ? 20 : 0;
     if (score) scored.push({ score, code, ap });
   }
   scored.sort((a, b) => b.score - a.score);
@@ -6360,7 +6441,7 @@ async function lookupFlightNumber(fn) {
   [o, d].forEach(a => {
     const code = String(a.iata_code).toUpperCase();
     if (!/^[A-Z0-9]{3}$/.test(code) || AIRPORTS[code] || !Number.isFinite(+a.latitude) || !Number.isFinite(+a.longitude)) return;
-    AIRPORTS[code] = { name: String(a.name || code), city: String(a.municipality || a.name || code), country: String(a.country_iso_name || ''), lat: +(+a.latitude).toFixed(4), lon: +(+a.longitude).toFixed(4), tz: null };
+    AIRPORTS[code] = frenchCity({ name: String(a.name || code), city: String(a.municipality || a.name || code), country: String(a.country_iso_name || ''), lat: +(+a.latitude).toFixed(4), lon: +(+a.longitude).toFixed(4), tz: null });
   });
   const from = String(o.iata_code).toUpperCase(), to = String(d.iata_code).toUpperCase();
   const airline = airlineForCode(fn) || String(route.airline?.name || '');

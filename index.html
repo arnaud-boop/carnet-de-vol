@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-09.23">
+  <meta name="app-version" content="2026-12-09.24">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -519,7 +519,7 @@
     .rc-older{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text2);margin:-4px 0 12px;}
     .rc-older button{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;padding:3px 10px;font:600 12px var(--sans);cursor:pointer;}
     .rc-snap *,.rc-snap *::before,.rc-snap *::after{animation:none !important;transition:none !important;}
-    .rc-snap .rc-arc{stroke-dashoffset:0 !important;}
+    .rc-snap .rc-arc{stroke-dashoffset:0 !important;stroke-dasharray:none !important;}
     .rc-snap-clear,.rc-snap-clear .rc-stage{background:transparent !important;}
     .rc-snap-clear .rc-media{display:none !important;}
     .rc-making{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(11,7,20,.86);}
@@ -585,6 +585,8 @@
     .rc-land{fill:rgba(255,255,255,.12);stroke:none;}
     .rc-arc{fill:none;stroke:#ffd27a;stroke-width:1.4;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:rc-draw .7s ease-in-out forwards;}
     .rc-dot{fill:#fff;opacity:.9;}
+    .rc-lbl{animation:rc-fade .6s both;}
+    @keyframes rc-fade{from{opacity:0}to{opacity:1}}
     .rc-flagbig{font-size:72px;line-height:1;}
     .rc-top{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:14px;width:100%;}
     .rc-top li{background:rgba(0,0,0,.18);border-radius:14px;padding:12px 16px;display:flex;flex-direction:column;animation:rc-in .5s both;}
@@ -614,7 +616,7 @@
     .rc.paused .rc-stage *{animation-play-state:paused !important;}
     @keyframes rc-in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
     @keyframes rc-pop{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
-    @keyframes rc-draw{to{stroke-dashoffset:0}}
+    @keyframes rc-draw{99%{stroke-dashoffset:0;stroke-dasharray:1}100%{stroke-dashoffset:0;stroke-dasharray:none}}
     @media (prefers-reduced-motion: reduce){ .rc-slide,.rc-top li,.rc-pop,.rc-badges li,.rc-trips li,.rc-late1,.rc-late2,.rc-late3{animation:none !important;} .rc-arc{animation-duration:.01s !important;} }
     /* Rank panel */
     .rk h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:16px 0 6px;}
