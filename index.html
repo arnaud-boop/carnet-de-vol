@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-09.22">
+  <meta name="app-version" content="2026-12-09.23">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -518,6 +518,17 @@
     .rc.rc-export{inset:0 auto 0 50%;width:min(100vw,56.25vh);transform:translateX(-50%);box-shadow:0 0 0 100vmax #000;}
     .rc-older{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text2);margin:-4px 0 12px;}
     .rc-older button{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;padding:3px 10px;font:600 12px var(--sans);cursor:pointer;}
+    .rc-snap *,.rc-snap *::before,.rc-snap *::after{animation:none !important;transition:none !important;}
+    .rc-snap .rc-arc{stroke-dashoffset:0 !important;}
+    .rc-snap-clear,.rc-snap-clear .rc-stage{background:transparent !important;}
+    .rc-snap-clear .rc-media{display:none !important;}
+    .rc-making{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(11,7,20,.86);}
+    .rc-making-box{width:min(320px,86vw);display:flex;flex-direction:column;gap:10px;text-align:center;font:500 14px var(--sans);}
+    .rc-making-box b{font:700 20px var(--serif);}
+    .rc-making-bar{display:block;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;}
+    .rc-making-bar u{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffd27a,#e0573a);transition:width .3s;}
+    .rc-making-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px;}
+    .rc-making-btns button{border:none;border-radius:999px;padding:9px 16px;font:700 13px var(--sans);background:#fff;color:#1f1147;cursor:pointer;}
     /* Album */
     .al-intro{font-size:13px;margin:0 0 8px;}
     .al-roles{font-size:13px;margin-bottom:10px;}

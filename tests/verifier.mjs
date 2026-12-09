@@ -2,7 +2,7 @@
 //   node tests/verifier.mjs [data folder]
 // It checks that the two version numbers match, then opens both logbooks in a hidden Chrome, with a copy of the data
 // (the real data folder is never written), goes through every tab, the rank panel, the album and the whole recap,
-// checks that the film goes on by itself and that the film export can build an MP4 file, and fails on the smallest JavaScript error.
+// checks that the film goes on by itself and that the site can make the recap's MP4 video, and fails on the smallest JavaScript error.
 // Needs Node 22 or later and Google Chrome. No package to install.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
@@ -102,16 +102,15 @@ try {
             closeRecap();
           }
         }
-        // The export's file maker: 3 s of a still picture must give a playable MP4 that lasts 3 s
-        const c = document.createElement('canvas'); c.width = 540; c.height = 960; c.getContext('2d').fillRect(0, 0, 540, 960);
-        const st = c.captureStream(0); st.getVideoTracks()[0].requestFrame();
-        const X = await recapEncoder(st);
-        if (X) {
-          await wait(3000); const o = await X.finish(true);
-          const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(o.blob);
+        // The video maker: the first 3 screens must give a playable MP4 of the right length
+        await openRecap(); await wait(300);
+        const blob = await recapMakeFilm({ limit: 3, silent: true });
+        closeRecap();
+        if (blob) {
+          const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(blob);
           const dur = await new Promise(r => { v.onloadedmetadata = () => r(v.duration); v.onerror = () => r(0); setTimeout(() => r(0), 5000); });
-          out.push('mp4:' + (dur > 2.5 ? dur.toFixed(1) + 's' : 0));
-        } else out.push('mp4:indisponible');
+          out.push('vidéo:' + (dur > 10 ? dur.toFixed(1) + 's' : 0));
+        } else out.push('vidéo:0');
         return out;
       })()`);
       const empty = r.filter(x => /:(0|-1)$/.test(x) && !/album/.test(x));

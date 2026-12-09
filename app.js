@@ -4483,8 +4483,8 @@ function recapSlides(R) {
     <h1 class="rc-h">Ton année en vol</h1>
     <p class="rc-p rc-tapstart">Touche pour commencer</p>
     <div class="rc-film-row"><button type="button" class="rc-share rc-film-btn" data-rc-film>🎬 Mode film</button>
-    ${RECAP_CAN_EXPORT ? '<button type="button" class="rc-share rc-film-btn" data-rc-export>⬇ Exporter le film</button>' : ''}</div>
-    <p class="rc-film-note">${RECAP_CAN_EXPORT ? 'Exporter : choisis « cet onglet » avec le son, puis laisse le film défiler jusqu\'au bout. Le fichier vidéo arrive dans Téléchargements.' : 'Tout défile seul, sans boutons : lance l\'enregistreur d\'écran du téléphone, puis le film. Le bouton « Exporter » marche sur ordinateur, dans Chrome.'}</p>` });
+    ${RECAP_CAN_MAKE ? '<button type="button" class="rc-share rc-film-btn" data-rc-make>🎞 Créer la vidéo</button>' : ''}</div>
+    <p class="rc-film-note">${RECAP_CAN_MAKE ? 'Créer la vidéo : le site fabrique un fichier MP4 avec la musique, à garder ou à partager. ' : ''}Mode film : tout défile seul, pour regarder ou enregistrer l\'écran.</p>` });
   S.push({ kind: 'anim', dur: 7, bg: 'rc-bg-2', html: `
     <div class="rc-kicker">Cette année, tu as pris</div>
     <div class="rc-big"><span data-count="${R.n}">0</span></div><div class="rc-unit">vols</div>
@@ -4613,7 +4613,7 @@ async function openRecap(Y = lastRecapYear()) {
   el.querySelector('.rc-close').onclick = e => { e.stopPropagation(); closeRecap(); };
   let downAt = 0, held = false, holdT = null;
   el.onpointerdown = e => {
-    if (e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]') || e.target.closest('[data-rc-film]') || e.target.closest('[data-rc-export]')) return;
+    if (RC.making || e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]') || e.target.closest('[data-rc-film]') || e.target.closest('[data-rc-make]')) return;
     downAt = Date.now(); held = false;
     holdT = setTimeout(() => { held = true; recapPause(true); }, 350);
   };
@@ -4621,9 +4621,9 @@ async function openRecap(Y = lastRecapYear()) {
     if (e.target.closest('.rc-close') || e.target.closest('.rc-mute')) return;
     clearTimeout(holdT);
     if (e.target.closest('[data-rc-film]')) { recapFilm(); return; }
-    if (e.target.closest('[data-rc-export]')) { recapExport(); return; }
+    if (RC.making) return;
+    if (e.target.closest('[data-rc-make]')) { recapMakeFilm(); return; }
     // A touch during the film stops the film mode (and cancels an export): the buttons come back, the screens wait for a touch again
-    if (RC.rec) { recapExportStop(false); return; }
     if (RC.film) { RC.film = false; RC.el.classList.remove('rc-film'); recapGo(RC.i); return; }
     if (!held) recapMusic();
     if (e.target.closest('[data-rc-share]')) { recapShare(); return; }
@@ -4639,7 +4639,7 @@ function recapGo(i) {
   if (i < 0) i = 0;
   if (i >= RC.slides.length) {
     // End of the film: the music fades out, the last screen stays
-    if (RC.film) { recapFade(0, 3); RC.film = false; setTimeout(() => { if (!RC) return; RC.el.classList.remove('rc-film'); if (RC.rec) recapExportStop(true); }, 3500); return; }
+    if (RC.film) { recapFade(0, 3); RC.film = false; setTimeout(() => { if (!RC) return; RC.el.classList.remove('rc-film'); }, 3500); return; }
     closeRecap(); return;
   }
   clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
@@ -4659,6 +4659,7 @@ function recapGo(i) {
       const url = await mediaURL(x);
       if (!el.isConnected) return;
       if (x.kind === 'video') {
+        if (RC.making) return;
         // With sound if the browser allows it, and then the music fades out; muted otherwise, and the music goes on
         const v = RC.vid;
         v.src = url; v.currentTime = 0; v.muted = false;
@@ -4688,6 +4689,7 @@ function recapGo(i) {
 // Starts the time of a screen: its progress bar, then the next screen
 function recapClock(s, i) {
   RC.waiting = null;
+  if (RC.making) return;
   const bar = RC.el.querySelectorAll('.rc-bars b')[i];
   const stage = RC.el.querySelector('.rc-stage');
   if (recapTimed(s)) {
@@ -4787,149 +4789,285 @@ function recapFilm() {
   RC.el.classList.add('rc-film');
   recapGo(0);
 }
-// Export: the film is recorded from this browser tab (Chrome, Edge on a computer), framed as a phone story (9:16),
-// with the sound of the tab (music and videos). The file goes to Downloads.
-const RECAP_CAN_EXPORT = !!(navigator.mediaDevices?.getDisplayMedia && window.MediaRecorder && !/Android|iPhone|iPad/i.test(navigator.userAgent));
-async function recapExport() {
-  if (!RC || RC.rec) return;
-  recapMusic();
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: 30, cursor: 'never' }, audio: { suppressLocalAudioPlayback: false },
-      preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', systemAudio: 'exclude'
-    });
-  } catch (e) { if (e.name !== 'NotAllowedError') showToast(`L'export n'a pas pu démarrer. ${e.message || ''}`, true); return; }
-  if (!RC) { stream.getTracks().forEach(t => t.stop()); return; }
-  const [track] = stream.getVideoTracks();
-  RC.el.classList.add('rc-export');
-  // Keep only the story frame (Chrome's region capture); it refuses when another tab or window was chosen
-  if (window.CropTarget) {
-    try { await track.cropTo(await CropTarget.fromElement(RC.el)); }
-    catch (e) { stream.getTracks().forEach(t => t.stop()); RC.el.classList.remove('rc-export'); showToast('Choisis « cet onglet » dans la fenêtre de partage.', true); return; }
-  }
-  try { RC.rec = (await recapEncoder(stream)) || recapRecorder(stream); }
-  catch (e) { stream.getTracks().forEach(t => t.stop()); RC.el.classList.remove('rc-export'); showToast(`L'export n'a pas pu démarrer. ${e.message || ''}`, true); return; }
-  RC.rec.R = RC.R;
-  track.onended = () => { if (RC?.rec) recapExportStop(false); };
-  await new Promise(r => setTimeout(r, 600));
-  if (RC?.rec) recapFilm();
-}
-// The film file is built image by image: 30 images per second, even when the screen does not move, then a standard MP4
-// (H.264 video, AAC sound, index at the start). Chrome's own recorder only gets an image when the screen changes and
-// writes a "fragmented" MP4, which many players show as the first image, frozen.
+// ─── The recap as a video file, made by the site itself ───
+// Each screen is turned into a picture (html-to-image), photos and clips are drawn straight on a 1080 × 1920 canvas,
+// 30 images per second, encoded in H.264 (WebCodecs). The sound (music, clips, fades) is mixed in advance
+// (OfflineAudioContext) and encoded in AAC. Both go into a standard MP4 (mp4-muxer). No screen capture, so nothing
+// can freeze, and it works on a phone as well as on a computer.
 const MP4_MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';
-async function recapEncoder(stream) {
-  if (!window.VideoEncoder || !window.AudioEncoder || !window.MediaStreamTrackProcessor) return null;
-  if (typeof Mp4Muxer === 'undefined') { try { await loadScript(MP4_MUXER_URL); } catch (e) { return null; } }
-  if (typeof Mp4Muxer === 'undefined') return null;
-  const W = 1080, H = 1920, FPS = 30;
-  const vcodec = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
-  let vcfg = null;
-  for (const codec of vcodec) {
-    const c = { codec, width: W, height: H, bitrate: 8000000, framerate: FPS, avc: { format: 'avc' } };
-    if ((await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported) { vcfg = c; break; }
-  }
-  if (!vcfg) return null;
-  const [vt] = stream.getVideoTracks(), [at] = stream.getAudioTracks();
-  // The sound: its first piece gives the format (it never comes if the tab's sound was not shared)
-  let reader = null, first = null;
-  if (at) {
-    reader = new MediaStreamTrackProcessor({ track: at }).readable.getReader();
-    first = await Promise.race([reader.read().then(r => r.value || null), new Promise(r => setTimeout(() => r(null), 2000))]);
-    if (!first) { reader.cancel().catch(() => {}); reader = null; }
-  }
-  const sr = first?.sampleRate, ch = first ? Math.min(2, first.numberOfChannels) : 0;
-  let acfg = first ? { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: ch, bitrate: 160000 } : null;
-  if (acfg && !(await AudioEncoder.isConfigSupported(acfg).catch(() => ({}))).supported) acfg = null;
-  const target = new Mp4Muxer.ArrayBufferTarget();
-  const muxer = new Mp4Muxer.Muxer({ target, fastStart: 'in-memory', firstTimestampBehavior: 'offset',
-    video: { codec: 'avc', width: W, height: H, frameRate: FPS },
-    ...(acfg ? { audio: { codec: 'aac', sampleRate: sr, numberOfChannels: ch } } : {}) });
-  const X = { kind: 'codecs', stream, hasSound: !!acfg, err: null };
-  const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { X.err = e; } });
-  venc.configure(vcfg);
-  const aenc = acfg ? new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => { X.err = e; } }) : null;
-  aenc?.configure(acfg);
-  // The captured images are read straight from the track (a hidden <video> player can be paused by Chrome, and the
-  // film then freezes on its first image); the latest one is drawn on a 1080 × 1920 canvas 30 times per second
-  const vreader = new MediaStreamTrackProcessor({ track: vt }).readable.getReader();
-  let latest = null;
-  (async () => { for (;;) { const r = await vreader.read().catch(() => ({ done: true })); if (r.done) break; latest?.close(); latest = r.value; } })();
-  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
-  const g = canvas.getContext('2d');
-  const t0 = performance.now();
-  let n = 0;
-  X.timer = setInterval(() => {
-    if (X.err || !latest || venc.encodeQueueSize > 6) return;
-    const iw = latest.displayWidth, ih = latest.displayHeight;
-    const k = Math.max(W / iw, H / ih), w = iw * k, h = ih * k;
-    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-    g.drawImage(latest, (W - w) / 2, (H - h) / 2, w, h);
-    const frame = new VideoFrame(canvas, { timestamp: Math.round((performance.now() - t0) * 1000), duration: Math.round(1e6 / FPS) });
-    venc.encode(frame, { keyFrame: n % (FPS * 2) === 0 });
-    frame.close(); n++;
-  }, 1000 / FPS);
-  // The sound, stamped on the same clock as the pictures
-  if (aenc) {
-    let samples = 0, startUs = null;
-    const feed = d => {
-      if (startUs == null) startUs = Math.round((performance.now() - t0) * 1000);
-      const frames = d.numberOfFrames, buf = new Float32Array(frames * ch);
-      for (let c = 0; c < ch; c++) d.copyTo(buf.subarray(c * frames, (c + 1) * frames), { planeIndex: c, format: 'f32-planar' });
-      const out = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: frames, numberOfChannels: ch, timestamp: startUs + Math.round(samples / sr * 1e6), data: buf });
-      samples += frames; d.close();
-      if (!X.err) aenc.encode(out);
-      out.close();
-    };
-    feed(first);
-    (async () => { for (;;) { const r = await reader.read().catch(() => ({ done: true })); if (r.done) break; feed(r.value); } })();
-  }
-  X.finish = async keep => {
-    clearInterval(X.timer);
-    reader?.cancel().catch(() => {});
-    vreader.cancel().catch(() => {});
-    stream.getTracks().forEach(t => t.stop());
-    latest?.close(); latest = null;
-    if (!keep) return null;
-    await venc.flush(); if (aenc) await aenc.flush();
-    if (X.err) throw X.err;
+const HTML2IMG_URL = 'https://cdn.jsdelivr.net/npm/html-to-image@1.11.13/dist/html-to-image.js';
+const RECAP_CAN_MAKE = !!(window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext);
+const FILM_W = 1080, FILM_H = 1920, FILM_FPS = 30, FILM_FADE = 0.35;
+async function needLib(url, name) {
+  if (typeof window[name] !== 'undefined') return;
+  await loadScript(url);
+  if (typeof window[name] === 'undefined') throw new Error('bibliothèque non chargée');
+}
+// How long each screen lasts in the film (the same as the film mode)
+function filmDur(s, i, n) {
+  if (s.media?.kind === 'video') return s.dur;
+  if (s.kind === 'anim') return s.media?.kind === 'photo' ? 2.5 : s.dur;
+  return i === 0 ? 4 : i === n - 1 ? 8 : 6;
+}
+// Gets the screen on show ready for a picture: final numbers, SVG styles written on the elements, background loaded
+async function filmPrep(el) {
+  el.querySelectorAll('[data-count]').forEach(e => { e.textContent = e.dataset.fmt ? fmtInt(+e.dataset.count) : e.dataset.count; });
+  el.querySelectorAll('.rc-stage svg').forEach(svg => {
+    const vb = svg.viewBox?.baseVal, k = vb && vb.width && svg.clientWidth ? vb.width / svg.clientWidth : 1;
+    svg.querySelectorAll('*').forEach(n => {
+      const cs = getComputedStyle(n);
+      ['fill', 'fill-opacity', 'stroke', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'stroke-dasharray', 'stroke-dashoffset'].forEach(p => n.style.setProperty(p, cs.getPropertyValue(p)));
+      if (cs.getPropertyValue('vector-effect') === 'non-scaling-stroke') { n.style.setProperty('stroke-width', String(parseFloat(cs.strokeWidth) * k)); n.style.setProperty('vector-effect', 'none'); }
+      else n.style.setProperty('stroke-width', cs.getPropertyValue('stroke-width'));
+    });
+  });
+  const bg = el.querySelector('.rc-bgimg');
+  for (let k = 0; bg && k < 50 && !bg.classList.contains('ready'); k++) await new Promise(r => setTimeout(r, 100));
+  el.getBoundingClientRect();   // the layout is ready (no animation frame: a hidden tab has none)
+}
+// The site's fonts (Google Fonts), put inside the pictures: Latin and Latin Extended only (accents, « Gdańsk »).
+// Read once; without them the pictures fall back to the system fonts.
+let filmFontCSS = null;
+async function filmFonts() {
+  if (filmFontCSS != null) return filmFontCSS;
+  filmFontCSS = '';
+  try {
+    const href = document.querySelector('link[href*="fonts.googleapis.com/css"]')?.href;
+    if (!href) return '';
+    const css = await (await fetch(href)).text();
+    const blocks = css.split(/(?=\/\* )/).filter(b => /\/\* (latin|latin-ext) \*\//.test(b));
+    const out = await Promise.all(blocks.map(async b => {
+      const m = b.match(/url\((https:[^)]+)\)/);
+      if (!m) return '';
+      const blob = await (await fetch(m[1])).blob();
+      const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+      return b.replace(m[1], data);
+    }));
+    filmFontCSS = out.join('\n');
+  } catch (e) { filmFontCSS = ''; }
+  return filmFontCSS;
+}
+async function filmShot(el, clear) {
+  const rect = el.getBoundingClientRect();
+  const fontEmbedCSS = await filmFonts();
+  const canvas = await htmlToImage.toCanvas(el, {
+    pixelRatio: FILM_W / rect.width, width: rect.width, height: rect.height,
+    ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }),
+    style: { transform: 'none', left: '0', inset: '0', boxShadow: 'none', ...(clear ? { background: 'transparent' } : {}) },
+    filter: n => !(n.classList && ['rc-bars', 'rc-close', 'rc-mute', 'rc-hint', 'rc-making'].some(c => n.classList.contains(c)))
+  });
+  return new Promise(r => canvas.toBlob(r, clear ? 'image/png' : 'image/jpeg', 0.9));
+}
+const fetchBlob = async url => (await fetch(url)).blob();
+const fitRect = (iw, ih, W, H, cover) => { const k = cover ? Math.max(W / iw, H / ih) : Math.min(W / iw, H / ih); return [(W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k]; };
+function seekTo(v, t) {
+  return new Promise(res => {
+    if (Math.abs(v.currentTime - t) < 0.001 && v.readyState >= 2) return res();
+    const done = () => { clearTimeout(to); v.removeEventListener('seeked', done); res(); };
+    const to = setTimeout(done, 2000);
+    v.addEventListener('seeked', done);
+    v.currentTime = t;
+  });
+}
+
+async function recapMakeFilm(opts = {}) {
+  if (!RC || RC.making) return null;
+  RC.making = true; RC.cancelMaking = false; RC.film = false;
+  clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
+  RC.audio?.pause(); RC.vid.pause();
+  const el = RC.el, R = RC.R, startAt = RC.i;
+  el.insertAdjacentHTML('beforeend', `<div class="rc-making"><div class="rc-making-box"><b>Fabrication de la vidéo</b>
+    <span class="rc-making-p">Préparation…</span><i class="rc-making-bar"><u></u></i>
+    <div class="rc-making-btns"><button type="button" data-mk="cancel">Annuler</button></div></div></div>`);
+  const ui = el.querySelector('.rc-making');
+  const say = (txt, frac) => { ui.querySelector('.rc-making-p').textContent = txt; if (frac != null) ui.querySelector('.rc-making-bar u').style.width = `${Math.round(frac * 100)}%`; };
+  ui.querySelector('[data-mk="cancel"]').onclick = e => { e.stopPropagation(); RC.cancelMaking = true; };
+  const check = () => { if (!RC || RC.cancelMaking) throw new Error('cancel'); };
+  const tmp = [];   // things to close at the end
+  let result = null;
+  try {
+    await Promise.all([needLib(MP4_MUXER_URL, 'Mp4Muxer'), needLib(HTML2IMG_URL, 'htmlToImage')]);
+    await document.fonts.ready;
+    const vcfg = await (async () => {
+      for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028']) {
+        // about 3 Mbit/s, less on still screens: a 3-minute film weighs some 40 to 70 Mo
+        for (const mode of [{ bitrateMode: 'variable' }, {}]) {
+          const c = { codec, width: FILM_W, height: FILM_H, bitrate: 3000000, framerate: FILM_FPS, avc: { format: 'avc' }, ...mode };
+          if ((await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported) return c;
+        }
+      }
+      return null;
+    })();
+    if (!vcfg) throw new Error('ce navigateur ne sait pas fabriquer de vidéo H.264');
+    const acfg = { codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 };
+    if (!(await AudioEncoder.isConfigSupported(acfg).catch(() => ({}))).supported) throw new Error('ce navigateur ne sait pas fabriquer le son AAC');
+
+    // 1. One picture per screen (the clips and photos get only their caption, on a clear background)
+    el.classList.add('rc-export', 'rc-snap', 'rc-film');
+    const slides = RC.slides.slice(0, opts.limit || RC.slides.length), N = slides.length;
+    const plan = [];
+    for (let i = 0; i < N; i++) {
+      check();
+      say(`Écran ${i + 1} sur ${N}`, 0.25 * i / N);
+      const s = slides[i];
+      el.classList.toggle('rc-snap-clear', !!s.media);
+      recapGo(i); clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
+      await filmPrep(el);
+      const p = { s, dur: filmDur(s, i, RC.slides.length), shot: await filmShot(el, !!s.media), k: s.media ? +(s.html.match(/ kb(\d)/) || [0, 0])[1] : 0 };
+      if (s.media?.kind === 'photo') p.photo = await createImageBitmap(await fetchBlob(await mediaURL(s.media)));
+      if (s.media?.kind === 'video') {
+        const v = document.createElement('video');
+        v.muted = true; v.playsInline = true; v.preload = 'auto';
+        v.src = await mediaURL(s.media);
+        await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('vidéo illisible')); setTimeout(res, 8000); });
+        p.video = v; p.dur = Math.min(30, Math.max(1, v.duration || s.dur));
+      }
+      plan.push(p);
+    }
+    el.classList.remove('rc-snap-clear');
+    const total = plan.reduce((a, p) => a + p.dur, 0);
+    const starts = []; plan.reduce((a, p, i) => { starts[i] = a; return a + p.dur; }, 0);
+
+    // 2. The sound: music (fading out while a clip plays and at the end) and the clips' own sound
+    say('Mélange du son…', 0.27);
+    const SR = 48000, len = Math.ceil(total * SR);
+    const oac = new OfflineAudioContext(2, len, SR);
+    const clipSound = [];
+    for (let i = 0; i < plan.length; i++) {
+      if (!plan[i].video) continue;
+      try {
+        const buf = await oac.decodeAudioData(await (await fetchBlob(plan[i].video.src)).arrayBuffer());
+        const src = oac.createBufferSource(); src.buffer = buf; src.connect(oac.destination);
+        src.start(starts[i], 0, plan[i].dur);
+        clipSound.push([starts[i], starts[i] + plan[i].dur]);
+      } catch (e) { /* a clip without sound */ }
+    }
+    const mus = album.music?.[carnet];
+    if (mus?.path) {
+      try {
+        const buf = await oac.decodeAudioData(await (await fetchBlob(await mediaURL({ path: mus.path, kind: 'audio', type: mus.type }))).arrayBuffer());
+        const src = oac.createBufferSource(); src.buffer = buf; src.loop = true;
+        const g = oac.createGain(); src.connect(g).connect(oac.destination);
+        // the clips next to each other count as one silence
+        const quiet = [];
+        clipSound.forEach(([a, b]) => { const last = quiet[quiet.length - 1]; if (last && a - last[1] < 0.01) last[1] = b; else quiet.push([a, b]); });
+        g.gain.setValueAtTime(RECAP_VOL, 0);
+        quiet.forEach(([a, b]) => {
+          g.gain.setValueAtTime(RECAP_VOL, a); g.gain.linearRampToValueAtTime(0, Math.min(b, a + 1.5));
+          g.gain.setValueAtTime(0, b); g.gain.linearRampToValueAtTime(RECAP_VOL, Math.min(total, b + 1.5));
+        });
+        const end = Math.max(0, total - 3);
+        if (!quiet.some(([a, b]) => end < b + 1.5 && end > a)) g.gain.setValueAtTime(RECAP_VOL, end);
+        g.gain.linearRampToValueAtTime(0, total);
+        src.start(0);
+      } catch (e) { /* the film goes without music */ }
+    }
+    const mix = await oac.startRendering();
+    check();
+
+    // 3. The file
+    const target = new Mp4Muxer.ArrayBufferTarget();
+    const muxer = new Mp4Muxer.Muxer({ target, fastStart: 'in-memory', firstTimestampBehavior: 'offset',
+      video: { codec: 'avc', width: FILM_W, height: FILM_H, frameRate: FILM_FPS },
+      audio: { codec: 'aac', sampleRate: SR, numberOfChannels: 2 } });
+    let err = null;
+    const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => { err = e; } });
+    aenc.configure(acfg);
+    const L = mix.getChannelData(0), Rr = mix.numberOfChannels > 1 ? mix.getChannelData(1) : L;
+    for (let off = 0; off < len; off += 1024) {
+      const n = Math.min(1024, len - off), buf = new Float32Array(n * 2);
+      buf.set(L.subarray(off, off + n), 0); buf.set(Rr.subarray(off, off + n), n);
+      const d = new AudioData({ format: 'f32-planar', sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off / SR * 1e6), data: buf });
+      aenc.encode(d); d.close();
+      if (aenc.encodeQueueSize > 20) await new Promise(r => { aenc.addEventListener('dequeue', r, { once: true }); setTimeout(r, 50); });
+    }
+    await aenc.flush();
+    if (err) throw err;
+
+    const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { err = e; } });
+    venc.configure(vcfg);
+    const canvas = document.createElement('canvas'); canvas.width = FILM_W; canvas.height = FILM_H;
+    const g = canvas.getContext('2d');
+    const prev = document.createElement('canvas'); prev.width = FILM_W; prev.height = FILM_H;
+    const pg = prev.getContext('2d');
+    const blur = document.createElement('canvas'); blur.width = FILM_W; blur.height = FILM_H;
+    const bg = blur.getContext('2d');
+    const totalFrames = Math.round(total * FILM_FPS);
+    let fno = 0;
+    for (let i = 0; i < plan.length; i++) {
+      const p = plan[i];
+      const shot = await createImageBitmap(p.shot);
+      tmp.push(shot);
+      if (p.photo) {
+        // the photo's blurred and darkened copy, behind the whole photo (as on screen)
+        bg.filter = 'blur(28px) brightness(0.55)';
+        bg.drawImage(p.photo, ...fitRect(p.photo.width, p.photo.height, FILM_W + 80, FILM_H + 80, true).map((v, j) => j < 2 ? v - 40 : v));
+        bg.filter = 'none';
+      }
+      const frames = Math.round((starts[i] + p.dur) * FILM_FPS) - fno;
+      for (let f = 0; f < frames; f++) {
+        if (f % 10 === 0) { check(); say(`Image ${fno + 1} sur ${totalFrames}`, 0.3 + 0.68 * fno / totalFrames); }
+        const t = f / FILM_FPS;
+        g.fillStyle = '#000'; g.fillRect(0, 0, FILM_W, FILM_H);
+        if (p.photo) {
+          g.drawImage(blur, 0, 0);
+          // the same slow movement as on screen (5 s from start to end)
+          const u = 1 - Math.pow(1 - Math.min(1, t / 5), 3);
+          const [x, y, w, h] = fitRect(p.photo.width, p.photo.height, FILM_W, FILM_H, false);
+          const sc = p.k === 0 ? 1.04 - 0.04 * u : p.k === 1 ? 1 + 0.04 * u : 1.03 - 0.03 * u;
+          const dx = p.k === 1 ? (-0.01 + 0.02 * u) * FILM_W : 0, dy = p.k === 2 ? (0.01 - 0.02 * u) * FILM_H : 0;
+          g.save(); g.translate(FILM_W / 2 + dx, FILM_H / 2 + dy); g.scale(sc, sc); g.translate(-FILM_W / 2, -FILM_H / 2);
+          g.drawImage(p.photo, x, y, w, h); g.restore();
+          g.drawImage(shot, 0, 0, FILM_W, FILM_H);
+        } else if (p.video) {
+          await seekTo(p.video, Math.min(t, Math.max(0, (p.video.duration || p.dur) - 0.05)));
+          if (p.video.videoWidth) g.drawImage(p.video, ...fitRect(p.video.videoWidth, p.video.videoHeight, FILM_W, FILM_H, false));
+          g.drawImage(shot, 0, 0, FILM_W, FILM_H);
+        } else g.drawImage(shot, 0, 0, FILM_W, FILM_H);
+        // a short cross-fade from the previous screen
+        if (i > 0 && t < FILM_FADE) { g.globalAlpha = 1 - t / FILM_FADE; g.drawImage(prev, 0, 0); g.globalAlpha = 1; }
+        const vf = new VideoFrame(canvas, { timestamp: Math.round(fno * 1e6 / FILM_FPS), duration: Math.round(1e6 / FILM_FPS) });
+        venc.encode(vf, { keyFrame: fno % (FILM_FPS * 2) === 0 }); vf.close();
+        fno++;
+        while (venc.encodeQueueSize > 4) await new Promise(r => { venc.addEventListener('dequeue', r, { once: true }); setTimeout(r, 50); });
+        if (err) throw err;
+      }
+      pg.drawImage(canvas, 0, 0);
+      shot.close(); p.photo?.close(); p.photo = null;
+      if (p.video) { p.video.removeAttribute('src'); p.video.load(); }
+    }
+    say('Finition du fichier…', 0.99);
+    await venc.flush();
+    if (err) throw err;
     muxer.finalize();
-    return { blob: new Blob([target.buffer], { type: 'video/mp4' }), ext: 'mp4' };
-  };
-  return X;
-}
-// Without WebCodecs (other browsers): Chrome's own recorder, as before
-function recapRecorder(stream) {
-  const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8000000 });
-  const chunks = [];
-  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-  rec.start(1000);
-  return {
-    kind: 'recorder', stream, hasSound: stream.getAudioTracks().length > 0,
-    finish: keep => new Promise(res => {
-      rec.onstop = () => {
-        stream.getTracks().forEach(t => t.stop());
-        res(keep ? { blob: new Blob(chunks, { type: type.split(';')[0] || 'video/webm' }), ext: /mp4/.test(type) ? 'mp4' : 'webm' } : null);
-      };
-      if (rec.state !== 'inactive') rec.stop(); else rec.onstop();
-    })
-  };
-}
-async function recapExportStop(keep) {
-  const X = RC?.rec;
-  if (!X) return;
-  RC.rec = null;
-  RC.el.classList.remove('rc-export');
-  if (!keep && RC?.film) { RC.film = false; RC.el.classList.remove('rc-film'); recapGo(RC.i); }
-  if (keep) showToast('🎬 Fabrication du fichier…');
-  let out;
-  try { out = await X.finish(keep); }
-  catch (e) { showToast(`Le film n'a pas pu être fabriqué. ${e.message || ''}`, true); return; }
-  if (!out) { showToast('Export annulé.'); return; }
-  download(out.blob, `Carnet de vol - ${X.R.Y} - ${X.R.who}.${out.ext}`);
-  showToast(X.hasSound ? `🎬 Film enregistré dans Téléchargements (${out.ext.toUpperCase()}).` : '🎬 Film enregistré, mais sans son : coche « Partager aussi l\'audio de l\'onglet » la prochaine fois.', !X.hasSound);
+    const name = `Carnet de vol - ${R.Y} - ${R.who}.mp4`;
+    const blob = new Blob([target.buffer], { type: 'video/mp4' });
+    result = blob;
+    // 4. Keep or share: the browser wants a fresh touch for that, hence the buttons
+    if (!opts.silent) {
+      const file = new File([blob], name, { type: 'video/mp4' });
+      const canShare = !!navigator.canShare?.({ files: [file] });
+      ui.querySelector('.rc-making-box b').textContent = '🎬 Vidéo prête';
+      say(`${Math.floor(total / 60)} min ${String(Math.round(total % 60)).padStart(2, '0')} · ${(blob.size / 1048576).toFixed(1)} Mo`, 1);
+      ui.querySelector('.rc-making-btns').innerHTML = `<button type="button" data-mk="save">⬇ Enregistrer</button>${canShare ? '<button type="button" data-mk="share">↗ Partager</button>' : ''}<button type="button" data-mk="close">Fermer</button>`;
+      await new Promise(done => {
+        ui.querySelector('[data-mk="save"]').onclick = e => { e.stopPropagation(); download(blob, name); showToast('🎬 Vidéo enregistrée dans Téléchargements.'); };
+        const sh = ui.querySelector('[data-mk="share"]');
+        if (sh) sh.onclick = e => { e.stopPropagation(); navigator.share({ files: [file], title: `Mon année en vol ${R.Y}` }).catch(() => {}); };
+        ui.querySelector('[data-mk="close"]').onclick = e => { e.stopPropagation(); done(); };
+        const iv = setInterval(() => { if (!RC || RC.el !== el || !el.contains(ui)) { clearInterval(iv); done(); } }, 500);
+      });
+    }
+  } catch (e) {
+    if (e.message !== 'cancel') showToast(`La vidéo n'a pas pu être fabriquée : ${e.message || e}`, true);
+    else showToast('Fabrication annulée.');
+  } finally {
+    tmp.forEach(b => { try { b.close(); } catch (e) {} });
+    ui.remove();
+    el.classList.remove('rc-export', 'rc-snap', 'rc-film', 'rc-snap-clear');
+    if (RC && RC.el === el) { RC.making = false; RC.cancelMaking = false; recapGo(Math.max(0, startAt)); }
+  }
+  return result;
 }
 function closeRecap() {
   if (!RC) return;
@@ -4937,7 +5075,7 @@ function closeRecap() {
   if (RC.audio) { RC.audio.pause(); RC.audio.removeAttribute('src'); }
   RC.vid.pause(); RC.vid.removeAttribute('src');
   RC.ac?.close().catch(() => {});
-  if (RC.rec) { RC.film = false; recapExportStop(false); }
+  if (RC.making) RC.cancelMaking = true;
   RC.el.querySelector('.rc-mute')?.remove();
   RC.el.classList.remove('rc-film');
   RC.el.classList.remove('open');
@@ -4989,7 +5127,7 @@ async function recapShare() {
   showToast('🖼 Image du récap enregistrée.');
 }
 document.addEventListener('keydown', e => {
-  if (!RC) return;
+  if (!RC || RC.making) return;
   if (e.key === 'Escape') { e.preventDefault(); closeRecap(); }
   else if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') { e.preventDefault(); recapGo(RC.i + 1); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); recapGo(RC.i - 1); }
