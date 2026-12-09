@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-09.4">
+  <meta name="app-version" content="2026-12-09.5">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -442,6 +442,15 @@
     .pgl-rose svg{width:26px;height:26px;}
     .pgc-ladder .pg-coins{margin:8px 0;}
     .pgc-ladder .pg-abc{margin-bottom:6px;}
+    .pg-succ-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;}
+    .pg-filter{display:flex;gap:6px;flex-wrap:wrap;}
+    .pg-lock{background:var(--bg3);border-style:dashed;cursor:default;color:var(--text2);}
+    .pg-lock .pg-t-icon{position:relative;filter:grayscale(1);opacity:.55;}
+    .pg-lock-ic{position:absolute;right:-4px;bottom:-4px;font-style:normal;font-size:11px;filter:none;}
+    .pg-lock .pg-bar{margin-top:5px;}
+    .pg-show-done .pg-lock{display:none;}
+    .pg-show-todo .pg-trophy:not(.pg-lock){display:none;}
+    .pg-show-done .pg-group:not(:has(.pg-trophy:not(.pg-lock))),.pg-show-todo .pg-group:not(:has(.pg-lock)){display:none;}
     /* Rank panel */
     .rk h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:16px 0 6px;}
     .rk p{font-size:13px;line-height:1.5;color:var(--text2);margin:0 0 8px;}

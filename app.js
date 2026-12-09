@@ -3045,7 +3045,8 @@ function progression() {
 
   // Firsts
   const lat = c => AIRPORTS[c]?.lat ?? 0, lon = c => AIRPORTS[c]?.lon ?? 0;
-  const firstOf = (test, icon, title, sub) => { const f = ordered.find(test); if (f) trophy('Premières fois', icon, title, sub, f); };
+  const locked = [];   // achievements not unlocked yet, shown greyed in their group with what is missing
+  const firstOf = (test, icon, title, sub) => { const f = ordered.find(test); if (f) trophy('Premières fois', icon, title, sub, f); else locked.push({ group: 'Premières fois', icon, title, sub, pct: 0 }); };
   firstOf(f => (f.distKm || 0) >= LONG_HAUL_KM, '🌙', 'Premier long-courrier', `${fmtInt(LONG_HAUL_KM)} km ou plus`);
   firstOf(f => (f.distKm || 0) >= 10000, '🚀', 'Plus de 10,000 km', 'le premier vol aussi long');
   firstOf(f => lat(f.from) * lat(f.to) < 0, '🧭', 'Traversée de l\'équateur', 'la première fois');
@@ -3091,14 +3092,14 @@ function progression() {
     const done = have.length >= needed;
     // The flight that completed it: the latest of the first flights needed
     const last = done ? have.map(x => x.f).sort((a, b) => ((a.sortDate || a.date) > (b.sortDate || b.date) ? 1 : -1))[needed - 1] : null;
-    collections.push({ icon, name, have: have.length, needed, total: items.length, missing: got.filter(x => !x.f).map(x => x.label), done });
+    collections.push({ group: 'Avions', icon, name, sub, have: have.length, needed, total: items.length, missing: got.filter(x => !x.f).map(x => x.label), done });
     if (done) trophy('Avions', icon, name, sub, last);
   };
   AC_RANGES.forEach(R => collect('🧩', R.name, R.items, R.items.length, 'toute la gamme actuelle'));
   collect('✈️', 'Quatre moteurs', AC_FOUR, AC_FOUR.length, 'A340, A380 et 747');
   collect('🕰', 'Avant qu\'ils disparaissent', AC_RETIRING, 3, 'trois types en fin de carrière');
   const makers = [...new Set(types.map(f => f.aircraftType.split(' ')[0]))];
-  [5, 7].forEach(n => collections.push({ icon: '🏭', name: `${n} constructeurs`, have: makers.length, needed: n, total: n, missing: [], done: makers.length >= n }));
+  [5, 7].forEach(n => collections.push({ group: 'Avions', icon: '🏭', name: `${n} constructeurs`, sub: 'des avions de constructeurs différents', have: makers.length, needed: n, total: n, missing: [], done: makers.length >= n }));
   makers.length >= 5 && trophy('Avions', '🏭', `${makers.length >= 7 ? 7 : 5} constructeurs`, makers.join(', '), null);
   const byReg = {};
   types.concat(ordered.filter(f => f.registration && !f.aircraftType)).forEach(f => {
@@ -3123,10 +3124,10 @@ function progression() {
     if (ct && ct !== 'Antarctique' && !airCont[ct]) airCont[ct] = f;
   });
   const ALL3 = ['SkyTeam', 'Star Alliance', 'oneworld'];
-  collections.push({ icon: '🤝', name: 'Trois alliances', have: ALL3.filter(a => ally[a]).length, needed: 3, total: 3, missing: ALL3.filter(a => !ally[a]), done: ALL3.every(a => ally[a]) });
+  collections.push({ group: 'Compagnies', icon: '🤝', name: 'Trois alliances', sub: 'SkyTeam, Star Alliance et oneworld', have: ALL3.filter(a => ally[a]).length, needed: 3, total: 3, missing: ALL3.filter(a => !ally[a]), done: ALL3.every(a => ally[a]) });
   if (ALL3.every(a => ally[a])) trophy('Compagnies', '🤝', 'Trois alliances', 'SkyTeam, Star Alliance et oneworld', ALL3.map(a => ally[a]).sort((a, b) => (a.sortDate || a.date).localeCompare(b.sortDate || b.date))[2]);
   const CONTS6 = ['Europe', 'Asie', 'Afrique', 'Amérique du Nord', 'Amérique du Sud', 'Océanie'];
-  collections.push({ icon: '🌐', name: 'Une compagnie par continent', have: CONTS6.filter(c => airCont[c]).length, needed: 6, total: 6, missing: CONTS6.filter(c => !airCont[c]), done: CONTS6.every(c => airCont[c]) });
+  collections.push({ group: 'Compagnies', icon: '🌐', name: 'Une compagnie par continent', sub: 'six continents, six compagnies', have: CONTS6.filter(c => airCont[c]).length, needed: 6, total: 6, missing: CONTS6.filter(c => !airCont[c]), done: CONTS6.every(c => airCont[c]) });
   if (CONTS6.every(c => airCont[c])) trophy('Compagnies', '🌐', 'Une compagnie par continent', 'six continents, six compagnies', CONTS6.map(c => airCont[c]).sort((a, b) => (a.sortDate || a.date).localeCompare(b.sortDate || b.date))[5]);
 
   // Shuttles: two cities linked 10, 25, 50 or 100 times (all their airports together: Paris CDG and Orly)
@@ -3151,6 +3152,15 @@ function progression() {
     if (next && p.n >= 5) shuttles.push({ k: p.k, n: p.n, next });
   });
 
+  // ── Locked achievements, in their group ──
+  const nextN = [50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000].find(n => n > T.n);
+  if (nextN) locked.push({ group: 'Jalons', icon: '🏅', title: `${nextN}e vol`, sub: `${fmtInt(T.n)} sur ${fmtInt(nextN)}, encore ${plural(nextN - T.n, 'vol', 'vols')}`, pct: T.n / nextN });
+  const nextKm = DIST_MARKS.find(([m]) => m > T.km);
+  if (nextKm) locked.push({ group: 'Jalons', icon: nextKm[1], title: nextKm[2], sub: `${fmtInt(nextKm[0])} km au total, encore ${fmtInt(nextKm[0] - T.km)} km`, pct: T.km / nextKm[0] });
+  collections.filter(c => !c.done).forEach(c => locked.push({ group: c.group, icon: c.icon, title: c.name,
+    sub: `${c.have} sur ${c.needed}${c.missing.length && c.missing.length <= 3 ? `, il manque : ${c.missing.join(', ')}` : ''}`, pct: c.have / c.needed }));
+  shuttles.sort((a, b) => b.n / b.next - a.n / a.next).forEach(x => locked.push({ group: 'Navettes', icon: '🔁', title: `${x.k} : ${x.next} vols`, sub: `${x.n} sur ${x.next}, encore ${x.next - x.n}`, pct: x.n / x.next }));
+
   // ── Next steps, nearest first ──
   const steps = [];
   fams.filter(F => F.next).forEach(F => steps.push({ kind: 'fam', icon: MEDALS[F.level].icon, title: `${F.name} : ${MEDALS[F.level].name}`, text: `${F.fmt(F.v)}, ${MEDALS[F.level].name} à ${F.fmt(F.next)} : encore ${(F.fmtLeft || F.fmt)(F.left)}`, pct: F.pct }));
@@ -3161,7 +3171,7 @@ function progression() {
 
   const mysteries = pgMysteries(ordered);
   mysteries.filter(m => m.done).forEach(m => addBadge(m.f, { icon: m.icon, title: m.name, sub: m.rule, kind: 'mystery' }));
-  return { hist, value, fams, rose, points, fracPoints, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries, ordered };
+  return { locked, hist, value, fams, rose, points, fracPoints, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries, ordered };
 }
 
 // Badges a flight earned, for its sheet and for the 🏅 in Mes vols
@@ -3200,24 +3210,21 @@ function progressionHTML(P) {
       <div class="pg-fam-next">${esc(roseNext)}</div>
       <div class="pg-steps" aria-hidden="true">${R.steps.map((st, i) => `<span class="${i < R.level ? 'on' : ''}" title="${MEDALS[i].name} : ${esc(st)}">${MEDALS[i].icon}</span>`).join('')}</div>
     </div>`;
-  // Next steps: the three nearest levels by date, and the three nearest collections or shuttles
-  const seenF = new Set();
-  const levelSteps = O.future.filter(x => x.eta != null && !seenF.has(x.F.k) && seenF.add(x.F.k)).slice(0, 3).map(x => `<li><span class="pg-t-icon" aria-hidden="true">${MEDALS[x.i].icon}</span><span>
-      <b>${esc(x.F.name)} : ${MEDALS[x.i].name}</b><small>${esc(stepInWords(x))} · <b>${esc(aboutYear(x.eta))}</b>${x.eta - O.now <= 1 ? ' <span class="pg-soon">bientôt !</span>' : ''}</small>
-      <span class="pg-bar"><i style="width:${((x.i === x.F.level ? x.F.pct : 0) * 100).toFixed(1)}%"></i></span></span></li>`).join('');
-  const colSteps = P.steps.filter(st => st.kind === 'col' || st.kind === 'nav').slice(0, 3).map(st => `<li><span class="pg-t-icon" aria-hidden="true">${st.icon}</span><span><b>${esc(st.title)}</b><small>${esc(st.text)}</small><span class="pg-bar"><i style="width:${(st.pct * 100).toFixed(1)}%"></i></span></span></li>`).join('');
   const groups = ['Jalons', 'Premières fois', 'Vols historiques', 'Records', 'Avions', 'Compagnies', 'Navettes'];
   const trophyList = groups.map(g => {
-    const list = P.trophies.filter(t => t.group === g);
-    if (!list.length) return '';
-    return `<div class="pg-group"><h3>${esc(g)} <span>${list.length}</span></h3><div class="pg-trophies">${list.map((t, i) => {
+    const list = P.trophies.filter(t => t.group === g), lock = P.locked.filter(t => t.group === g);
+    if (!list.length && !lock.length) return '';
+    return `<div class="pg-group"><h3>${esc(g)} <span>${list.length}${lock.length ? ` · ${lock.length} en cours` : ''}</span></h3><div class="pg-trophies">${list.map(t => {
       const idx = P.trophies.indexOf(t);
       const when = t.f ? `${pgLabel(t.f)} · ${flightWhen(t.f)}` : '';
       return `<button type="button" class="pg-trophy${t.approx ? ' pg-approx' : ''}" data-pg-trophy="${idx}"${t.f ? '' : ' disabled'}>
         <span class="pg-t-icon" aria-hidden="true">${t.icon}</span>
         <span class="pg-t-text"><b>${t.approx ? '≈ ' : ''}${esc(t.title)}</b><small>${esc(t.sub)}</small>${when ? `<small class="pg-t-when">${esc(when)}</small>` : ''}</span>
       </button>`;
-    }).join('')}</div></div>`;
+    }).join('')}${lock.map(t => `<div class="pg-trophy pg-lock" aria-label="Pas encore déverrouillé : ${esc(t.title)}">
+        <span class="pg-t-icon" aria-hidden="true">${t.icon}<i class="pg-lock-ic">🔒</i></span>
+        <span class="pg-t-text"><b>${esc(t.title)}</b><small>${esc(t.sub)}</small>${t.pct > 0 ? `<span class="pg-bar"><i style="width:${(Math.min(1, t.pct) * 100).toFixed(1)}%"></i></span>` : ''}</span>
+      </div>`).join('')}</div></div>`;
   }).join('');
   return `<section class="st-card st-wide pg" id="progression">
     <div class="st-card-head"><h2>Progression</h2><span>niveaux, rang et prochaines étapes</span></div>
@@ -3231,16 +3238,12 @@ function progressionHTML(P) {
         <span class="pg-rank-more">Comment ça marche, et que faire pour monter ›</span></span>
     </button>
     <div class="pg-fams">${famCards}${roseCard}</div>
-    <h3 class="pg-trophies-head">Prochaines étapes</h3>
-    <div class="pg-two">
-      <div><h4 class="pg-sub">Niveaux, au rythme actuel</h4><ol class="pg-next">${levelSteps}</ol></div>
-      <div><h4 class="pg-sub">Collections et navettes</h4><ol class="pg-next">${colSteps}</ol></div>
-    </div>
     ${P.mysteries.length ? `<h3 class="pg-trophies-head">Succès mystères <span>${plural(P.mysteries.filter(m => m.done).length, 'déverrouillé', 'déverrouillés')} sur ${P.mysteries.length}</span></h3>
     <p class="muted pg-note">Certains se déverrouilleront peut-être un jour, d'autres non. Pour en savoir plus sur un succès : « Un indice ? », puis « Révéler la condition ».</p>
     <div class="pg-mysteries">${P.mysteries.map(m => mysteryCardHTML(m)).join('')}</div>` : ''}
-    <h3 class="pg-trophies-head">Succès <span>${P.trophies.length}</span></h3>
-    ${trophyList}
+    <div class="pg-succ-head"><h3 class="pg-trophies-head">Succès <span>${P.trophies.length} déverrouillés · ${P.locked.length} en cours</span></h3>
+      <div class="pills pg-filter" role="group" aria-label="Filtrer les succès">${[['all', 'Tous'], ['done', 'Déverrouillés'], ['todo', 'En cours']].map(([k, l]) => `<button type="button" class="pill${pgFilter === k ? ' on' : ''}" data-pg-filter="${k}" aria-pressed="${pgFilter === k}">${l}</button>`).join('')}</div></div>
+    <div class="pg-succ pg-show-${pgFilter}">${trophyList}</div>
     <p class="muted st-cov">Calculé à partir du carnet. ≈ : à quelques vols près, parce que ${P.nLoose ? `${plural(P.nLoose, 'vol de l\'Excel n\'a', 'vols de l\'Excel n\'ont')} pas encore de date, ou que ` : ''}la date d'un vol de mémoire n'est pas exacte. Heures : estimées quand la durée réelle manque. Un clic sur un succès ouvre son vol, un clic sur une carte de niveau rejoue son animation.</p>
   </section>`;
 }
@@ -3263,6 +3266,14 @@ function renderAchievements() {
     ${progressionHTML(P)}`;
   box.querySelectorAll('[data-pg-trophy]').forEach(b => { b.onclick = () => { const t = P.trophies[+b.dataset.pgTrophy]; if (t?.f) flightSheet(t.f); }; });
   wireMysteries(box, P);
+  box.querySelectorAll('[data-pg-filter]').forEach(b => {
+    b.onclick = () => {
+      pgFilter = b.dataset.pgFilter;
+      box.querySelectorAll('[data-pg-filter]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+      const wrap = box.querySelector('.pg-succ');
+      wrap.className = `pg-succ pg-show-${pgFilter}`;
+    };
+  });
   const rk = box.querySelector('#pg-rank');
   if (rk) rk.onclick = openRankPanel;
   if (!pgQuiet) {
@@ -3526,7 +3537,8 @@ function wireMysteries(box, P) {
     card.outerHTML = mysteryCardHTML(m, step);
   };
 }
-let pgQuiet = false;   // true while a save re-renders: the save celebrates by itself
+let pgQuiet = false;
+let pgFilter = 'all';   // achievements shown: all, unlocked (done) or in progress (todo)   // true while a save re-renders: the save celebrates by itself
 
 // ─── Celebration: the animation shown when a saved flight unlocks a badge (and on replay) ───
 // What was earned, as stable ids: a level of a family, or a trophy (records also carry their flight: a new record celebrates)
