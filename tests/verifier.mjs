@@ -93,7 +93,7 @@ try {
         }
         openRankPanel(); await wait(400); closeModal('stat-popup-modal');
         await openAlbum(); await wait(500); out.push('album:' + document.querySelectorAll('#stat-popup-body .al-trip').length); closeModal('stat-popup-modal');
-        if (typeof RECAP_YEARS !== 'undefined') for (const Y of RECAP_YEARS) {
+        for (const Y of recapYears()) {
           await openRecap(Y); await wait(300);
           if (RC) { const total = RC.slides.length; for (let i = 1; i < total; i++) { recapGo(i); await wait(150); } out.push('récap ' + Y + ':' + total); closeRecap(); }
         }

@@ -172,7 +172,7 @@ function loadScript(src) {
 async function needXLSX() {
   if (typeof XLSX !== 'undefined') return true;
   try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'); return typeof XLSX !== 'undefined'; }
-  catch (e) { showToast('Le module Excel ne se charge pas. Vérifiez la connexion internet.', true); return false; }
+  catch (e) { showToast('Le module Excel ne se charge pas. Vérifie la connexion internet.', true); return false; }
 }
 
 // ═══════════════════════════════════════
@@ -428,7 +428,7 @@ async function ghFetch(url, opts = {}, raw = false) {
   if (opts.body) headers['Content-Type'] = 'application/json';
   let r;
   try { r = await fetch(url, { cache: 'no-store', ...opts, headers }); }
-  catch (e) { throw new StoreError('Pas de connexion à GitHub. Vérifiez la connexion internet.', 0); }
+  catch (e) { throw new StoreError('Pas de connexion à GitHub. Vérifie la connexion internet.', 0); }
   if (r.ok) return r;
   const msg = {
     401: 'La clé d\'accès est refusée ou a expiré.',
@@ -533,7 +533,7 @@ async function commitChange(mutate, message) {
     flights = before; countryStatus = beforeCountries;
     if (e.status === 409 || e.status === 422) {
       await reloadData(true);
-      showToast('Les données ont changé sur un autre appareil. Elles sont rechargées. Recommencez la modification.', true);
+      showToast('Les données ont changé sur un autre appareil. Elles sont rechargées. Recommence la modification.', true);
     } else {
       setStatus('error', e.message);
       showToast(`Non enregistré. ${e.message}`, true);
@@ -606,7 +606,7 @@ async function reloadData(silent) {
     const c = readCache();
     const when = c?.at ? new Date(c.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : null;
     let text = e.message;
-    if (e.status === 401) text += ' Créez une nouvelle clé sur GitHub, puis utilisez le menu « Déconnecter cet appareil » pour la saisir.';
+    if (e.status === 401) text += ' Crée une nouvelle clé sur GitHub, puis utilise le menu « Déconnecter cet appareil » pour la saisir.';
     if (when) text += ` Affichage de la copie du ${when}.`;
     showBanner(text);
     return false;
@@ -631,7 +631,7 @@ async function connect(e) {
   e.preventDefault();
   const m = /^(?:https?:\/\/github\.com\/)?([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec($('cfg-repo').value.trim());
   const token = $('cfg-token').value.trim();
-  if (!m) { $('setup-error').textContent = 'Écrivez le dépôt sous la forme compte/nom-du-depot.'; return; }
+  if (!m) { $('setup-error').textContent = 'Écris le dépôt sous la forme compte/nom-du-depot.'; return; }
   if (!token) return;
   const btn = $('cfg-submit');
   btn.disabled = true; btn.textContent = 'Connexion…';
@@ -1295,7 +1295,7 @@ function showDurationPopup() {
   if (!flights.length) return;
   const list = flights.filter(f => f.durationMin > 0).sort((a, b) => b.durationMin - a.durationMin);
   if (!list.length) {
-    showStatPopup('⏱️ Temps en vol', '<p style="color:var(--text3);padding:8px 0">Aucune durée enregistrée. Ajoutez les heures de départ et d\'arrivée d\'un vol.</p>');
+    showStatPopup('⏱️ Temps en vol', '<p style="color:var(--text3);padding:8px 0">Aucune durée enregistrée. Ajoute les heures de départ et d\'arrivée d\'un vol.</p>');
     return;
   }
   showStatPopup('⏱️ Vols par durée (du plus long au plus court)',
@@ -1752,7 +1752,7 @@ function initMap() {
       locale: {
         'NavigationControl.ZoomIn': 'Zoom avant', 'NavigationControl.ZoomOut': 'Zoom arrière',
         'GlobeControl.Enable': 'Voir le globe', 'GlobeControl.Disable': 'Voir la carte à plat',
-        'CooperativeGesturesHandler.MobileHelpText': 'Utilisez deux doigts pour déplacer la carte',
+        'CooperativeGesturesHandler.MobileHelpText': 'Utilise deux doigts pour déplacer la carte',
         'CooperativeGesturesHandler.WindowsHelpText': 'Ctrl + molette pour zoomer',
         'CooperativeGesturesHandler.MacHelpText': '⌘ + molette pour zoomer',
         'AttributionControl.ToggleAttribution': 'Sources'
@@ -2615,7 +2615,7 @@ function showWeekdayPopup(day) {
 function renderFun() {
   const box = $('fun-container');
   if (!flights.length && !hasHistory()) {
-    box.innerHTML = '<div class="empty-state"><div class="emoji">🧭</div><p>Ajoutez des vols pour découvrir les curiosités de votre carnet.</p></div>';
+    box.innerHTML = '<div class="empty-state"><div class="emoji">🧭</div><p>Ajoute des vols pour découvrir les curiosités de ton carnet.</p></div>';
     return;
   }
   const T = logTotals(), legs = T.legs, hist = hasHistory();
@@ -3506,7 +3506,7 @@ function badgeChipsHTML(list) {
 // The Progression section of Insolite
 function progressionHTML(P) {
   const O = rankOutlook(P);
-  const rank = P.ultimate ? PG_ULTIMATE : PG_RANKS[P.rankIdx][1];
+  const rank = RANK_NAMES()[P.ultimate ? 5 : P.rankIdx];
   const nextRank = PG_RANKS[P.rankIdx + 1];
   const maxPts = PG_FAMILIES.length * 5;
   const famCards = P.fams.map(F => {
@@ -3577,7 +3577,7 @@ function progressionHTML(P) {
       <span class="pg-rank-emb">${rankEmblemSVG(P.ultimate ? 5 : P.rankIdx)}</span>
       <span class="pg-rank-name"><small>Rang</small><b>${esc(rank)}</b></span>
       <span class="pg-rank-bar">${nextRank ? ((O, pr) => `<span class="pg-bar"><i style="width:${((pr || 0) * 100).toFixed(1)}%"></i></span>
-        <span>Vers ${esc(nextRank[1])} : ${Math.round((pr || 0) * 100)} % · ${plural(nextRank[0] - P.points, 'niveau', 'niveaux')} à gagner · ${esc(aboutYear(O.ranks[P.rankIdx + 1].eta))}</span>`)(rankOutlook(P), rankProgress(P, rankOutlook(P)))
+        <span>Vers ${esc(RANK_NAMES()[P.rankIdx + 1])} : ${Math.round((pr || 0) * 100)} % · ${plural(nextRank[0] - P.points, 'niveau', 'niveaux')} à gagner · ${esc(aboutYear(O.ranks[P.rankIdx + 1].eta))}</span>`)(rankOutlook(P), rankProgress(P, rankOutlook(P)))
         : `<span class="pg-bar"><i style="width:${P.ultimate ? 100 : (([...P.coins.filter(c => c.done), ...P.alphabet.filter(a => a.done)].length / 30) * 100).toFixed(1)}%"></i></span>
         <span>${P.ultimate ? 'Le plus haut rang' : `${esc(PG_ULTIMATE)} : ${P.coins.filter(c => c.done).length} coins sur 4, ${P.letters} lettres sur 26`}</span>`}
         <span class="pg-rank-more">Comment ça marche, et que faire pour monter ›</span></span>
@@ -3599,14 +3599,14 @@ function renderAchievements() {
   if (!box) return;
   const hist = hasHistory();
   if (!flights.length && !hist) {
-    box.innerHTML = '<div class="empty-state"><div class="emoji">🏆</div><p>Ajoutez des vols pour déverrouiller des succès.</p></div>';
+    box.innerHTML = '<div class="empty-state"><div class="emoji">🏆</div><p>Ajoute des vols pour déverrouiller des succès.</p></div>';
     return;
   }
   const P = progression();
   const got = P.trophies.length + P.mysteries.filter(m => m.done).length;
   box.innerHTML = `<div class="st-head">
       <h1 class="fl-title">Succès</h1>
-      <span class="muted">${esc(P.ultimate ? PG_ULTIMATE : PG_RANKS[P.rankIdx][1])} · ${plural(got, 'succès déverrouillé', 'succès déverrouillés')}</span>
+      <span class="muted">${esc(RANK_NAMES()[P.ultimate ? 5 : P.rankIdx])} · ${plural(got, 'succès déverrouillé', 'succès déverrouillés')}</span>
     </div>
     ${progressionHTML(P)}`;
   box.querySelectorAll('[data-pg-ref]').forEach(b => { b.onclick = e => { e.stopPropagation(); const f = pgRefs[+b.dataset.pgRef]; if (f) flightSheet(f); }; });
@@ -3677,7 +3677,9 @@ function rankEmblemSVG(i, cls = 'rk-emb') {
   ];
   return `<svg class="${cls}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${parts[i] || parts[0]}</svg>`;
 }
-const RANK_NAMES = () => [...PG_RANKS.map(([, n]) => n), PG_ULTIMATE];
+// The rank names; Liv's logbook takes the feminine
+const RANK_NAMES = () => (carnet === 'liv' ? ['Passagère', 'Voyageuse', 'Globe-trotteuse', 'Grande voyageuse', 'Légende', PG_ULTIMATE]
+  : [...PG_RANKS.map(([, n]) => n), PG_ULTIMATE]);
 const yearFrac = d => { const t = Date.parse(d + 'T12:00:00Z'); return 1970 + t / (365.25 * 864e5); };
 const aboutYear = y => (y == null ? 'pas au rythme actuel' : y <= new Date().getFullYear() + 0.5 ? 'cette année'
   : y > new Date().getFullYear() + 40 ? 'dans plus de 40 ans' : `vers ${Math.round(y)}`);
@@ -4199,7 +4201,7 @@ function saveAlbum(message) {
       const theirs = doc && Array.isArray(doc.items) ? doc.items : [];
       const byId = new Map(theirs.map(x => [x.id, x]));
       mine.items.forEach(x => byId.set(x.id, x));
-      album = { ...(doc || {}), music: { ...(doc?.music || {}), ...(mine.music || {}) }, items: [...byId.values()].filter(x => !mine.removed?.includes(x.id)) };
+      album = { ...(doc || {}), music: { ...(doc?.music || {}), ...(mine.music || {}) }, ranks: { ...(doc?.ranks || {}), ...(mine.ranks || {}) }, items: [...byId.values()].filter(x => !mine.removed?.includes(x.id)) };
       albumSha = await putFile(ALBUM_FILE, utf8ToB64(JSON.stringify(album, null, 2) + '\n'), message, sha);
     }
   });
@@ -4237,7 +4239,7 @@ const videoMeta = file => new Promise(res => {
 const imgSize = dataUrl => new Promise(res => { const i = new Image(); i.onload = () => res({ w: i.width, h: i.height }); i.onerror = () => res({}); i.src = dataUrl; });
 
 // The album screen: the trips of the year, their photos and videos; add, keep in the recap or not, pick the backgrounds
-async function openAlbum(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
+async function openAlbum(Y = lastRecapYear()) {
   showStatPopup(`📷 Photos et vidéos du récap ${Y}`, '<p class="muted">Chargement de l\'album…</p>');
   try { await loadAlbum(); } catch (e) { $('stat-popup-body').innerHTML = `<p class="muted">L'album n'a pas pu être lu. ${esc(e.message || '')}</p>`; return; }
   renderAlbum(Y);
@@ -4379,7 +4381,13 @@ function renderAlbum(Y) {
 // ═══════════════════════════════════════
 // A full-screen story: tap on the right to go on, on the left to go back, hold to pause. Static screens wait for a tap;
 // animated screens play by themselves, then move on. Computed live from the logbook (prototype, 2026 only, no photos yet).
-const RECAP_YEARS = [2026];
+// The recap years: from 2026 (the first one), each year until the last one ended, plus the current year from 1 December
+function recapYears() {
+  const t = todayISO(), y = +t.slice(0, 4), out = [];
+  for (let Y = 2026; Y < y || (Y === y && t.slice(5, 7) === '12'); Y++) out.push(Y);
+  return out;
+}
+const lastRecapYear = () => recapYears().slice(-1)[0];
 
 function recapData(Y) {
   const P = progression();
@@ -4560,10 +4568,11 @@ function recapSlides(R) {
 
 // ─── The story player ───
 let RC = null;
-async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
+async function openRecap(Y = lastRecapYear()) {
   if (!albumLoaded) { try { await loadAlbum(); } catch (e) { /* the recap works without photos */ } }
   const R = recapData(Y);
   if (!R.n) { showToast(`Aucun vol en ${Y} pour l'instant.`); return; }
+  recapKeepRank(R);
   const slides = recapSlides(R);
   let el = $('recap');
   if (!el) {
@@ -4889,11 +4898,24 @@ document.addEventListener('keydown', e => {
 });
 
 // The way in: a banner on the passport, for the years that have a recap
+// The rank shown in a recap is the one at the end of its year: kept in album.json while the year runs,
+// so a later rank does not change an old recap
+function recapKeepRank(R) {
+  const key = String(R.Y), kept = album.ranks?.[key]?.[carnet];
+  if (todayISO().slice(0, 4) === key) {
+    if (albumLoaded && kept !== R.rank) {
+      album.ranks = { ...(album.ranks || {}), [key]: { ...(album.ranks?.[key] || {}), [carnet]: R.rank } };
+      saveAlbum(`Récap ${key} : rang de l'année`).catch(() => {});
+    }
+  } else if (kept != null) { R.rank = kept; R.rankName = RANK_NAMES()[kept]; }
+}
 function recapBanner() {
-  const Y = RECAP_YEARS[RECAP_YEARS.length - 1];
-  if (!flights.some(f => f.date.startsWith(String(Y)))) return '';
+  const years = recapYears().filter(Y => flights.some(f => f.date.startsWith(String(Y))));
+  const Y = years.pop();
+  if (!Y) return '';
+  const older = years.length ? `<div class="rc-older">Récaps précédents : ${years.reverse().map(y => `<button type="button" onclick="openRecap(${y})">${y}</button>`).join('')}</div>` : '';
   return `<div class="rc-launch-row"><button type="button" class="rc-launch" onclick="openRecap(${Y})"><span class="rc-launch-y">${Y}</span><span><b>Ton année en vol</b><small>Le récap de ${Y}, en quelques écrans</small></span><i aria-hidden="true">▶</i></button>
-    <button type="button" class="rc-album-btn" onclick="openAlbum(${Y})" title="Photos et vidéos du récap">📷<small>Photos</small></button></div>`;
+    <button type="button" class="rc-album-btn" onclick="openAlbum(${Y})" title="Photos et vidéos du récap">📷<small>Photos</small></button></div>${older}`;
 }
 
 // ═══════════════════════════════════════
@@ -4914,7 +4936,7 @@ function renderAnalytics() {
   const container = $('charts-container');
   const hist = hasHistory();
   if (!flights.length && !hist) {
-    container.innerHTML = '<div class="empty-state"><div class="emoji">📊</div><p>Ajoutez des vols pour voir les statistiques.</p></div>';
+    container.innerHTML = '<div class="empty-state"><div class="emoji">📊</div><p>Ajoute des vols pour voir les statistiques.</p></div>';
     return;
   }
   const T = logTotals();
@@ -5044,7 +5066,7 @@ function renderAnalytics() {
       ${rankCard('top-countries', 'Pays', 'passages dans les aéroports')}</section>
       ${rankCard('top-airlines', 'Compagnies', `${nAirlines} différentes`, hist ? `<div class="pills" role="group" aria-label="Classer les compagnies">${[['flights', 'Par vols'], ['airports', 'Par aéroports']].map(([k, label]) =>
           `<button type="button" class="pill${k === airlineSort ? ' on' : ''}" data-airline-sort="${k}" aria-pressed="${k === airlineSort}">${label}</button>`).join('')}</div>` : '')}
-        ${byAirports ? '<p class="muted st-cov">Nombre d\'aéroports où vous avez pris ou quitté chaque compagnie.</p>'
+        ${byAirports ? '<p class="muted st-cov">Nombre d\'aéroports où tu as pris ou quitté chaque compagnie.</p>'
           : hist && withAl < T.n ? `<p class="muted st-cov">Compagnie connue pour ${fmtInt(withAl)} vols sur ${fmtInt(T.n)} : saisie, de mémoire, ou déduite des compagnies de chaque aéroport dans l'Excel. Les autres trajets avaient plusieurs compagnies possibles.</p>`
           : cov(withAl, 'Compagnie connue')}</section>
       ${rankCard('top-aircraft', 'Types d\'avion', 'vols')}${topAircraft.length ? '' : '<p class="muted st-cov">Aucun type d\'avion enregistré.</p>'}${topAircraft.length ? cov(withAircraft, 'Type d\'avion connu') : ''}</section>
@@ -5093,7 +5115,7 @@ function punctHTML() {
   const S = punctStats(flights);
   const typed = flights.filter(f => f.aircraftType), wide = typed.filter(f => isWideBody(f.aircraftType)).length;
   if (!S.nArr) return `<section class="st-card st-wide"><div class="st-card-head"><h2>Ponctualité</h2><span>vols réels</span></div>
-      <p class="muted st-cov">Pas encore de vol avec un trajet Flightradar24 et des heures prévues. Ajoutez-les dans la fiche d'un vol.</p></section>`;
+      <p class="muted st-cov">Pas encore de vol avec un trajet Flightradar24 et des heures prévues. Ajoute-les dans la fiche d'un vol.</p></section>`;
   const tile = (v, t, sub = '') => `<div><b>${v}</b><span>${t}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const w = S.worst;
   return `<section class="st-card st-wide">
@@ -5171,7 +5193,7 @@ function renderSeatSummary() {
   const el = $('seat-summary');
   const seated = flights.map(f => ({ f, s: seatPosition(f) })).filter(x => x.s);
   if (!seated.length) {
-    el.innerHTML = '<p class="muted" style="padding:8px 0">Aucun siège enregistré. Ajoutez le numéro de siège (ex. 14A) dans vos vols.</p>';
+    el.innerHTML = '<p class="muted" style="padding:8px 0">Aucun siège enregistré. Ajoute le numéro de siège (ex. 14A) dans tes vols.</p>';
     return;
   }
   const count = { window: 0, middle: 0, aisle: 0 };
@@ -5313,7 +5335,7 @@ function openReturnFlight(id) {
   if (existing && existing.date <= addDays(outbound, 90)) {
     setHint('date-hint', `Attention : un vol ${existing.from} → ${existing.to} existe déjà le ${formatDate(existing.date)}.`, 'red');
   } else {
-    setHint('date-hint', `Aller le ${formatDate(f.date)}. Indiquez la date du retour.`);
+    setHint('date-hint', `Aller le ${formatDate(f.date)}. Indique la date du retour.`);
   }
   setTimeout(() => $('flight-date').focus(), 50);
 }
@@ -5343,7 +5365,7 @@ function recalcDuration() {
   const A = AIRPORTS[from], B = AIRPORTS[to];
   if (!A?.tz || !B?.tz) {
     if (tzPending.has(from) || tzPending.has(to)) setHint('duration-hint', 'Recherche du fuseau horaire…', 'loading');
-    else setHint('duration-hint', 'Fuseau horaire inconnu pour un aéroport. Saisissez la durée à la main (ex. 2h 05m).');
+    else setHint('duration-hint', 'Fuseau horaire inconnu pour un aéroport. Saisis la durée à la main (ex. 2h 05m).');
     return;
   }
   const dep = localToUTCDate(depDate, depTime, A.tz);
@@ -5358,7 +5380,7 @@ function recalcDuration() {
   }
   const mins = Math.round((arr - dep) / 60000);
   if (mins <= 0) { setHint('duration-hint', 'L\'arrivée doit être après le départ.', 'red'); return; }
-  if (mins > 24 * 60) { setHint('duration-hint', 'Plus de 24 heures : vérifiez les dates et les heures.', 'red'); return; }
+  if (mins > 24 * 60) { setHint('duration-hint', 'Plus de 24 heures : vérifie les dates et les heures.', 'red'); return; }
   $('duration').value = fmtDur(mins);
   $('duration').dataset.auto = '1';
   setHint('duration-hint', 'Calculée avec les fuseaux horaires ✓' + note, 'green');
@@ -5368,7 +5390,7 @@ async function saveFlight(e) {
   e.preventDefault();
   if (saving) return;
   const from = $('from-code').value, to = $('to-code').value;
-  if (!AIRPORTS[from] || !AIRPORTS[to]) { showToast('Choisissez les deux aéroports dans la liste proposée.', true); return; }
+  if (!AIRPORTS[from] || !AIRPORTS[to]) { showToast('Choisis les deux aéroports dans la liste proposée.', true); return; }
   const durText = $('duration').value.trim();
   const durationMin = durText ? parseDuration(durText) : null;
   if (durText && !durationMin) { showToast('La durée n\'est pas reconnue. Exemples : 2h 05m, 2:05.', true); return; }
@@ -5407,7 +5429,7 @@ async function saveFlight(e) {
     if (!removePhoto && file) {
       let dataUrl;
       try { dataUrl = await resizeImage(file); }
-      catch (err) { showToast('Cette image ne peut pas être lue. Essayez un autre fichier.', true); return; }
+      catch (err) { showToast('Cette image ne peut pas être lue. Essaie un autre fichier.', true); return; }
       setStatus('busy', 'Envoi de la photo…');
       uploaded = `photos/${id}-${Date.now().toString(36)}.jpg`;
       await uploadPhoto(uploaded, dataUrl, `Photo du vol ${label}`);
@@ -5672,7 +5694,7 @@ async function decodeBarcode(file) {
       if (text) return text;
     } catch (e) {}
   }
-  if (!await needZXing()) throw new Error('Le lecteur de code-barres ne se charge pas. Vérifiez la connexion internet.');
+  if (!await needZXing()) throw new Error('Le lecteur de code-barres ne se charge pas. Vérifie la connexion internet.');
   const hints = new Map([
     [ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.PDF_417, ZXing.BarcodeFormat.AZTEC, ZXing.BarcodeFormat.QR_CODE, ZXing.BarcodeFormat.DATA_MATRIX]],
     [ZXing.DecodeHintType.TRY_HARDER, true]
@@ -5742,7 +5764,7 @@ async function readBoardingPass(input) {
   let legs = null;
   try { legs = parseBoardingPass(await decodeBarcode(file)); }
   catch (e) { setHint('bp-status', e.message || 'Lecture impossible.'); return; }
-  if (!legs) { setHint('bp-status', 'Aucun code-barres de carte d\'embarquement trouvé. Essayez une image plus nette, avec le code-barres en entier.'); return; }
+  if (!legs) { setHint('bp-status', 'Aucun code-barres de carte d\'embarquement trouvé. Essaie une image plus nette, avec le code-barres en entier.'); return; }
   const leg = legs[0];
   if ([leg.from, leg.to].some(c => !AIRPORTS[c])) await loadExtAirDb();
   ['from', 'to'].forEach(w => { if (AIRPORTS[leg[w]]) selectAirport(w, leg[w]); });
@@ -5759,7 +5781,7 @@ async function readBoardingPass(input) {
   setHint('bp-status', `✓ Carte lue : ${[leg.flightNumber, `${leg.from} → ${leg.to}`, leg.date && formatDate(leg.date), leg.seat && 'siège ' + leg.seat].filter(Boolean).join(', ')}.`
     + (legs.length > 1 ? ` La carte contient ${legs.length} vols : le premier est rempli.` : '')
     + (missing.length ? ` Aéroport inconnu : ${missing.join(', ')}.` : '')
-    + ' Vérifiez avant d\'enregistrer.', 'green');
+    + ' Vérifie avant d\'enregistrer.', 'green');
 }
 
 // ─── Flight detail: planned against real ───
@@ -6034,7 +6056,7 @@ async function readFlightradarCSV(input) {
   for (const c of [from, to]) if (c && !AIRPORTS[c]?.tz) await fetchAirportTimezone(c);
   for (let i = 0; i < 60 && [from, to].some(c => tzPending.has(c)); i++) await new Promise(r => setTimeout(r, 100));
   const A = AIRPORTS[from], B = AIRPORTS[to];
-  if (!A?.tz || !B?.tz) { setHint('fr-status', 'Choisissez d\'abord les deux aéroports (fuseau horaire inconnu).', 'red'); return; }
+  if (!A?.tz || !B?.tz) { setHint('fr-status', 'Choisis d\'abord les deux aéroports (fuseau horaire inconnu).', 'red'); return; }
   const dep = localParts(new Date(tr.takeoff * 1000), A.tz), arr = localParts(new Date(tr.landing * 1000), B.tz);
   // Times already written and different: ask before replacing them
   const before = [$('flight-date').value, $('departure-time').value, $('arrival-time').value];
@@ -6061,7 +6083,7 @@ async function readFlightradarCSV(input) {
       points: simplifyTrack(tr.air).map(p => [+p.lat.toFixed(4), +p.lon.toFixed(4), Math.round(p.alt / 100) * 100, p.t - t0]) }
   };
   setHint('fr-status', `✓ Trajet lu : décollage ${dep.time}, atterrissage ${arr.time} (heures locales), ${formatDist(Math.round(tr.km))} parcourus, `
-    + `${fmtInt(tr.maxAltFt)} pieds au plus haut. Ajoutez les heures prévues si vous les avez, puis enregistrez.`, 'green');
+    + `${fmtInt(tr.maxAltFt)} pieds au plus haut. Ajoute les heures prévues si tu les as, puis enregistre.`, 'green');
 }
 
 let fnTimer = null, fnFound = null;
@@ -6091,12 +6113,12 @@ async function lookupFlightNumber(fn) {
     const r = await fetch(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(fn)}`);
     if (r.ok) route = (await r.json())?.response?.flightroute || null;
   } catch (e) {
-    if (current()) setHint('fn-status', 'Service de recherche indisponible. Remplissez les champs à la main.');
+    if (current()) setHint('fn-status', 'Service de recherche indisponible. Remplis les champs à la main.');
     return;
   }
   if (!current()) return;
   const o = route?.origin, d = route?.destination;
-  if (!o?.iata_code || !d?.iata_code) { setHint('fn-status', 'Ligne non trouvée pour ce numéro. Remplissez les champs à la main.'); return; }
+  if (!o?.iata_code || !d?.iata_code) { setHint('fn-status', 'Ligne non trouvée pour ce numéro. Remplis les champs à la main.'); return; }
 
   // Airports not in the built-in list are added from the answer; their time zone is looked up afterwards
   [o, d].forEach(a => {
@@ -6161,7 +6183,7 @@ async function lookupAircraft(reg) {
 
   // 1. The same aircraft already in the logbook
   const known = flights.find(f => f.registration === reg && f.aircraftType && f.id !== $('flight-id').value);
-  if (known) { apply(known.aircraftType, 'déjà dans vos vols'); return; }
+  if (known) { apply(known.aircraftType, 'déjà dans tes vols'); return; }
 
   // 2. adsbdb.com
   try {
@@ -6180,7 +6202,7 @@ async function lookupAircraft(reg) {
     if (type) { apply(type, 'planespotters.net'); return; }
   } catch (e) {}
 
-  if (current()) setHint('reg-status', 'Type non trouvé. Choisissez-le dans la liste ou écrivez-le.');
+  if (current()) setHint('reg-status', 'Type non trouvé. Choisis-le dans la liste ou écris-le.');
 }
 function useFoundType() {
   if (!foundType) return;
@@ -6357,7 +6379,7 @@ async function exportExcel() {
 async function needJSZip() {
   if (typeof JSZip !== 'undefined') return true;
   try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'); return typeof JSZip !== 'undefined'; }
-  catch (e) { showToast('Le module ZIP ne se charge pas. Vérifiez la connexion internet.', true); return false; }
+  catch (e) { showToast('Le module ZIP ne se charge pas. Vérifie la connexion internet.', true); return false; }
 }
 
 async function exportBackup() {
