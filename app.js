@@ -3076,14 +3076,14 @@ function progression() {
   const when = f => (f ? f.date || f.sortDate || '' : '');
   // A track: tiers in order; each reached tier is also an achievement (title), with the flight that reached it
   const newTrack = (group, icon, name, desc) => { const T = { group, icon, name, desc, tiers: [], value: '' }; tracks.push(T); return T; };
-  const reached = (T, label, title, sub, f, approx) => { const t = trophy(T.group, T.icon, title, sub, f, approx); t.track = T; T.tiers.push({ label, done: true, t }); };
-  const ahead = (T, label, sub) => T.tiers.push({ label, done: false, sub });
+  const reached = (T, label, title, sub, f, approx, n) => { const t = trophy(T.group, T.icon, title, sub, f, approx); t.track = T; T.tiers.push({ label, done: true, t, n }); };
+  const ahead = (T, label, sub, n) => T.tiers.push({ label, done: false, sub, n });
   // A count reached step by step over the flights (in time order, the undated Excel flights first)
   const countTrack = (T, steps, value, crossings, titleOf, subOf, approxFn = approxOf) => {
     T.value = value;
     steps.forEach((n, i) => {
-      if (value >= n) reached(T, fmtInt(n), titleOf(n), subOf(n), crossings[i] || null, approxFn(crossings[i]));
-      else ahead(T, fmtInt(n), `encore ${fmtInt(n - value)}`);
+      if (value >= n) reached(T, fmtInt(n), titleOf(n), subOf(n), crossings[i] || null, approxFn(crossings[i]), n);
+      else ahead(T, fmtInt(n), `encore ${fmtInt(n - value)}`, n);
     });
   };
   const crossingsOf = (steps, start, list, inc) => {   // the flight where a running count reaches each step
@@ -3100,7 +3100,7 @@ function progression() {
     const anchors = Object.fromEntries((milestones || []).map(m => [m.n, flights.find(f => f.id === m.id)]).filter(([, f]) => f));
     const NS = [1, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000];
     NS.filter((n, i) => n <= T_n || NS[i - 1] <= T_n || i === 0).forEach(n => {
-      if (n > T_n) { ahead(T, n === 1 ? '1er' : `${n}e`, `encore ${plural(n - T_n, 'vol', 'vols')}`); return; }
+      if (n > T_n) { ahead(T, n === 1 ? '1er' : `${n}e`, `encore ${plural(n - T_n, 'vol', 'vols')}`, n); return; }
       if (n === 1) { if (ordered[0]) reached(T, '1er', 'Premier vol', 'le tout premier du carnet', ordered[0], false); return; }
       if (anchors[n]) { reached(T, `${n}e`, `${n}e vol`, 'compté par Arnaud', anchors[n], false); return; }
       const f = ordered[n - 1 - nLoose];
@@ -3112,8 +3112,8 @@ function progression() {
     const T = newTrack('Jalons', '🌍', 'Distance', 'de la Terre à la Lune');
     DIST_MARKS.forEach(([m, icon, title, short]) => {
       const hit = distHit.find(x => x.m === m);
-      if (T_km >= m) reached(T, short, title, `${fmtInt(m)} km au total`, hit?.f || null, approxOf(hit?.f));
-      else ahead(T, short, `encore ${fmtInt(m - T_km)} km`);
+      if (T_km >= m) reached(T, short, title, `${fmtInt(m)} km au total`, hit?.f || null, approxOf(hit?.f), m);
+      else ahead(T, short, `encore ${fmtInt(m - T_km)} km`, m);
     });
     T.value = `${fmtInt(T_km)} km`;
   }
@@ -3411,6 +3411,43 @@ function progression() {
     T.value = `record : ${plural(best, 'vol', 'vols')}`;
   }
 
+  // How each series is counted, shown when it is opened
+  const HOW = {
+    'Nombre de vols': 'Chaque vol du carnet compte : les vols datés, les vols de mémoire et les vols de l\'Excel encore sans date. Un palier au premier vol, puis tous les 50 vols. Le vol d\'un palier est le vol de ce rang dans l\'ordre du carnet ; « ≈ » quand des vols sans date pourraient le décaler. Les vols que tu as comptés toi-même (100e, 250e) passent avant le calcul.',
+    'Distance': 'La somme des distances de tous tes vols, en ligne droite d\'un aéroport à l\'autre (le trajet réel est un peu plus long). Les paliers vont d\'un tour de la Terre (40,075 km) à deux millions de km, en passant par la distance de la Terre à la Lune (384,400 km).',
+    'Aéroports': 'Chaque aéroport où tu as décollé ou atterri compte une fois, escales comprises. Le vol d\'un palier est celui qui t\'a fait découvrir cet aéroport.',
+    'Les géants': 'Les 10 aéroports les plus fréquentés du monde en 2024, d\'après le classement d\'ACI World (publié en 2025). Une escale suffit.',
+    'Capitales': 'Un aéroport qui dessert la capitale d\'un pays. Une capitale compte une fois, même avec plusieurs aéroports (Paris CDG et Orly). Pour les pays à plusieurs capitales (Afrique du Sud, Bolivie…), chacune compte.',
+    'Mon aéroport': 'Les vols qui partent de la ville où tu habitais à ce moment-là, ou qui y arrivent : Paris, Düsseldorf, Malaga, Bangkok, Kuala Lumpur, Alger, puis Oslo, d\'après tes lieux de vie. Tous les aéroports d\'une ville comptent (CDG et Orly).',
+    'Altitude': `L'altitude de l'aéroport le plus haut où tu as décollé ou atterri (OurAirports). Le record du monde parmi les aéroports à vols réguliers : ${EXT_ELEV.high.city} (${EXT_ELEV.high.code}), ${fmtInt(EXT_ELEV.high.m)} m.`,
+    'Hémisphères et grandes lignes': 'Un aéroport dans chaque hémisphère (nord, sud, est, ouest), et un vol qui traverse l\'équateur, chacun des deux tropiques (23.44° nord et sud) et la ligne de changement de date (le méridien 180°).',
+    'Continents': 'Le premier vol qui touche un aéroport de chaque continent. Les Canaries comptent pour l\'Europe (Espagne), la Turquie pour l\'Asie. Il reste l\'Antarctique.',
+    'Premières fois en avion': 'Le premier vol sur chaque grand type d\'avion de ligne, d\'après le type noté sur le vol. Toutes les versions d\'un type comptent ensemble (737-800 et 737 MAX pour le 737).',
+    'Gamme Airbus': 'Tous les types d\'Airbus encore construits ou en service courant : A220, famille A320 (A318 à A321), A330, A340, A350 et A380.',
+    'Gamme Boeing': 'Tous les types de Boeing de ligne courants : 737, 747, 757, 767, 777 et 787.',
+    'Gamme Embraer E-Jet': 'La famille E-Jet d\'Embraer : E170, E175, E190, E195, et une version E2.',
+    'Quatre moteurs': 'Les trois quadriréacteurs encore en service : A340, A380 et 747.',
+    'Avant qu\'ils disparaissent': 'Des types d\'avions en fin de carrière, de moins en moins visibles : A318, A340, 757, A380, 747, A300 et A310, MD-80, 737 Classic, Fokker, Avro RJ, CRJ. Le succès demande trois d\'entre eux.',
+    'Constructeurs': 'Le nombre de constructeurs différents parmi les avions notés sur tes vols (Airbus, Boeing, Embraer, ATR, Let, Diamond…).',
+    'Retrouvailles': 'Reprendre le même avion, d\'après son immatriculation, deux, trois puis cinq fois. Les avions légers des leçons de pilotage ne comptent pas.',
+    'Trois alliances': 'Avoir volé avec au moins une compagnie de chacune des trois alliances : SkyTeam, Star Alliance et oneworld.',
+    'Une compagnie par continent': 'Une compagnie basée sur chacun des six continents habités.',
+    'Compagnies nationales': 'La compagnie nationale d\'un pays (Air France, KLM, Thai…). Un pays compte une fois ; SAS compte pour le Danemark, la Norvège et la Suède.',
+    'Années de suite': 'Le nombre d\'années de suite avec au moins un vol, jusqu\'à cette année (ou l\'année dernière, si tu n\'as pas encore volé cette année).',
+    'Grosse année': 'Le plus de vols en une seule année civile, vols de mémoire compris quand leur année est connue.',
+    'Douze mois': 'Avoir volé au moins une fois dans chacun des douze mois, toutes années confondues (vols datés).',
+    'Sept jours': 'Avoir volé au moins une fois chaque jour de la semaine (vols datés).',
+    'Vols de nuit': 'Un vol qui décolle entre 22 h et 5 h, à l\'heure locale, d\'après l\'heure réelle ou prévue du vol.',
+    'Décennies': 'Au moins un vol dans chaque décennie, des années 1990 aux suivantes.',
+    'Grand voyage': 'Le nombre de vols dans un seul voyage du Journal, du départ au retour à la maison.'
+  };
+  tracks.forEach(T => {
+    T.how = HOW[T.name] || (T.group === 'Navettes' ? 'Tous les vols entre ces deux villes, dans les deux sens, tous aéroports confondus (Paris CDG et Orly ensemble). « ≈ » quand des vols de l\'Excel n\'ont pas encore de date.'
+      : ['SkyTeam', 'Star Alliance', 'oneworld'].includes(T.name) ? `Les compagnies différentes de ${T.name} avec lesquelles tu as volé, quand elles en étaient membres au moment du vol (SAS compte pour Star Alliance avant septembre 2024, pour SkyTeam ensuite). Une marque de la même compagnie compte avec elle (Air Canada Rouge avec Air Canada).` : T.desc);
+    T.key = `${T.group}|${T.name}`;
+    T.pace = { 'Nombre de vols': 'flights', 'Distance': 'km', 'Aéroports': 'airports' }[T.name] || null;
+  });
+
   // ── Next steps, nearest first ──
   const steps = [];
   fams.filter(F => F.next).forEach(F => steps.push({ kind: 'fam', icon: MEDALS[F.level].icon, title: `${F.name} : ${MEDALS[F.level].name}`, text: `${F.fmt(F.v)}, ${MEDALS[F.level].name} à ${F.fmt(F.next)} : encore ${(F.fmtLeft || F.fmt)(F.left)}`, pct: F.pct }));
@@ -3470,7 +3507,7 @@ function progressionHTML(P) {
   const trackHTML = T => {
     const done = T.tiers.filter(x => x.done).length, todo = T.tiers.length - done;
     const next = T.tiers.find(x => !x.done);
-    return `<div class="pg-track${T.items ? ' pg-items' : ''}" data-done="${done ? 1 : 0}" data-todo="${todo ? 1 : 0}">
+    return `<div class="pg-track${T.items ? ' pg-items' : ''}" data-done="${done ? 1 : 0}" data-todo="${todo ? 1 : 0}" data-pg-track="${esc(T.key)}" role="button" tabindex="0" title="Voir le détail et l'explication">
       <div class="pg-track-head"><span class="pg-t-icon" aria-hidden="true">${T.icon}</span><span class="pg-t-text"><b>${esc(T.name)}</b>
         <small>${esc(T.value || '')}${next ? ` · <span class="pg-next-lbl">prochain : ${esc(next.label)}${next.sub && next.sub !== 'pas encore' ? `, ${esc(next.sub)}` : ''}</span>` : ' · <span class="pg-full">complet ✓</span>'}</small></span></div>
       <div class="pg-tiers">${T.tiers.map(x => {
@@ -3533,7 +3570,12 @@ function renderAchievements() {
       <span class="muted">${esc(P.ultimate ? PG_ULTIMATE : PG_RANKS[P.rankIdx][1])} · ${plural(got, 'succès déverrouillé', 'succès déverrouillés')}</span>
     </div>
     ${progressionHTML(P)}`;
-  box.querySelectorAll('[data-pg-ref]').forEach(b => { b.onclick = () => { const f = pgRefs[+b.dataset.pgRef]; if (f) flightSheet(f); }; });
+  box.querySelectorAll('[data-pg-ref]').forEach(b => { b.onclick = e => { e.stopPropagation(); const f = pgRefs[+b.dataset.pgRef]; if (f) flightSheet(f); }; });
+  box.querySelectorAll('[data-pg-track]').forEach(row => {
+    const open = () => celebrate([{ kind: 'track', key: row.dataset.pgTrack }]);
+    row.onclick = e => { if (!e.target.closest('[data-pg-ref]')) open(); };
+    row.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); open(); } };
+  });
   wireMysteries(box, P);
   box.querySelectorAll('[data-pg-filter]').forEach(b => {
     b.onclick = () => {
@@ -3590,7 +3632,8 @@ function rankEmblemSVG(i, cls = 'rk-emb') {
 }
 const RANK_NAMES = () => [...PG_RANKS.map(([, n]) => n), PG_ULTIMATE];
 const yearFrac = d => { const t = Date.parse(d + 'T12:00:00Z'); return 1970 + t / (365.25 * 864e5); };
-const aboutYear = y => (y == null ? 'pas au rythme actuel' : y <= new Date().getFullYear() + 0.5 ? 'cette année' : `vers ${Math.round(y)}`);
+const aboutYear = y => (y == null ? 'pas au rythme actuel' : y <= new Date().getFullYear() + 0.5 ? 'cette année'
+  : y > new Date().getFullYear() + 40 ? 'dans plus de 40 ans' : `vers ${Math.round(y)}`);
 
 // The rank story and its future, from progression(): history of the ranks reached, the pace of the last five complete
 // years, and when the next levels and ranks come at that pace
@@ -3908,7 +3951,12 @@ function celebrate(items) {
     el.setAttribute('aria-label', 'Succès déverrouillé');
     el.innerHTML = '<canvas class="pgc-confetti" aria-hidden="true"></canvas><div class="pgc-stage"></div>';
     document.body.appendChild(el);
-    el.addEventListener('click', e => { if (!e.target.closest('.pgc-close')) pgcNext(); });
+    // A tap moves on; inside a reading card (a ladder, a series), only « continuer » or outside the card does
+    el.addEventListener('click', e => {
+      if (e.target.closest('.pgc-close')) return;
+      if (e.target.closest('.pgc-ladder') && !e.target.closest('.pgc-tap')) return;
+      pgcNext();
+    });
     document.addEventListener('keydown', e => {
       if (!$('pg-celebrate')?.classList.contains('open')) return;
       if (e.key === 'Escape') { e.preventDefault(); pgcClose(); }
@@ -3967,6 +4015,30 @@ function ladderHTML(famKey) {
     <p class="pgl-note">Dates au rythme de tes cinq dernières années (${O.y0}-${O.y1}) : ${esc(paceTxt)}. Elles bougent à chaque vol enregistré.</p>`;
 }
 const ladderItem = fam => ({ kind: 'ladder', fam });
+// One series opened: what it counts, every tier with its date and flight, and the next ones (with a date when a pace exists)
+function trackDetailHTML(key) {
+  const P = progression(), O = rankOutlook(P);
+  const T = P.tracks.find(x => x.key === key);
+  if (!T) return '';
+  pgcRefs = [];
+  const rows = T.tiers.map(x => {
+    const f = x.t?.f || x.f;
+    if (x.done) return `<li class="pgl done"><span class="pgl-ic">✅</span><span><b>${esc(x.t?.title || x.label)}</b>
+      <small>${f ? `${x.t?.approx ? '≈ ' : ''}${esc(f.date ? formatDate(f.date) : flightWhen(f))} · <button type="button" class="pgl-go" data-pgc-ref="${pgcRefs.push(f) - 1}">${esc(pgLabel(f))}</button>` : 'atteint'}</small></span></li>`;
+    const rate = T.pace ? O.measured[T.pace] : 0;
+    const left = x.n != null && T.pace ? x.n - (T.pace === 'km' ? P.value.km : T.pace === 'flights' ? P.value.flights : P.value.airports) : null;
+    const eta = left != null && rate > 0 ? O.now + left / rate : null;
+    return `<li class="pgl"><span class="pgl-ic">⬜</span><span><b>${esc(x.label)}</b><small>${esc(x.sub && x.sub !== 'pas encore' ? x.sub : 'pas encore')}${eta != null ? ` · <b>${esc(aboutYear(eta))}</b>` : ''}</small></span></li>`;
+  }).join('');
+  const nDone = T.tiers.filter(x => x.done).length;
+  return `<div class="pgc-kicker">${esc(T.group)}</div>
+    <h2 class="pgc-title pgl-title">${T.icon} ${esc(T.name)}</h2>
+    <p class="pgc-sub">${esc(T.value || '')} · ${nDone} sur ${T.tiers.length}</p>
+    <p class="pgl-how">${esc(T.how || '')}</p>
+    <ol class="pgl-list">${rows}</ol>
+    ${T.pace ? `<p class="pgl-note">Dates au rythme de tes cinq dernières années (${O.y0}-${O.y1}).</p>` : ''}`;
+}
+let pgcRefs = [];   // flights linked from the open slide
 // Ten years of one family, one bar a year, with the pace line (mean of the last five complete years)
 function famChartSVG(F, O) {
   const ys = Array.from({ length: 10 }, (_, i) => O.y1 - 9 + i);
@@ -3986,8 +4058,9 @@ function pgcShow() {
   const many0 = pgcQueue.length > 1;
   const foot = `<div class="pgc-foot">${many0 ? `<span class="pgc-dots">${pgcQueue.map((_, k) => `<i class="${k === pgcIndex ? 'on' : ''}"></i>`).join('')}</span>` : '<span></span>'}
       <span class="pgc-nav">${pgcIndex > 0 ? '<button type="button" class="pgc-prev" aria-label="Précédent">‹</button>' : ''}<span class="pgc-tap">${pgcIndex < pgcQueue.length - 1 ? 'Toucher pour continuer' : 'Toucher pour fermer'}</span></span></div>`;
-  if (it.kind === 'ladder') {
-    el.querySelector('.pgc-stage').innerHTML = `<div class="pgc-card pgc-ladder"><button type="button" class="pgc-close" aria-label="Fermer">✕</button>${ladderHTML(it.fam)}${foot}</div>`;
+  if (it.kind === 'ladder' || it.kind === 'track') {
+    el.querySelector('.pgc-stage').innerHTML = `<div class="pgc-card pgc-ladder"><button type="button" class="pgc-close" aria-label="Fermer">✕</button>${it.kind === 'track' ? trackDetailHTML(it.key) : ladderHTML(it.fam)}${foot}</div>`;
+    el.querySelectorAll('[data-pgc-ref]').forEach(b => { b.onclick = e => { e.stopPropagation(); const f = pgcRefs[+b.dataset.pgcRef]; pgcClose(); if (f) flightSheet(f); }; });
     el.querySelector('.pgc-close').onclick = e => { e.stopPropagation(); pgcClose(); };
     const pv = el.querySelector('.pgc-prev'); if (pv) pv.onclick = e => { e.stopPropagation(); pgcIndex--; pgcShow(); };
     el.querySelector('.pgc-close').focus({ preventScroll: true });
