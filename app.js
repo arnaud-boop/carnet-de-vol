@@ -4472,7 +4472,9 @@ function recapSlides(R) {
     <div class="rc-kicker">${esc(R.who)} · ${esc(R.rankName)}</div>
     <div class="rc-year">${R.Y}</div>
     <h1 class="rc-h">Ton année en vol</h1>
-    <p class="rc-p">Touche pour commencer</p>` });
+    <p class="rc-p rc-tapstart">Touche pour commencer</p>
+    <button type="button" class="rc-share rc-film-btn" data-rc-film>🎬 Mode film</button>
+    <p class="rc-film-note">Tout défile seul, sans boutons : lance l'enregistrement de l'écran, puis le film.</p>` });
   S.push({ kind: 'anim', dur: 7, bg: 'rc-bg-2', html: `
     <div class="rc-kicker">Cette année, tu as pris</div>
     <div class="rc-big"><span data-count="${R.n}">0</span></div><div class="rc-unit">vols</div>
@@ -4521,7 +4523,7 @@ function recapSlides(R) {
   // One chapter per trip with photos or videos: each picture or clip fills the screen, the trip's name on the first one.
   // The chapters are spread between the screens of figures (see below), in the order of the trips.
   const chapters = R.chapters.map(c => c.items.map((x, k) => ({
-    kind: 'anim', dur: x.kind === 'video' ? Math.min(15, Math.max(3, x.dur || 8)) : 4, bg: 'rc-bg-media', media: x, html: `
+    kind: 'anim', dur: x.kind === 'video' ? Math.min(30, Math.max(3, x.dur || 8)) : 4, bg: 'rc-bg-media', media: x, html: `
       <div class="rc-media${x.kind === 'photo' ? ' kb' + (k % 3) : ''}" data-media="${esc(x.id)}"></div>
       <div class="rc-media-cap${k ? ' small' : ''}"><div class="rc-kicker">${esc(formatDate(c.start))} → ${esc(formatDate(c.end))}</div>
         <h2 class="rc-h">${c.countries.map(cc => countryFlag(cc)).join(' ')} ${esc(c.title)}</h2></div>` })));
@@ -4575,17 +4577,23 @@ async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
     <button type="button" class="rc-close" aria-label="Fermer">✕</button>
     <div class="rc-stage"></div>
     <div class="rc-hint" aria-hidden="true">‹ toucher à gauche · à droite ›</div>`;
-  RC = { slides, i: -1, el, timer: null, started: 0, left: 0, paused: false, raf: 0, R, audio: null, muted: false };
+  // One video element for all the clips: once it has played after a touch, phones let it play with sound
+  const vid = document.createElement('video');
+  vid.className = 'rc-fit'; vid.playsInline = true; vid.setAttribute('playsinline', '');
+  RC = { slides, i: -1, el, timer: null, started: 0, left: 0, paused: false, raf: 0, R, audio: null, muted: false, film: false, vid, gain: null, ac: null };
+  // Load all photos and videos now, so the screens do not wait for them (in the film above all)
+  slides.forEach(sl => [sl.media, sl.bgItem].filter(Boolean).forEach(x => mediaURL(x).catch(() => {})));
   // Music: the file chosen in the album; it can only start with a touch (the browser's rule), so it starts at the first one
   const mus = album.music?.[carnet];
   if (mus?.path) {
+    RC.audio = new Audio(); RC.audio.loop = true;
     el.insertAdjacentHTML('beforeend', '<button type="button" class="rc-mute" aria-label="Couper la musique">🔊</button>');
-    mediaURL({ path: mus.path, kind: 'audio', type: mus.type }).then(url => { if (RC && RC.el === el) { RC.audio = new Audio(url); RC.audio.loop = true; RC.audio.volume = 0.8; } }).catch(() => {});
+    mediaURL({ path: mus.path, kind: 'audio', type: mus.type }).then(url => { if (RC && RC.el === el) RC.audio.src = url; }).catch(() => {});
     el.querySelector('.rc-mute').onclick = e => {
       e.stopPropagation();
       RC.muted = !RC.muted;
       e.currentTarget.textContent = RC.muted ? '🔇' : '🔊';
-      if (RC.audio) { if (RC.muted) RC.audio.pause(); else RC.audio.play().catch(() => {}); }
+      if (RC.muted) RC.audio.pause(); else recapMusic();
     };
   }
   el.classList.add('open');
@@ -4593,14 +4601,17 @@ async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
   el.querySelector('.rc-close').onclick = e => { e.stopPropagation(); closeRecap(); };
   let downAt = 0, held = false, holdT = null;
   el.onpointerdown = e => {
-    if (e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]')) return;
+    if (e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]') || e.target.closest('[data-rc-film]')) return;
     downAt = Date.now(); held = false;
     holdT = setTimeout(() => { held = true; recapPause(true); }, 350);
   };
   el.onpointerup = e => {
     if (e.target.closest('.rc-close') || e.target.closest('.rc-mute')) return;
     clearTimeout(holdT);
-    if (RC.audio && RC.audio.paused && !RC.muted && !held) RC.audio.play().catch(() => {});
+    if (e.target.closest('[data-rc-film]')) { recapFilm(); return; }
+    // A touch during the film stops the film mode: the buttons come back, the screens wait for a touch again
+    if (RC.film) { RC.film = false; RC.el.classList.remove('rc-film'); recapGo(RC.i); return; }
+    if (!held) recapMusic();
     if (e.target.closest('[data-rc-share]')) { recapShare(); return; }
     if (held) { recapPause(false); return; }
     const x = e.clientX / window.innerWidth;
@@ -4612,8 +4623,13 @@ async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
 function recapGo(i) {
   if (!RC) return;
   if (i < 0) i = 0;
-  if (i >= RC.slides.length) { closeRecap(); return; }
+  if (i >= RC.slides.length) {
+    // End of the film: the music fades out, the last screen stays
+    if (RC.film) { recapFade(0, 3); RC.film = false; setTimeout(() => RC?.el.classList.remove('rc-film'), 3500); return; }
+    closeRecap(); return;
+  }
   clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
+  RC.vid.pause();
   RC.i = i; RC.paused = false;
   const s = RC.slides[i];
   const bars = RC.el.querySelectorAll('.rc-bars b');
@@ -4629,9 +4645,11 @@ function recapGo(i) {
       const url = await mediaURL(x);
       if (!el.isConnected) return;
       if (x.kind === 'video') {
-        el.innerHTML = `<video class="rc-fit" src="${url}" muted playsinline autoplay ${s.media ? '' : 'loop'}></video>`;
-        const v = el.querySelector('video');
-        if (RC?.paused) v.pause();
+        // With sound if the browser allows it, and then the music fades out; muted otherwise, and the music goes on
+        const v = RC.vid;
+        v.src = url; v.currentTime = 0; v.muted = false;
+        el.innerHTML = ''; el.appendChild(v);
+        if (!RC.paused) v.play().then(() => { if (RC?.i === i && !v.muted) recapFade(0, 1.5); }).catch(() => { v.muted = true; v.play().catch(() => {}); });
       } else if (el.classList.contains('rc-media')) {
         // The whole photo, on a blurred and enlarged copy of itself: nothing is cut
         el.innerHTML = `<div class="rc-blur" style="background-image:url('${url}')"></div><img class="rc-fit" src="${url}" alt="">`;
@@ -4640,10 +4658,12 @@ function recapGo(i) {
     } catch (e) { /* missing file: the screen stays without it */ }
   });
   RC.el.classList.remove('paused');
+  if (s.media?.kind !== 'video') recapFade(RECAP_VOL, 1.5);
   const bar = bars[i];
-  if (s.kind === 'anim') {
-    requestAnimationFrame(() => { bar.style.transition = `width ${s.dur}s linear`; bar.style.width = '100%'; });
-    RC.left = s.dur * 1000; RC.started = performance.now();
+  if (recapTimed(s)) {
+    const dur = s.kind === 'anim' ? s.dur : (i === 0 ? 4 : i === RC.slides.length - 1 ? 8 : 6);
+    requestAnimationFrame(() => { bar.style.transition = `width ${dur}s linear`; bar.style.width = '100%'; });
+    RC.left = dur * 1000; RC.started = performance.now();
     RC.timer = setTimeout(() => recapGo(RC.i + 1), RC.left);
     recapCounters(stage);
   } else {
@@ -4674,11 +4694,12 @@ function recapCounters(stage) {
 function recapPause(on) {
   if (!RC) return;
   const s = RC.slides[RC.i];
-  if (s.kind !== 'anim' || RC.paused === on) return;
+  if (!recapTimed(s) || RC.paused === on) return;
   RC.paused = on;
   RC.el.classList.toggle('paused', on);
   RC.el.querySelectorAll('.rc-stage video').forEach(v => { if (on) v.pause(); else v.play().catch(() => {}); });
   if (RC.audio && !RC.muted) { if (on) RC.audio.pause(); else RC.audio.play().catch(() => {}); }
+  if (!RC.vid.isConnected) RC.vid.pause();
   const bar = RC.el.querySelectorAll('.rc-bars b')[RC.i];
   if (on) {
     clearTimeout(RC.timer);
@@ -4691,11 +4712,57 @@ function recapPause(on) {
     RC.timer = setTimeout(() => recapGo(RC.i + 1), Math.max(0, RC.left));
   }
 }
+const RECAP_VOL = 0.8;
+const recapTimed = s => s.kind === 'anim' || RC?.film;
+// Called during a touch: starts the music, and lets the clips play with sound later on (phones ask for a touch first)
+function recapMusic() {
+  if (!RC) return;
+  const v = RC.vid;
+  if (!v.dataset.unlocked) { v.dataset.unlocked = '1'; v.muted = false; v.play().catch(() => {}); v.pause(); }
+  const a = RC.audio;
+  if (!a || RC.muted) return;
+  // The volume goes through Web Audio: on the iPhone, it is the only way to make the music fade
+  if (!RC.gain) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      RC.ac = new AC();
+      const g = RC.ac.createGain(); g.gain.value = RECAP_VOL;
+      RC.ac.createMediaElementSource(a).connect(g).connect(RC.ac.destination);
+      RC.gain = g;
+    } catch (e) { a.volume = RECAP_VOL; }
+  }
+  RC.ac?.resume().catch(() => {});
+  if (a.paused) a.play().catch(() => {});
+}
+// The music goes smoothly to a volume (0 = silent) in some seconds
+function recapFade(to, sec) {
+  if (!RC?.audio) return;
+  if (RC.gain) {
+    const g = RC.gain.gain, now = RC.ac.currentTime;
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(to, now + sec);
+    return;
+  }
+  const a = RC.audio, from = a.volume, t0 = performance.now();
+  const step = t => { if (!RC || RC.audio !== a) return; const k = Math.min(1, (t - t0) / (sec * 1000)); a.volume = from + (to - from) * k; if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+// The film: every screen goes by on its own, without buttons or hints, for a screen recording
+function recapFilm() {
+  if (!RC) return;
+  recapMusic();
+  if (RC.audio) { RC.audio.currentTime = 0; if (RC.gain) RC.gain.gain.value = RECAP_VOL; }
+  RC.film = true;
+  RC.el.classList.add('rc-film');
+  recapGo(0);
+}
 function closeRecap() {
   if (!RC) return;
   clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
-  if (RC.audio) { RC.audio.pause(); RC.audio.src = ''; }
+  if (RC.audio) { RC.audio.pause(); RC.audio.removeAttribute('src'); }
+  RC.vid.pause(); RC.vid.removeAttribute('src');
+  RC.ac?.close().catch(() => {});
   RC.el.querySelector('.rc-mute')?.remove();
+  RC.el.classList.remove('rc-film');
   RC.el.classList.remove('open');
   document.body.style.overflow = '';
   RC = null;
