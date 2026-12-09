@@ -2918,6 +2918,27 @@ function allianceOf(airline, day) {
   const hit = a.find(([, from, to]) => (!from || day >= from) && (!to || day <= to));
   return hit ? hit[0] : '';
 }
+// The 10 busiest airports in the world by passengers, ACI World 2024 ranking (published in 2025)
+const GIANT_AIRPORTS = [['ATL', 'Atlanta'], ['DXB', 'Dubaï'], ['DFW', 'Dallas-Fort Worth'], ['HND', 'Tokyo Haneda'], ['LHR', 'Londres Heathrow'],
+  ['DEN', 'Denver'], ['IST', 'Istanbul'], ['ORD', 'Chicago O\'Hare'], ['DEL', 'New Delhi'], ['PVG', 'Shanghai Pudong']];
+// Capital city of each country (English names, as in the airport list); several when a country has more than one
+const CAPITAL_OF = Object.fromEntries(('AD:Andorra|AE:Abu Dhabi|AF:Kabul|AG:Saint John|AL:Tirana|AM:Yerevan|AO:Luanda|AR:Buenos Aires|AT:Vienna|AU:Canberra|AZ:Baku|'
+  + 'BA:Sarajevo|BB:Bridgetown|BD:Dhaka|BE:Brussels|BF:Ouagadougou|BG:Sofia|BH:Manama|BI:Gitega;Bujumbura|BJ:Porto-Novo;Cotonou|BN:Bandar Seri Begawan|BO:La Paz;Sucre|'
+  + 'BR:Brasília;Brasilia|BS:Nassau|BT:Thimphu;Paro|BW:Gaborone|BY:Minsk|BZ:Belmopan;Belize City|CA:Ottawa|CD:Kinshasa|CF:Bangui|CG:Brazzaville|CH:Bern|CI:Yamoussoukro|'
+  + 'CL:Santiago|CM:Yaoundé;Yaounde|CN:Beijing|CO:Bogotá;Bogota|CR:San José;San Jose|CU:Havana|CV:Praia|CY:Nicosia;Larnaca|CZ:Prague|DE:Berlin|DJ:Djibouti|DK:Copenhagen|'
+  + 'DM:Roseau|DO:Santo Domingo|DZ:Algiers|EC:Quito|EE:Tallinn|EG:Cairo|ER:Asmara|ES:Madrid|ET:Addis Ababa|FI:Helsinki|FJ:Suva;Nadi|FM:Palikir|FR:Paris|GA:Libreville|'
+  + 'GB:London|GD:St. George\'s;Saint George\'s|GE:Tbilisi|GH:Accra|GM:Banjul|GN:Conakry|GQ:Malabo|GR:Athens|GT:Guatemala City|GW:Bissau|GY:Georgetown|HN:Tegucigalpa|'
+  + 'HR:Zagreb|HT:Port-au-Prince|HU:Budapest|ID:Jakarta|IE:Dublin|IL:Jerusalem;Tel Aviv|IN:New Delhi;Delhi|IQ:Baghdad|IR:Tehran|IS:Reykjavík;Reykjavik|IT:Rome|JM:Kingston|'
+  + 'JO:Amman|JP:Tokyo|KE:Nairobi|KG:Bishkek|KH:Phnom Penh|KI:Tarawa|KM:Moroni|KN:Basseterre|KP:Pyongyang|KR:Seoul|KW:Kuwait City|KZ:Astana|LA:Vientiane|LB:Beirut|'
+  + 'LC:Castries|LI:Vaduz|LK:Sri Jayawardenepura Kotte;Colombo|LR:Monrovia|LS:Maseru|LT:Vilnius|LU:Luxembourg|LV:Riga|LY:Tripoli|MA:Rabat|MC:Monaco|MD:Chișinău;Chisinau|'
+  + 'ME:Podgorica|MG:Antananarivo|MH:Majuro|MK:Skopje|ML:Bamako|MM:Naypyidaw;Nay Pyi Taw|MN:Ulaanbaatar;Ulan Bator|MR:Nouakchott|MT:Valletta;Luqa|MU:Port Louis|'
+  + 'MV:Malé;Male|MW:Lilongwe|MX:Mexico City|MY:Kuala Lumpur|MZ:Maputo|NA:Windhoek|NE:Niamey|NG:Abuja|NI:Managua|NL:Amsterdam|NO:Oslo|NP:Kathmandu|NR:Yaren|NZ:Wellington|'
+  + 'OM:Muscat|PA:Panama City|PE:Lima|PG:Port Moresby|PH:Manila|PK:Islamabad|PL:Warsaw|PT:Lisbon|PW:Ngerulmud;Koror|PY:Asunción;Asuncion|QA:Doha|RO:Bucharest|'
+  + 'RS:Belgrade|RU:Moscow|RW:Kigali|SA:Riyadh|SB:Honiara|SC:Victoria;Mahé|SD:Khartoum|SE:Stockholm|SG:Singapore|SI:Ljubljana|SK:Bratislava|SL:Freetown|SM:San Marino|'
+  + 'SN:Dakar|SO:Mogadishu|SR:Paramaribo|SS:Juba|ST:São Tomé;Sao Tome|SV:San Salvador|SY:Damascus|SZ:Mbabane;Lobamba;Manzini|TD:N\'Djamena|TG:Lomé;Lome|TH:Bangkok|'
+  + 'TJ:Dushanbe|TL:Dili|TM:Ashgabat|TN:Tunis|TO:Nuku\'alofa|TR:Ankara|TT:Port of Spain|TV:Funafuti|TW:Taipei|TZ:Dodoma;Dar es Salaam|UA:Kyiv;Kiev|UG:Kampala;Entebbe|'
+  + 'US:Washington|UY:Montevideo|UZ:Tashkent|VA:Vatican City|VC:Kingstown|VE:Caracas|VN:Hanoi|VU:Port Vila|WS:Apia|YE:Sana\'a;Sanaa|ZA:Pretoria;Cape Town;Bloemfontein|'
+  + 'ZM:Lusaka|ZW:Harare').split('|').map(x => { const [cc, names] = x.split(':'); return [cc, names.replace(/;/g, '|')]; }));
 // Aircraft collections: the current ranges of the big makers, four-engine jets, types near retirement, propellers, light aircraft
 const AC_RANGES = [
   { k: 'airbus', name: 'Gamme Airbus', items: [['A220', /A220|BCS[13]|CS[13]00/], ['famille A320', /A31[89]|A32[01]/], ['A330', /A33\d/], ['A340', /A34\d/], ['A350', /A35\d/], ['A380', /A38\d/]] },
@@ -2973,9 +2994,9 @@ function progression() {
     [l.a, l.b].forEach(c => { if (AIRPORTS[c]) run.airports.add(c); const cc = AIRPORTS[c]?.country; if (visitedCC.has(cc)) { run.countries.add(cc); if (contOf(cc)) run.continents.add(contOf(cc)); } });
   });
   const crossed = {};   // family -> [flight crossing step i]
-  const DIST_MARKS = [[40075, '🌍', 'Un tour de la Terre'], [200375, '🌍', 'Cinq tours de la Terre'], [384400, '🌕', 'Distance Terre-Lune'],
-    [400750, '🌍', 'Dix tours de la Terre'], [768800, '🌕', 'Aller-retour vers la Lune'], [1000000, '💫', 'Un million de km'],
-    [2 * 384400 * 1.5, '🌕', 'Trois fois la distance de la Lune']];
+  const DIST_MARKS = [[40075, '🌍', 'Un tour de la Terre', '1 tour'], [200375, '🌍', 'Cinq tours de la Terre', '5 tours'], [384400, '🌕', 'Distance Terre-Lune', 'Lune'],
+    [400750, '🌍', 'Dix tours de la Terre', '10 tours'], [768800, '🌕', 'Aller-retour vers la Lune', 'Lune A/R'], [1000000, '💫', 'Un million de km', '1 M km'],
+    [2 * 384400 * 1.5, '🌕', 'Trois fois la distance de la Lune', '3 × Lune'], [2000000, '💫', 'Deux millions de km', '2 M km']];
   const distHit = [];
   const val = () => ({ flights: run.flights, km: run.km, hours: run.hours, long: run.long, airports: run.airports.size, countries: run.countries.size, continents: run.continents.size });
   PG_FAMILIES.forEach(F => { crossed[F.k] = F.steps.map(s => (val()[F.k] >= s ? null : undefined)); });   // null: already reached by undated flights
@@ -3022,54 +3043,148 @@ function progression() {
   };
   const ultimate = rankIdx === PG_RANKS.length - 1 && roseLevel === 5;
 
-  // ── Trophies ──
-  const trophies = [];
+  // ── Achievements ──
+  // Most of them come in series ("tracks"): tiers of one count (flights, airports, a shuttle…) or the items of a collection
+  // (a range of aircraft, the alliances…). The others are single cards (firsts, remarkable flights, records).
+  const trophies = [], locked = [], tracks = [];
+  const T_n = T.n, T_km = T.km;
   // Undated Excel flights are short ones (Algiers, Geneva, Oslo): they cannot change a first or a record. Only a remembered
-  // flight (its day unknown) makes those approximate; milestones and shuttles pass approxOf explicitly.
+  // flight (its day unknown) makes those approximate; milestones, counts and shuttles pass approxOf explicitly.
   const trophy = (group, icon, title, sub, f, approx = !!(hist && f?.memory)) => {
     const t = { group, icon, title, sub, f, approx };
     trophies.push(t);
     if (f) addBadge(f, { icon, title, sub, approx });
     return t;
   };
-  // Milestones: the first flight, every 50 flights, the distances
-  if (ordered[0]) trophy('Jalons', '🛫', 'Premier vol', 'le tout premier du carnet', ordered[0], false);
-  const anchors = Object.fromEntries((milestones || []).map(m => [m.n, flights.find(f => f.id === m.id)]).filter(([, f]) => f));
-  [50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000].forEach(n => {
-    if (n > T.n) return;
-    if (anchors[n]) { trophy('Jalons', '🏅', `${n}e vol`, 'compté par Arnaud', anchors[n], false); return; }
-    const f = ordered[n - 1 - nLoose];
-    if (f) trophy('Jalons', '🏅', `${n}e vol`, nLoose && approxOf(f) ? `à quelques vols près (${plural(nLoose, 'vol', 'vols')} sans date)` : 'dans l\'ordre du carnet', f, approxOf(f));
-  });
-  distHit.forEach(({ m, icon, title, f }) => trophy('Jalons', icon, title, `${fmtInt(m)} km au total`, f, approxOf(f)));
-
-  // Firsts
+  const when = f => (f ? f.date || f.sortDate || '' : '');
+  // A track: tiers in order; each reached tier is also an achievement (title), with the flight that reached it
+  const newTrack = (group, icon, name, desc) => { const T = { group, icon, name, desc, tiers: [], value: '' }; tracks.push(T); return T; };
+  const reached = (T, label, title, sub, f, approx) => { const t = trophy(T.group, T.icon, title, sub, f, approx); t.track = T; T.tiers.push({ label, done: true, t }); };
+  const ahead = (T, label, sub) => T.tiers.push({ label, done: false, sub });
+  // A count reached step by step over the flights (in time order, the undated Excel flights first)
+  const countTrack = (T, steps, value, crossings, titleOf, subOf, approxFn = approxOf) => {
+    T.value = value;
+    steps.forEach((n, i) => {
+      if (value >= n) reached(T, fmtInt(n), titleOf(n), subOf(n), crossings[i] || null, approxFn(crossings[i]));
+      else ahead(T, fmtInt(n), `encore ${fmtInt(n - value)}`);
+    });
+  };
+  const crossingsOf = (steps, start, list, inc) => {   // the flight where a running count reaches each step
+    const out = steps.map(() => null);
+    let v = start;
+    list.forEach(f => { const before = v; v += inc(f); steps.forEach((n, i) => { if (!out[i] && before < n && v >= n) out[i] = f; }); });
+    return out;
+  };
   const lat = c => AIRPORTS[c]?.lat ?? 0, lon = c => AIRPORTS[c]?.lon ?? 0;
-  const locked = [];   // achievements not unlocked yet, shown greyed in their group with what is missing
+
+  // ── Jalons: the big numbers ──
+  {
+    const T = newTrack('Jalons', '✈️', 'Nombre de vols', 'le 1er, puis tous les 50 vols');
+    const anchors = Object.fromEntries((milestones || []).map(m => [m.n, flights.find(f => f.id === m.id)]).filter(([, f]) => f));
+    const NS = [1, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000];
+    NS.filter((n, i) => n <= T_n || NS[i - 1] <= T_n || i === 0).forEach(n => {
+      if (n > T_n) { ahead(T, n === 1 ? '1er' : `${n}e`, `encore ${plural(n - T_n, 'vol', 'vols')}`); return; }
+      if (n === 1) { if (ordered[0]) reached(T, '1er', 'Premier vol', 'le tout premier du carnet', ordered[0], false); return; }
+      if (anchors[n]) { reached(T, `${n}e`, `${n}e vol`, 'compté par Arnaud', anchors[n], false); return; }
+      const f = ordered[n - 1 - nLoose];
+      reached(T, `${n}e`, `${n}e vol`, nLoose && approxOf(f) ? `à quelques vols près (${plural(nLoose, 'vol', 'vols')} sans date)` : 'dans l\'ordre du carnet', f || null, approxOf(f));
+    });
+    T.value = `${fmtInt(T_n)} vols`;
+  }
+  {
+    const T = newTrack('Jalons', '🌍', 'Distance', 'de la Terre à la Lune');
+    DIST_MARKS.forEach(([m, icon, title, short]) => {
+      const hit = distHit.find(x => x.m === m);
+      if (T_km >= m) reached(T, short, title, `${fmtInt(m)} km au total`, hit?.f || null, approxOf(hit?.f));
+      else ahead(T, short, `encore ${fmtInt(m - T_km)} km`);
+    });
+    T.value = `${fmtInt(T_km)} km`;
+  }
+  {
+    const T = newTrack('Jalons', '🛬', 'Aéroports', 'chaque nouvel aéroport du carnet');
+    const steps = [25, 50, 75, 100, 150, 200, 250];
+    const seen = new Set(), looseAps = new Set();
+    loose.forEach(({ l }) => [l.a, l.b].forEach(c => { if (AIRPORTS[c]) looseAps.add(c); }));
+    looseAps.forEach(c => seen.add(c));
+    const cross = crossingsOf(steps, seen.size, ordered, f => [f.from, f.to].filter(c => AIRPORTS[c] && !seen.has(c) && seen.add(c)).length);
+    countTrack(T, steps, aps.length, cross, n => `${n}e aéroport`, () => 'un aéroport jamais vu avant');
+    T.value = `${fmtInt(aps.length)} aéroports`;
+  }
+
+  // ── Géographie: where the wheels touched ──
+  {
+    const T = newTrack('Géographie', '🏙', 'Les géants', 'les 10 aéroports les plus fréquentés du monde (ACI, 2024)');
+    T.items = true;
+    GIANT_AIRPORTS.forEach(([code, name]) => {
+      const f = ordered.find(x => x.from === code || x.to === code);
+      if (f) reached(T, code, `Géant : ${name}`, `${code}, parmi les 10 aéroports les plus fréquentés du monde`, f); else ahead(T, code, name);
+    });
+    T.value = `${T.tiers.filter(x => x.done).length} sur ${GIANT_AIRPORTS.length}`;
+  }
+  {
+    const T = newTrack('Géographie', '🏛', 'Capitales', 'les aéroports d\'une capitale');
+    const isCap = c => { const cc = AIRPORTS[c]?.country, cap = CAPITAL_OF[cc]; return !!cap && cap.split('|').some(x => norm(city(c)).startsWith(norm(x))); };
+    const caps = new Set();
+    const cross = crossingsOf([10, 25, 50, 75], 0, ordered, f => [f.from, f.to].filter(c => isCap(c) && !caps.has(city(c)) && caps.add(city(c))).length);
+    aps.filter(isCap).forEach(c => caps.add(city(c)));
+    countTrack(T, [10, 25, 50, 75], caps.size, cross, n => `${n} capitales`, n => `${n} capitales différentes`);
+    T.value = `${caps.size} capitales`;
+  }
+  {
+    const T = newTrack('Géographie', '🏠', 'Mon aéroport', 'les passages par l\'aéroport de la ville où tu habites');
+    const homeCity = d => { const h = [...homes].reverse().find(x => x.from <= d) || homes[0]; return h ? city(h.airport) : city(homeAirport()); };
+    const isHome = f => { const hc = homeCity(when(f).replace(/-99$/, '-15')); return city(f.from) === hc || city(f.to) === hc; };
+    const steps = [50, 100, 250, 500];
+    const cross = crossingsOf(steps, 0, ordered, f => (isHome(f) ? 1 : 0));
+    const v = ordered.filter(isHome).length;
+    countTrack(T, steps, v, cross, n => `${n} passages à la maison`, n => `${n} vols au départ ou à l'arrivée de chez toi`);
+    T.value = `${fmtInt(v)} passages`;
+  }
+  {
+    const T = newTrack('Géographie', '🧭', 'Hémisphères et grandes lignes', 'les quatre hémisphères, l\'équateur, les tropiques et la ligne de changement de date');
+    T.items = true;
+    const cross = (a, b, v) => (lat(a) - v) * (lat(b) - v) < 0;
+    [['Nord', f => lat(f.from) > 0 || lat(f.to) > 0], ['Sud', f => lat(f.from) < 0 || lat(f.to) < 0], ['Est', f => lon(f.from) > 0 || lon(f.to) > 0],
+     ['Ouest', f => lon(f.from) < 0 || lon(f.to) < 0], ['Équateur', f => cross(f.from, f.to, 0)], ['Tropique du Cancer', f => cross(f.from, f.to, 23.44)],
+     ['Tropique du Capricorne', f => cross(f.from, f.to, -23.44)], ['Changement de date', f => Math.abs(lon(f.from) - lon(f.to)) > 180]]
+      .forEach(([label, test]) => { const f = ordered.find(test); if (f) reached(T, label, label === 'Équateur' ? 'Traversée de l\'équateur' : label === 'Changement de date' ? 'Ligne de changement de date' : `Hémisphère ou ligne : ${label}`, 'la première fois', f); else ahead(T, label, 'pas encore'); });
+    T.value = `${T.tiers.filter(x => x.done).length} sur 8`;
+  }
+  {
+    const T = newTrack('Géographie', '🗺', 'Continents', 'le premier vol sur chaque continent');
+    T.items = true;
+    const firstC = {};
+    ordered.forEach(f => [f.from, f.to].forEach(c => { const ct = contOf(AIRPORTS[c]?.country); if (ct && !firstC[ct]) firstC[ct] = f; }));
+    ['Europe', 'Asie', 'Afrique', 'Amérique du Nord', 'Amérique du Sud', 'Océanie', 'Antarctique'].forEach(ct => {
+      if (firstC[ct]) reached(T, ct, `Premier vol : ${ct}`, 'le premier vol sur ce continent', firstC[ct]); else ahead(T, ct, 'pas encore');
+    });
+    T.value = `${Object.keys(firstC).length} sur 7`;
+  }
+
+  // ── Premières fois ──
   const firstOf = (test, icon, title, sub) => { const f = ordered.find(test); if (f) trophy('Premières fois', icon, title, sub, f); else locked.push({ group: 'Premières fois', icon, title, sub, pct: 0 }); };
   firstOf(f => (f.distKm || 0) >= LONG_HAUL_KM, '🌙', 'Premier long-courrier', `${fmtInt(LONG_HAUL_KM)} km ou plus`);
   firstOf(f => (f.distKm || 0) >= 10000, '🚀', 'Plus de 10,000 km', 'le premier vol aussi long');
-  firstOf(f => lat(f.from) * lat(f.to) < 0, '🧭', 'Traversée de l\'équateur', 'la première fois');
-  firstOf(f => Math.abs(lon(f.from) - lon(f.to)) > 180, '📅', 'Ligne de changement de date', 'la première fois');
-  firstOf(f => f.from === f.to, '🔄', 'Premier vol en boucle', 'départ et arrivée au même endroit');
-  firstOf(f => /A38\d/.test(f.aircraftType || ''), '🐳', 'Premier A380', 'le plus gros avion de ligne');
-  firstOf(f => /\b787/.test(f.aircraftType || ''), '✨', 'Premier 787', 'le Dreamliner');
+  firstOf(f => (f.distKm || 0) >= 12000, '🛰', 'Ultra long-courrier', '12,000 km ou plus d\'un coup');
+  firstOf(f => /A34\d|A38\d|\b747/.test(f.aircraftType || ''), '✈️', 'Premier quadriréacteur', 'un avion à quatre moteurs');
   firstOf(f => AC_LIGHT.test(f.aircraftType || ''), '🛩', 'Petit avion', 'un avion léger');
   firstOf(f => AC_PROP.test(f.aircraftType || ''), '🌀', 'Hélices', 'un avion de ligne à hélices');
-  const seenCont = new Set();
-  ordered.forEach(f => [f.from, f.to].forEach(c => {
-    const ct = contOf(AIRPORTS[c]?.country);
-    if (ct && !seenCont.has(ct)) { seenCont.add(ct); if (ct !== contOf(AIRPORTS[homeAirport()]?.country) || seenCont.size > 1) trophy('Premières fois', '🗺', `Premier vol : ${ct}`, AIRPORTS[c] ? city(c) : c, f); }
-  }));
-  const seenWho = new Set();
-  ordered.forEach(f => (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && !/^seule?$/i.test(p)).forEach(p => {
-    if (!seenWho.has(p)) { seenWho.add(p); trophy('Premières fois', '👥', `Premier vol avec ${p}`, 'ensemble pour la première fois', f); }
-  }));
+  {
+    const T = newTrack('Premières fois', '🛫', 'Premières fois en avion', 'le premier vol sur chaque grand type d\'avion de ligne');
+    T.items = true;
+    [['747', /\b747/], ['A380', /A38\d/], ['A350', /A35\d/], ['787', /\b787/], ['777', /\b777/], ['A340', /A34\d/], ['A330', /A33\d/], ['767', /\b767/],
+     ['757', /\b757/], ['737', /\b737/], ['A320', /A31[89]|A32[01]/], ['A220', /A220|BCS[13]|CS[13]00/], ['E-Jet', /E-?1[79]\d/], ['ATR', /ATR/]].forEach(([label, re]) => {
+      const f = ordered.find(x => re.test(x.aircraftType || ''));
+      if (f) reached(T, label, `Premier ${label}`, 'la première fois sur ce type d\'avion', f); else ahead(T, label, 'pas encore');
+    });
+    T.value = `${T.tiers.filter(x => x.done).length} sur ${T.tiers.length}`;
+  }
 
-  // Historic flights (written in the data)
-  ordered.filter(f => f.historic).forEach(f => trophy('Vols historiques', '🏛', f.historic, 'un vol entré dans l\'histoire', f, false));
+  // ── Vols remarquables (written in the data): one card per story, even when it took two flights ──
+  const seenStory = new Set();
+  ordered.filter(f => f.historic).forEach(f => { if (!seenStory.has(f.historic)) { seenStory.add(f.historic); trophy('Vols remarquables', '⭐', f.historic, 'un vol à part', f, false); } });
 
-  // Records
+  // ── Records ──
   const real = ordered.filter(f => f.from !== f.to && (f.distKm || 0) > 0);
   if (real.length) {
     const far = real.reduce((a, b) => (b.distKm > a.distKm ? b : a)), near = real.reduce((a, b) => (b.distKm < a.distKm ? b : a));
@@ -3082,55 +3197,59 @@ function progression() {
     trophy('Records', '⬇️', 'Le plus au sud', `${city(sc)}, ${Math.abs(lat(sc)).toFixed(1)}° ${lat(sc) < 0 ? 'S' : 'N'}`, south);
   }
 
-  // Aircraft collections
+  // ── Avions: collections ──
   const types = ordered.filter(f => f.aircraftType);
   const firstType = re => types.find(f => re.test(f.aircraftType));
   const collections = [];
-  const collect = (icon, name, items, needed, sub) => {
-    const got = items.map(([label, re]) => ({ label, f: firstType(re) }));
-    const have = got.filter(x => x.f);
+  const latest = list => list.slice().sort((a, b) => when(a).localeCompare(when(b))).pop();
+  const collect = (group, icon, name, items, needed, sub) => {
+    const T = newTrack(group, icon, name, sub);
+    T.items = true;
+    const got = items.map(([label, x]) => ({ label, f: x instanceof RegExp ? firstType(x) : x }));
+    got.forEach(g => (g.f ? T.tiers.push({ label: g.label, done: true, f: g.f }) : ahead(T, g.label, 'pas encore')));
+    const have = got.filter(g => g.f);
     const done = have.length >= needed;
-    // The flight that completed it: the latest of the first flights needed
-    const last = done ? have.map(x => x.f).sort((a, b) => ((a.sortDate || a.date) > (b.sortDate || b.date) ? 1 : -1))[needed - 1] : null;
-    collections.push({ group: 'Avions', icon, name, sub, have: have.length, needed, total: items.length, missing: got.filter(x => !x.f).map(x => x.label), done });
-    if (done) trophy('Avions', icon, name, sub, last);
+    collections.push({ group, icon, name, sub, have: have.length, needed, total: items.length, missing: got.filter(g => !g.f).map(g => g.label), done });
+    if (done) { const t = trophy(group, icon, name, sub, have.map(g => g.f).sort((a, b) => when(a).localeCompare(when(b)))[needed - 1]); t.track = T; T.complete = t; }
+    T.value = needed < items.length ? `${have.length} sur ${items.length}, objectif ${needed}` : `${have.length} sur ${needed}`;
   };
-  AC_RANGES.forEach(R => collect('🧩', R.name, R.items, R.items.length, 'toute la gamme actuelle'));
-  collect('✈️', 'Quatre moteurs', AC_FOUR, AC_FOUR.length, 'A340, A380 et 747');
-  collect('🕰', 'Avant qu\'ils disparaissent', AC_RETIRING, 3, 'trois types en fin de carrière');
+  AC_RANGES.forEach(R => collect('Avions', '🧩', R.name, R.items, R.items.length, 'toute la gamme actuelle'));
+  collect('Avions', '✈️', 'Quatre moteurs', AC_FOUR, AC_FOUR.length, 'A340, A380 et 747');
+  collect('Avions', '🕰', 'Avant qu\'ils disparaissent', AC_RETIRING, 3, 'trois types en fin de carrière');
   const makers = [...new Set(types.map(f => f.aircraftType.split(' ')[0]))];
-  [5, 7].forEach(n => collections.push({ group: 'Avions', icon: '🏭', name: `${n} constructeurs`, sub: 'des avions de constructeurs différents', have: makers.length, needed: n, total: n, missing: [], done: makers.length >= n }));
-  makers.length >= 5 && trophy('Avions', '🏭', `${makers.length >= 7 ? 7 : 5} constructeurs`, makers.join(', '), null);
-  const byReg = {};
-  types.concat(ordered.filter(f => f.registration && !f.aircraftType)).forEach(f => {
-    if (!f.registration || AC_LIGHT.test(f.aircraftType || '')) return;
-    (byReg[f.registration] = byReg[f.registration] || []).push(f);
-  });
-  const again = Object.entries(byReg).filter(([, l]) => l.length >= 2);
-  if (again.length) {
-    const f = again.map(([, l]) => l[1]).sort((a, b) => a.date.localeCompare(b.date))[0];
-    trophy('Avions', '🔁', 'Retrouvailles', `le même avion deux fois (${f.registration})`, f);
-    const thrice = again.filter(([, l]) => l.length >= 3);
-    if (thrice.length) { const g = thrice.map(([, l]) => l[2]).sort((a, b) => a.date.localeCompare(b.date))[0]; trophy('Avions', '🔁', 'Vieux amis', `le même avion trois fois (${g.registration})`, g); }
+  {
+    const T = newTrack('Avions', '🏭', 'Constructeurs', 'des avions de constructeurs différents');
+    const seenM = new Set();
+    const cross = crossingsOf([3, 5, 7, 9], 0, types, f => { const m = f.aircraftType.split(' ')[0]; return seenM.has(m) ? 0 : (seenM.add(m), 1); });
+    countTrack(T, [3, 5, 7, 9], makers.length, cross, n => `${n} constructeurs`, () => makers.join(', '), () => false);
+    T.value = makers.join(', ');
+  }
+  {
+    const T = newTrack('Avions', '🔁', 'Retrouvailles', 'reprendre le même avion (même immatriculation)');
+    const byReg = {};
+    types.concat(ordered.filter(f => f.registration && !f.aircraftType)).forEach(f => {
+      if (!f.registration || AC_LIGHT.test(f.aircraftType || '')) return;
+      (byReg[f.registration] = byReg[f.registration] || []).push(f);
+    });
+    [[2, 'Retrouvailles', 'deux fois'], [3, 'Vieux amis', 'trois fois'], [5, 'Habitué de la cabine', 'cinq fois']].forEach(([k, title, word]) => {
+      const list = Object.values(byReg).filter(l => l.length >= k).map(l => l[k - 1]).sort((a, b) => a.date.localeCompare(b.date));
+      if (list.length) reached(T, `${k}×`, title, `le même avion ${word} (${list[0].registration})`, list[0]); else ahead(T, `${k}×`, `le même avion ${word}`);
+    });
+    T.value = `${plural(Object.values(byReg).filter(l => l.length >= 2).length, 'avion repris', 'avions repris')}`;
   }
 
-  // Airlines: the three alliances, and an airline from every inhabited continent
+  // ── Compagnies ──
   const ally = {}, airCont = {};
   ordered.forEach(f => {
-    const day = f.date || f.sortDate || '';
-    const a = allianceOf(f.airline, day);
+    const a = allianceOf(f.airline, f.date || f.sortDate || '');
     if (a && !ally[a]) ally[a] = f;
     const ct = contOf(AIRLINE_INFO[f.airline]?.[0]);
     if (ct && ct !== 'Antarctique' && !airCont[ct]) airCont[ct] = f;
   });
-  const ALL3 = ['SkyTeam', 'Star Alliance', 'oneworld'];
-  collections.push({ group: 'Compagnies', icon: '🤝', name: 'Trois alliances', sub: 'SkyTeam, Star Alliance et oneworld', have: ALL3.filter(a => ally[a]).length, needed: 3, total: 3, missing: ALL3.filter(a => !ally[a]), done: ALL3.every(a => ally[a]) });
-  if (ALL3.every(a => ally[a])) trophy('Compagnies', '🤝', 'Trois alliances', 'SkyTeam, Star Alliance et oneworld', ALL3.map(a => ally[a]).sort((a, b) => (a.sortDate || a.date).localeCompare(b.sortDate || b.date))[2]);
-  const CONTS6 = ['Europe', 'Asie', 'Afrique', 'Amérique du Nord', 'Amérique du Sud', 'Océanie'];
-  collections.push({ group: 'Compagnies', icon: '🌐', name: 'Une compagnie par continent', sub: 'six continents, six compagnies', have: CONTS6.filter(c => airCont[c]).length, needed: 6, total: 6, missing: CONTS6.filter(c => !airCont[c]), done: CONTS6.every(c => airCont[c]) });
-  if (CONTS6.every(c => airCont[c])) trophy('Compagnies', '🌐', 'Une compagnie par continent', 'six continents, six compagnies', CONTS6.map(c => airCont[c]).sort((a, b) => (a.sortDate || a.date).localeCompare(b.sortDate || b.date))[5]);
+  collect('Compagnies', '🤝', 'Trois alliances', ['SkyTeam', 'Star Alliance', 'oneworld'].map(a => [a, ally[a] || null]), 3, 'SkyTeam, Star Alliance et oneworld');
+  collect('Compagnies', '🌐', 'Une compagnie par continent', ['Europe', 'Asie', 'Afrique', 'Amérique du Nord', 'Amérique du Sud', 'Océanie'].map(c => [c, airCont[c] || null]), 6, 'six continents, six compagnies');
 
-  // Shuttles: two cities linked 10, 25, 50 or 100 times (all their airports together: Paris CDG and Orly)
+  // ── Navettes: two cities linked again and again (all their airports together: Paris CDG and Orly) ──
   const SHUTTLE = [10, 25, 50, 100];
   const shuttles = [];
   const cityKey = (a, b) => [city(a), city(b)].sort().join(' ↔ ');
@@ -3141,25 +3260,94 @@ function progression() {
     const p = pairs[k] = pairs[k] || { k, n: 0, lo: 0 };
     p.n += l.n; p.lo += loose.find(x => x.l.key === l.key)?.n || 0;
   });
-  Object.values(pairs).forEach(p => {
+  Object.values(pairs).filter(p => p.n >= 5).sort((a, b) => b.n - a.n).forEach(p => {
+    const T = newTrack('Navettes', '🔁', p.k, 'aller et retour comptés ensemble');
     const mine = ordered.filter(f => f.from !== f.to && cityKey(f.from, f.to) === p.k);
     SHUTTLE.forEach(t => {
-      if (p.n < t) return;
-      const f = mine[t - 1 - p.lo] || null;
-      trophy('Navettes', '🔁', `${p.k} : ${t} vols`, p.lo ? `à quelques vols près (${plural(p.lo, 'vol', 'vols')} sans date)` : 'aller et retour comptés ensemble', f, p.lo > 0 || approxOf(f));
+      if (p.n >= t) { const f = mine[t - 1 - p.lo] || null; reached(T, String(t), `${p.k} : ${t} vols`, p.lo ? `à quelques vols près (${plural(p.lo, 'vol', 'vols')} sans date)` : 'aller et retour comptés ensemble', f, p.lo > 0 || approxOf(f)); }
+      else ahead(T, String(t), `encore ${p.n < t ? t - p.n : 0}`);
     });
+    T.value = `${p.n} vols`;
     const next = SHUTTLE.find(t => t > p.n);
-    if (next && p.n >= 5) shuttles.push({ k: p.k, n: p.n, next });
+    if (next) shuttles.push({ k: p.k, n: p.n, next });
   });
 
-  // ── Locked achievements, in their group ──
-  const nextN = [50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000].find(n => n > T.n);
-  if (nextN) locked.push({ group: 'Jalons', icon: '🏅', title: `${nextN}e vol`, sub: `${fmtInt(T.n)} sur ${fmtInt(nextN)}, encore ${plural(nextN - T.n, 'vol', 'vols')}`, pct: T.n / nextN });
-  const nextKm = DIST_MARKS.find(([m]) => m > T.km);
-  if (nextKm) locked.push({ group: 'Jalons', icon: nextKm[1], title: nextKm[2], sub: `${fmtInt(nextKm[0])} km au total, encore ${fmtInt(nextKm[0] - T.km)} km`, pct: T.km / nextKm[0] });
-  collections.filter(c => !c.done).forEach(c => locked.push({ group: c.group, icon: c.icon, title: c.name,
-    sub: `${c.have} sur ${c.needed}${c.missing.length && c.missing.length <= 3 ? `, il manque : ${c.missing.join(', ')}` : ''}`, pct: c.have / c.needed }));
-  shuttles.sort((a, b) => b.n / b.next - a.n / a.next).forEach(x => locked.push({ group: 'Navettes', icon: '🔁', title: `${x.k} : ${x.next} vols`, sub: `${x.n} sur ${x.next}, encore ${x.next - x.n}`, pct: x.n / x.next }));
+  // ── Séries: the time that passes ──
+  const yearOf = f => Number(String(f.date || f.year || '').slice(0, 4)) || 0;
+  const thisYear = Number(todayISO().slice(0, 4));
+  {
+    // Years in a row with at least one flight, up to this year (or last year, if this one has none yet)
+    const T = newTrack('Séries', '📅', 'Années de suite', 'au moins un vol chaque année, sans interruption');
+    const years = new Set(ordered.map(yearOf).filter(Boolean));
+    let end = years.has(thisYear) ? thisYear : thisYear - 1, start = end;
+    while (years.has(start - 1)) start--;
+    const run = years.has(end) ? end - start + 1 : 0;
+    [5, 10, 15, 20, 25, 30, 40].forEach(n => {
+      if (run >= n) { const y = start + n - 1; const f = ordered.find(x => yearOf(x) === y); reached(T, `${n} ans`, `${n} années de suite`, `de ${start} à ${y}`, f, !!f?.memory); }
+      else ahead(T, `${n} ans`, `en ${start + n - 1}`);
+    });
+    T.value = run ? `${run} ans, depuis ${start}` : 'pas cette année';
+  }
+  {
+    const T = newTrack('Séries', '🏆', 'Grosse année', 'le plus de vols en une seule année');
+    const byY = {};
+    ordered.forEach(f => { const y = yearOf(f); if (y) (byY[y] = byY[y] || []).push(f); });
+    const best = Object.entries(byY).sort((a, b) => b[1].length - a[1].length)[0];
+    [10, 20, 30, 40, 50].forEach(n => {
+      const firstY = Object.keys(byY).sort().find(y => byY[y].length >= n);
+      if (firstY) reached(T, String(n), `${n} vols en un an`, `en ${firstY}`, byY[firstY][n - 1], !!byY[firstY][n - 1]?.memory); else ahead(T, String(n), `ton record : ${best ? best[1].length : 0}`);
+    });
+    T.value = best ? `record : ${best[1].length} vols en ${best[0]}${byY[thisYear] ? ` · ${thisYear} : ${byY[thisYear].length}` : ''}` : '';
+  }
+  {
+    const T = newTrack('Séries', '🗓', 'Douze mois', 'avoir volé chaque mois de l\'année, toutes années confondues');
+    T.items = true;
+    const MO = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
+    const dated2 = ordered.filter(f => f.date);
+    MO.forEach((m, i) => { const f = dated2.find(x => +x.date.slice(5, 7) === i + 1); if (f) T.tiers.push({ label: m, done: true, f }); else ahead(T, m, 'pas encore'); });
+    const doneM = T.tiers.filter(x => x.done);
+    if (doneM.length === 12) { const t = trophy('Séries', '🗓', 'Douze mois', 'un vol dans chacun des douze mois', latest(doneM.map(x => x.f))); t.track = T; T.complete = t; }
+    T.value = `${doneM.length} sur 12`;
+  }
+  {
+    const T = newTrack('Séries', '📆', 'Sept jours', 'avoir volé chaque jour de la semaine');
+    T.items = true;
+    const DAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+    const dated2 = ordered.filter(f => f.date);
+    DAYS.forEach((d, i) => { const f = dated2.find(x => (new Date(x.date + 'T12:00:00Z').getUTCDay() + 6) % 7 === i); if (f) T.tiers.push({ label: d, done: true, f }); else ahead(T, d, 'pas encore'); });
+    const doneD = T.tiers.filter(x => x.done);
+    if (doneD.length === 7) { const t = trophy('Séries', '📆', 'Sept jours', 'un vol chaque jour de la semaine', latest(doneD.map(x => x.f))); t.track = T; T.complete = t; }
+    T.value = `${doneD.length} sur 7`;
+  }
+  {
+    const T = newTrack('Séries', '🌃', 'Vols de nuit', 'décollage entre 22 h et 5 h, heure locale');
+    const isNight = f => { const t = f.departureTime || f.schedDep; if (!t) return false; const h = +t.slice(0, 2); return h >= 22 || h < 5; };
+    const night = ordered.filter(f => f.date && isNight(f));
+    const steps = [5, 10, 25, 50, 100];
+    countTrack(T, steps, night.length, steps.map(n => night[n - 1] || null), n => `${n} vols de nuit`, () => 'décollage entre 22 h et 5 h', () => false);
+    T.value = `${night.length} vols de nuit`;
+  }
+  {
+    const T = newTrack('Séries', '🕰', 'Décennies', 'avoir volé dans chaque décennie');
+    T.items = true;
+    const byD = {};
+    ordered.forEach(f => { const y = yearOf(f); if (y && !byD[Math.floor(y / 10) * 10]) byD[Math.floor(y / 10) * 10] = f; });
+    const first = Math.min(...Object.keys(byD).map(Number));
+    for (let d = first; d <= Math.floor(thisYear / 10) * 10 + 10; d += 10) {
+      if (byD[d]) reached(T, `${String(d).slice(2)}s`, `Années ${d}`, `un vol dans les années ${d}`, byD[d], !!byD[d].memory); else ahead(T, `${String(d).slice(2)}s`, d > thisYear ? `à partir de ${d}` : 'aucun vol');
+    }
+    T.value = `${Object.keys(byD).length} décennies`;
+  }
+  {
+    const T = newTrack('Séries', '🔀', 'Grand voyage', 'le plus de vols en un seul voyage');
+    const trips = [...buildTrips().map(t => t.flights), ...memoryJournalTrips().map(t => t.flights)];
+    const best = trips.reduce((m, t) => Math.max(m, t.length), 0);
+    [4, 6, 8, 10, 12].forEach(n => {
+      const t = trips.filter(x => x.length >= n).sort((a, b) => when(a[n - 1]).localeCompare(when(b[n - 1])))[0];
+      if (t) reached(T, String(n), `${n} vols en un voyage`, 'dans un seul voyage du Journal', t[n - 1]); else ahead(T, String(n), `ton record : ${best}`);
+    });
+    T.value = `record : ${plural(best, 'vol', 'vols')}`;
+  }
 
   // ── Next steps, nearest first ──
   const steps = [];
@@ -3171,7 +3359,7 @@ function progression() {
 
   const mysteries = pgMysteries(ordered);
   mysteries.filter(m => m.done).forEach(m => addBadge(m.f, { icon: m.icon, title: m.name, sub: m.rule, kind: 'mystery' }));
-  return { locked, hist, value, fams, rose, points, fracPoints, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries, ordered };
+  return { tracks, locked, hist, value, fams, rose, points, fracPoints, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries, ordered };
 }
 
 // Badges a flight earned, for its sheet and for the 🏅 in Mes vols
@@ -3210,21 +3398,40 @@ function progressionHTML(P) {
       <div class="pg-fam-next">${esc(roseNext)}</div>
       <div class="pg-steps" aria-hidden="true">${R.steps.map((st, i) => `<span class="${i < R.level ? 'on' : ''}" title="${MEDALS[i].name} : ${esc(st)}">${MEDALS[i].icon}</span>`).join('')}</div>
     </div>`;
-  const groups = ['Jalons', 'Premières fois', 'Vols historiques', 'Records', 'Avions', 'Compagnies', 'Navettes'];
-  const trophyList = groups.map(g => {
-    const list = P.trophies.filter(t => t.group === g), lock = P.locked.filter(t => t.group === g);
-    if (!list.length && !lock.length) return '';
-    return `<div class="pg-group"><h3>${esc(g)} <span>${list.length}${lock.length ? ` · ${lock.length} en cours` : ''}</span></h3><div class="pg-trophies">${list.map(t => {
-      const idx = P.trophies.indexOf(t);
-      const when = t.f ? `${pgLabel(t.f)} · ${flightWhen(t.f)}` : '';
-      return `<button type="button" class="pg-trophy${t.approx ? ' pg-approx' : ''}" data-pg-trophy="${idx}"${t.f ? '' : ' disabled'}>
-        <span class="pg-t-icon" aria-hidden="true">${t.icon}</span>
-        <span class="pg-t-text"><b>${t.approx ? '≈ ' : ''}${esc(t.title)}</b><small>${esc(t.sub)}</small>${when ? `<small class="pg-t-when">${esc(when)}</small>` : ''}</span>
-      </button>`;
-    }).join('')}${lock.map(t => `<div class="pg-trophy pg-lock" aria-label="Pas encore déverrouillé : ${esc(t.title)}">
-        <span class="pg-t-icon" aria-hidden="true">${t.icon}<i class="pg-lock-ic">🔒</i></span>
-        <span class="pg-t-text"><b>${esc(t.title)}</b><small>${esc(t.sub)}</small>${t.pct > 0 ? `<span class="pg-bar"><i style="width:${(Math.min(1, t.pct) * 100).toFixed(1)}%"></i></span>` : ''}</span>
-      </div>`).join('')}</div></div>`;
+  // Achievements by group: first the series (one line each, its tiers lit or not), then the single cards by date
+  const GROUPS = [['Jalons', 'les grands nombres du carnet'], ['Géographie', 'là où tu as posé les roues'], ['Premières fois', 'les débuts qui comptent'],
+    ['Vols remarquables', 'des vols à part'], ['Records', 'les extrêmes du carnet'], ['Avions', 'les collections d\'avions'],
+    ['Compagnies', 'les compagnies et leurs alliances'], ['Navettes', 'les trajets refaits encore et encore'], ['Séries', 'le temps qui passe']];
+  pgRefs = [];
+  const ref = f => { pgRefs.push(f); return pgRefs.length - 1; };
+  const byWhen = (a, b) => ((a.f?.date || a.f?.sortDate || '') > (b.f?.date || b.f?.sortDate || '') ? 1 : -1);
+  const trackHTML = T => {
+    const done = T.tiers.filter(x => x.done).length, todo = T.tiers.length - done;
+    const next = T.tiers.find(x => !x.done);
+    return `<div class="pg-track${T.items ? ' pg-items' : ''}" data-done="${done ? 1 : 0}" data-todo="${todo ? 1 : 0}">
+      <div class="pg-track-head"><span class="pg-t-icon" aria-hidden="true">${T.icon}</span><span class="pg-t-text"><b>${esc(T.name)}</b>
+        <small>${esc(T.value || '')}${next ? ` · <span class="pg-next-lbl">prochain : ${esc(next.label)}${next.sub && next.sub !== 'pas encore' ? `, ${esc(next.sub)}` : ''}</span>` : ' · <span class="pg-full">complet ✓</span>'}</small></span></div>
+      <div class="pg-tiers">${T.tiers.map(x => {
+        const f = x.t?.f || x.f, ap = x.t?.approx;
+        return x.done ? `<button type="button" class="pg-tier on${ap ? ' approx' : ''}"${f ? ` data-pg-ref="${ref(f)}"` : ' disabled'} title="${esc((x.t?.title || x.label) + (f ? ` · ${pgLabel(f)} · ${flightWhen(f)}` : ''))}">${ap ? '≈' : ''}${esc(x.label)}</button>`
+          : `<span class="pg-tier" title="${esc(x.sub || '')}">${esc(x.label)}</span>`;
+      }).join('')}</div>
+    </div>`;
+  };
+  const cardHTML = t => `<button type="button" class="pg-trophy${t.approx ? ' pg-approx' : ''}"${t.f ? ` data-pg-ref="${ref(t.f)}"` : ' disabled'}>
+      <span class="pg-t-icon" aria-hidden="true">${t.icon}</span>
+      <span class="pg-t-text"><b>${t.approx ? '≈ ' : ''}${esc(t.title)}</b><small>${esc(t.sub)}</small>${t.f ? `<small class="pg-t-when">${esc(pgLabel(t.f))} · ${esc(flightWhen(t.f))}</small>` : ''}</span>
+    </button>`;
+  const lockHTML = t => `<div class="pg-trophy pg-lock"><span class="pg-t-icon" aria-hidden="true">${t.icon}<i class="pg-lock-ic">🔒</i></span><span class="pg-t-text"><b>${esc(t.title)}</b><small>${esc(t.sub)}</small></span></div>`;
+  const trophyList = GROUPS.map(([g, desc]) => {
+    const tr = P.tracks.filter(T => T.group === g);
+    const cards = P.trophies.filter(t => t.group === g && !t.track).sort(byWhen), locks = P.locked.filter(t => t.group === g);
+    if (!tr.length && !cards.length && !locks.length) return '';
+    const nDone = tr.reduce((s, T) => s + T.tiers.filter(x => x.done).length, 0) + cards.length;
+    const nAll = tr.reduce((s, T) => s + T.tiers.length, 0) + cards.length + locks.length;
+    return `<div class="pg-group"><h3>${esc(g)} <span>${nDone} sur ${nAll}</span></h3><p class="pg-gdesc">${esc(desc)}</p>
+      ${tr.length ? `<div class="pg-tracks">${tr.map(trackHTML).join('')}</div>` : ''}
+      ${cards.length || locks.length ? `<div class="pg-trophies">${cards.map(cardHTML).join('')}${locks.map(lockHTML).join('')}</div>` : ''}</div>`;
   }).join('');
   return `<section class="st-card st-wide pg" id="progression">
     <div class="st-card-head"><h2>Progression</h2><span>niveaux, rang et prochaines étapes</span></div>
@@ -3241,7 +3448,7 @@ function progressionHTML(P) {
     ${P.mysteries.length ? `<h3 class="pg-trophies-head">Succès mystères <span>${plural(P.mysteries.filter(m => m.done).length, 'déverrouillé', 'déverrouillés')} sur ${P.mysteries.length}</span></h3>
     <p class="muted pg-note">Certains se déverrouilleront peut-être un jour, d'autres non. Pour en savoir plus sur un succès : « Un indice ? », puis « Révéler la condition ».</p>
     <div class="pg-mysteries">${P.mysteries.map(m => mysteryCardHTML(m)).join('')}</div>` : ''}
-    <div class="pg-succ-head"><h3 class="pg-trophies-head">Succès <span>${P.trophies.length} déverrouillés · ${P.locked.length} en cours</span></h3>
+    <div class="pg-succ-head"><h3 class="pg-trophies-head">Succès <span>${P.trophies.length} déverrouillés · ${P.tracks.filter(T => T.tiers.some(x => !x.done)).length + P.locked.length} en cours</span></h3>
       <div class="pills pg-filter" role="group" aria-label="Filtrer les succès">${[['all', 'Tous'], ['done', 'Déverrouillés'], ['todo', 'En cours']].map(([k, l]) => `<button type="button" class="pill${pgFilter === k ? ' on' : ''}" data-pg-filter="${k}" aria-pressed="${pgFilter === k}">${l}</button>`).join('')}</div></div>
     <div class="pg-succ pg-show-${pgFilter}">${trophyList}</div>
     <p class="muted st-cov">Calculé à partir du carnet. ≈ : à quelques vols près, parce que ${P.nLoose ? `${plural(P.nLoose, 'vol de l\'Excel n\'a', 'vols de l\'Excel n\'ont')} pas encore de date, ou que ` : ''}la date d'un vol de mémoire n'est pas exacte. Heures : estimées quand la durée réelle manque. Un clic sur un succès ouvre son vol, un clic sur une carte de niveau rejoue son animation.</p>
@@ -3264,7 +3471,7 @@ function renderAchievements() {
       <span class="muted">${esc(P.ultimate ? PG_ULTIMATE : PG_RANKS[P.rankIdx][1])} · ${plural(got, 'succès déverrouillé', 'succès déverrouillés')}</span>
     </div>
     ${progressionHTML(P)}`;
-  box.querySelectorAll('[data-pg-trophy]').forEach(b => { b.onclick = () => { const t = P.trophies[+b.dataset.pgTrophy]; if (t?.f) flightSheet(t.f); }; });
+  box.querySelectorAll('[data-pg-ref]').forEach(b => { b.onclick = () => { const f = pgRefs[+b.dataset.pgRef]; if (f) flightSheet(f); }; });
   wireMysteries(box, P);
   box.querySelectorAll('[data-pg-filter]').forEach(b => {
     b.onclick = () => {
@@ -3538,6 +3745,7 @@ function wireMysteries(box, P) {
   };
 }
 let pgQuiet = false;
+let pgRefs = [];   // flights behind the tiers and cards of the Succès page (data-pg-ref)
 let pgFilter = 'all';   // achievements shown: all, unlocked (done) or in progress (todo)   // true while a save re-renders: the save celebrates by itself
 
 // ─── Celebration: the animation shown when a saved flight unlocks a badge (and on replay) ───

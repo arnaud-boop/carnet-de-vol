@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-09.5">
+  <meta name="app-version" content="2026-12-09.6">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -448,9 +448,24 @@
     .pg-lock .pg-t-icon{position:relative;filter:grayscale(1);opacity:.55;}
     .pg-lock-ic{position:absolute;right:-4px;bottom:-4px;font-style:normal;font-size:11px;filter:none;}
     .pg-lock .pg-bar{margin-top:5px;}
-    .pg-show-done .pg-lock{display:none;}
-    .pg-show-todo .pg-trophy:not(.pg-lock){display:none;}
-    .pg-show-done .pg-group:not(:has(.pg-trophy:not(.pg-lock))),.pg-show-todo .pg-group:not(:has(.pg-lock)){display:none;}
+    .pg-gdesc{font-size:12px;color:var(--text3);margin:-4px 0 8px;}
+    .pg-tracks{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;}
+    .pg-track{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:6px 14px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 10px;}
+    .pg-track-head{display:flex;gap:8px;align-items:center;min-width:0;}
+    .pg-track-head small{display:block;font-size:12px;color:var(--text2);}
+    .pg-next-lbl{color:var(--text3);}
+    .pg-full{color:var(--green);font-weight:600;}
+    .pg-tiers{display:flex;flex-wrap:wrap;gap:5px;}
+    .pg-tier{font:600 12px var(--sans);border-radius:999px;padding:3px 9px;border:1px dashed var(--border);color:var(--text3);background:transparent;white-space:nowrap;}
+    .pg-tier.on{border:1px solid transparent;background:var(--accent);color:#fff;cursor:pointer;}
+    .pg-items .pg-tier.on{background:var(--green);}
+    .pg-tier.on.approx{opacity:.72;}
+    button.pg-tier:disabled{cursor:default;}
+    button.pg-tier.on:hover{filter:brightness(1.08);}
+    @media (max-width:700px){ .pg-track{grid-template-columns:1fr;} }
+    .pg-show-done .pg-lock,.pg-show-done .pg-tier:not(.on),.pg-show-done .pg-track[data-done="0"]{display:none;}
+    .pg-show-todo .pg-trophy:not(.pg-lock),.pg-show-todo .pg-track[data-todo="0"],.pg-show-todo .pg-tier.on{display:none;}
+    .pg-show-done .pg-group:not(:has(.pg-trophy:not(.pg-lock), .pg-track[data-done="1"])),.pg-show-todo .pg-group:not(:has(.pg-lock, .pg-track[data-todo="1"])){display:none;}
     /* Rank panel */
     .rk h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:16px 0 6px;}
     .rk p{font-size:13px;line-height:1.5;color:var(--text2);margin:0 0 8px;}
