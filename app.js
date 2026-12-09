@@ -1169,7 +1169,8 @@ async function setCountryStatus(cc, status) {
 
 // Every country with an ISO code from the map outlines, in French, sorted
 function allCountries() {
-  const codes = typeof WORLD !== 'undefined' ? [...new Set(WORLD.countries.map(c => c.c).filter(Boolean))] : [];
+  // Antarctica is not on the world map, but it can be reached (by ship): it is offered too
+  const codes = typeof WORLD !== 'undefined' ? [...new Set([...WORLD.countries.map(c => c.c).filter(Boolean), 'AQ'])] : ['AQ'];
   return codes.map(cc => [cc, countryName(cc)]).sort((a, b) => a[1].localeCompare(b[1], 'fr'));
 }
 
@@ -2879,7 +2880,8 @@ const PG_FAMILIES = [
   { k: 'long', icon: '🌙', name: 'Long-courriers', steps: [10, 50, 85, 115, 145], fmt: v => fmtInt(v), unit: ['long-courrier', 'long-courriers'] },
   { k: 'airports', icon: '🛬', name: 'Aéroports', steps: [25, 75, 120, 145, 165], fmt: v => fmtInt(v), unit: ['aéroport', 'aéroports'] },
   { k: 'countries', icon: '🛂', name: 'Pays', steps: [10, 30, 50, 58, 65], fmt: v => fmtInt(v), unit: ['pays', 'pays'] },
-  { k: 'continents', icon: '🗺', name: 'Continents', steps: [2, 3, 5, 6, 7], fmt: v => `${v} sur 7`, fmtLeft: v => plural(v, 'continent', 'continents'), unit: ['continent', 'continents'] }
+  // Six inhabited continents: Antarctica has no scheduled flight, it belongs to the Rose des vents challenge
+  { k: 'continents', icon: '🗺', name: 'Continents', steps: [2, 3, 4, 5, 6], fmt: v => `${v} sur 6`, fmtLeft: v => plural(v, 'continent', 'continents'), unit: ['continent', 'continents'] }
 ];
 const PG_RANKS = [[0, 'Passager'], [7, 'Voyageur'], [14, 'Globe-trotter'], [21, 'Grand voyageur'], [28, 'Légende']];
 const PG_ULTIMATE = 'Rose des vents';
@@ -2995,7 +2997,8 @@ function progression() {
   // ── Current values ──
   const minutes = routes.reduce((s, r) => s + r.count * estFlightMin(r.distKm), 0) + flights.reduce((s, f) => s + minOf(f), 0);
   const aps = usedAirportsAll();
-  const conts = new Set([...visitedCC].map(contOf).filter(Boolean));
+  const inhabited = ct => !!ct && ct !== 'Antarctique';
+  const conts = new Set([...visitedCC].map(contOf).filter(inhabited));
   const value = {
     flights: T.n, km: Math.round(T.km), hours: Math.round(minutes / 60),
     long: legs.reduce((s, l) => s + (l.km >= LONG_HAUL_KM ? l.n : 0), 0),
@@ -3008,7 +3011,7 @@ function progression() {
   const run = { flights: 0, km: 0, hours: 0, long: 0, airports: new Set(), countries: new Set(), continents: new Set() };
   loose.forEach(({ l, n }) => {
     run.flights += n; run.km += n * l.km; run.hours += n * estFlightMin(l.km) / 60; if (l.km >= LONG_HAUL_KM) run.long += n;
-    [l.a, l.b].forEach(c => { if (AIRPORTS[c]) run.airports.add(c); const cc = AIRPORTS[c]?.country; if (visitedCC.has(cc)) { run.countries.add(cc); if (contOf(cc)) run.continents.add(contOf(cc)); } });
+    [l.a, l.b].forEach(c => { if (AIRPORTS[c]) run.airports.add(c); const cc = AIRPORTS[c]?.country; if (visitedCC.has(cc)) { run.countries.add(cc); if (inhabited(contOf(cc))) run.continents.add(contOf(cc)); } });
   });
   const crossed = {};   // family -> [flight crossing step i]
   const DIST_MARKS = [[40075, '🌍', 'Un tour de la Terre', '1 tour'], [200375, '🌍', 'Cinq tours de la Terre', '5 tours'], [384400, '🌕', 'Distance Terre-Lune', 'Lune'],
@@ -3020,7 +3023,7 @@ function progression() {
   ordered.forEach(f => {
     const before = run.km;
     run.flights++; run.km += f.distKm || 0; run.hours += minOf(f) / 60; if ((f.distKm || 0) >= LONG_HAUL_KM) run.long++;
-    [f.from, f.to].forEach(c => { if (AIRPORTS[c]) run.airports.add(c); const cc = AIRPORTS[c]?.country; if (visitedCC.has(cc)) { run.countries.add(cc); if (contOf(cc)) run.continents.add(contOf(cc)); } });
+    [f.from, f.to].forEach(c => { if (AIRPORTS[c]) run.airports.add(c); const cc = AIRPORTS[c]?.country; if (visitedCC.has(cc)) { run.countries.add(cc); if (inhabited(contOf(cc))) run.continents.add(contOf(cc)); } });
     const v = val();
     PG_FAMILIES.forEach(F => F.steps.forEach((s, i) => { if (crossed[F.k][i] === undefined && v[F.k] >= s) crossed[F.k][i] = f; }));
     DIST_MARKS.forEach(([m, icon, title]) => { if (before < m && run.km >= m) distHit.push({ m, icon, title, f }); });
@@ -3050,13 +3053,15 @@ function progression() {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(L => ({ L, done: letters.has(L) }));
   // Its own card, five levels in order (the alphabet first, then the corners); not counted in the 35 points of the rank
   const coinN = coins.filter(c => c.done).length, nL = letters.size;
-  const roseOk = [nL >= 20, nL >= 26, coinN >= 1, coinN >= 3, coinN >= 4];
+  // Antarctica: by plane or by sea (a country marked « sans avion » in the passport counts)
+  const antarctica = [...visitedCC].some(cc => contOf(cc) === 'Antarctique') || aps.some(c => contOf(AIRPORTS[c]?.country) === 'Antarctique');
+  const roseOk = [nL >= 20, nL >= 26, coinN >= 2, coinN >= 4, antarctica];
   let roseLevel = 0;
   while (roseLevel < 5 && roseOk[roseLevel]) roseLevel++;
   const rose = {
-    k: 'rose', icon: '🧭', name: PG_ULTIMATE, steps: ['20 lettres', '26 lettres', '1 coin du monde', '3 coins du monde', 'les 4 coins du monde'], fmt: x => x,
-    level: roseLevel, letters: nL, coinN, coins, alphabet,
-    pct: [nL / 20, (nL - 20) / 6, coinN, (coinN - 1) / 2, coinN - 3, 1].map(v => Math.max(0, Math.min(1, v)))[roseLevel]
+    k: 'rose', icon: '🧭', name: PG_ULTIMATE, steps: ['20 lettres', '26 lettres', '2 coins du monde', 'les 4 coins du monde', 'l\'Antarctique'], fmt: x => x,
+    level: roseLevel, letters: nL, coinN, coins, alphabet, antarctica,
+    pct: [nL / 20, (nL - 20) / 6, coinN / 2, (coinN - 2) / 2, antarctica ? 1 : 0, 1].map(v => Math.max(0, Math.min(1, v)))[roseLevel]
   };
   const ultimate = rankIdx === PG_RANKS.length - 1 && roseLevel === 5;
 
@@ -3186,10 +3191,10 @@ function progression() {
     T.items = true;
     const firstC = {};
     ordered.forEach(f => [f.from, f.to].forEach(c => { const ct = contOf(AIRPORTS[c]?.country); if (ct && !firstC[ct]) firstC[ct] = f; }));
-    ['Europe', 'Asie', 'Afrique', 'Amérique du Nord', 'Amérique du Sud', 'Océanie', 'Antarctique'].forEach(ct => {
+    ['Europe', 'Asie', 'Afrique', 'Amérique du Nord', 'Amérique du Sud', 'Océanie'].forEach(ct => {
       if (firstC[ct]) reached(T, ct, `Premier vol : ${ct}`, 'le premier vol sur ce continent', firstC[ct]); else ahead(T, ct, 'pas encore');
     });
-    T.value = `${Object.keys(firstC).length} sur 7`;
+    T.value = `${Object.keys(firstC).filter(inhabited).length} sur 6`;
   }
 
   // ── Premières fois ──
@@ -3421,7 +3426,7 @@ function progression() {
     'Mon aéroport': 'Les vols qui partent de la ville où tu habitais à ce moment-là, ou qui y arrivent : Paris, Düsseldorf, Malaga, Bangkok, Kuala Lumpur, Alger, puis Oslo, d\'après tes lieux de vie. Tous les aéroports d\'une ville comptent (CDG et Orly).',
     'Altitude': `L'altitude de l'aéroport le plus haut où tu as décollé ou atterri (OurAirports). Le record du monde parmi les aéroports à vols réguliers : ${EXT_ELEV.high.city} (${EXT_ELEV.high.code}), ${fmtInt(EXT_ELEV.high.m)} m.`,
     'Hémisphères et grandes lignes': 'Un aéroport dans chaque hémisphère (nord, sud, est, ouest), et un vol qui traverse l\'équateur, chacun des deux tropiques (23.44° nord et sud) et la ligne de changement de date (le méridien 180°).',
-    'Continents': 'Le premier vol qui touche un aéroport de chaque continent. Les Canaries comptent pour l\'Europe (Espagne), la Turquie pour l\'Asie. Il reste l\'Antarctique.',
+    'Continents': 'Le premier vol qui touche un aéroport de chaque continent. Les Canaries comptent pour l\'Europe (Espagne), la Turquie pour l\'Asie. L\'Antarctique, sans vol régulier, fait partie du défi Rose des vents.',
     'Premières fois en avion': 'Le premier vol sur chaque grand type d\'avion de ligne, d\'après le type noté sur le vol. Toutes les versions d\'un type comptent ensemble (737-800 et 737 MAX pour le 737).',
     'Gamme Airbus': 'Tous les types d\'Airbus encore construits ou en service courant : A220, famille A320 (A318 à A321), A330, A340, A350 et A380.',
     'Gamme Boeing': 'Tous les types de Boeing de ligne courants : 737, 747, 757, 767, 777 et 787.',
@@ -3489,7 +3494,8 @@ function progressionHTML(P) {
   const R = P.rose, rm = R.level ? MEDALS[R.level - 1] : null;
   const roseNext = R.level >= 5 ? 'Niveau maximum atteint'
     : R.level < 2 ? `${MEDALS[R.level].icon} ${MEDALS[R.level].name} à ${R.level ? 26 : 20} lettres · ${R.level ? `il manque : ${R.alphabet.filter(a => !a.done).map(a => a.L).join(', ')}` : `encore ${20 - R.letters}`}`
-    : `${MEDALS[R.level].icon} ${MEDALS[R.level].name} : ${R.steps[R.level]} (${R.coins.filter(c => !c.done).map(c => c.code).join(', ')})`;
+    : R.level < 4 ? `${MEDALS[R.level].icon} ${MEDALS[R.level].name} : ${R.steps[R.level]} (${R.coins.filter(c => !c.done).map(c => c.code).join(', ')})`
+    : `${MEDALS[R.level].icon} ${MEDALS[R.level].name} : l'Antarctique, en avion ou en bateau`;
   const roseCard = `<div class="pg-fam pg-rose${rm ? ' pg-' + rm.k : ''}" data-pg-fam="rose" role="button" tabindex="0" title="Le défi ultime : voir ses niveaux">
       <div class="pg-fam-head"><span class="pg-rose-emb" aria-hidden="true">${rankEmblemSVG(5)}</span><b>${esc(PG_ULTIMATE)}</b><span class="pg-medal">${rm ? rm.icon + ' ' + rm.name : '–'}</span></div>
       <div class="pg-fam-val">${R.letters}<small> lettres</small> · ${R.coinN}<small> coin${R.coinN > 1 ? 's' : ''} sur 4</small></div>
@@ -3669,7 +3675,7 @@ function rankOutlook(P, override = null) {
     [f.from, f.to].forEach(c => {
       if (!seenA.has(c)) { seenA.add(c); if (y) add('airports', y, 1); }
       const cc = AIRPORTS[c]?.country;
-      if (cc && visited.has(cc) && !seenC.has(cc)) { seenC.add(cc); if (y) add('countries', y, 1); const ct = CONTINENT_OF[cc]; if (ct && !seenK.has(ct)) { seenK.add(ct); if (y) add('continents', y, 1); } }
+      if (cc && visited.has(cc) && !seenC.has(cc)) { seenC.add(cc); if (y) add('countries', y, 1); const ct = CONTINENT_OF[cc]; if (ct && ct !== 'Antarctique' && !seenK.has(ct)) { seenK.add(ct); if (y) add('continents', y, 1); } }
     });
   });
   const inWin = k => { let t = 0; for (let y = y0; y <= y1; y++) t += yearly[k]?.[y] || 0; return t; };
@@ -3719,7 +3725,7 @@ function stepInWords(x) {
   if (F.k === 'long') return `encore ${plural(left, 'vol de 4,000 km ou plus', 'vols de 4,000 km ou plus')}`;
   if (F.k === 'airports') return `encore ${plural(left, 'aéroport jamais visité', 'aéroports jamais visités')}`;
   if (F.k === 'countries') return `encore ${plural(left, 'nouveau pays', 'nouveaux pays')}`;
-  if (F.k === 'continents') return left === 1 && F.v === 6 ? 'l\'Antarctique' : `encore ${plural(left, 'continent', 'continents')}`;
+  if (F.k === 'continents') return `encore ${plural(left, 'continent', 'continents')}`;
   return `encore ${fmtInt(left)}`;
 }
 
@@ -3975,17 +3981,17 @@ function roseLadderHTML(P) {
   const R = P.rose;
   const rows = R.steps.map((s, i) => {
     const m = MEDALS[i], done = i < R.level, next = i === R.level;
-    const left = i < 2 ? `encore ${plural(Math.max(0, (i ? 26 : 20) - R.letters), 'lettre', 'lettres')}` : `encore ${plural(Math.max(0, [1, 3, 4][i - 2] - R.coinN), 'coin', 'coins')}`;
+    const left = i < 2 ? `encore ${plural(Math.max(0, (i ? 26 : 20) - R.letters), 'lettre', 'lettres')}` : i < 4 ? `encore ${plural(Math.max(0, [2, 4][i - 2] - R.coinN), 'coin', 'coins')}` : 'en avion ou en bateau';
     return `<li class="pgl${done ? ' done' : next ? ' next' : ''} pg-${m.k}"><span class="pgl-ic">${m.icon}</span><span><b>${m.name} · ${esc(s)}</b>
       <small>${done ? 'atteint' : esc(left)}</small>${next ? `<span class="pg-bar"><i style="width:${(R.pct * 100).toFixed(1)}%"></i></span>` : ''}</span></li>`;
   }).join('');
   return `<div class="pgc-kicker">Le défi ultime</div>
     <h2 class="pgc-title pgl-title"><span class="pgl-rose">${rankEmblemSVG(5)}</span>${esc(PG_ULTIMATE)}</h2>
-    <p class="pgc-sub">${R.letters} lettres sur 26 · ${R.coinN} coin${R.coinN > 1 ? 's' : ''} sur 4</p>
+    <p class="pgc-sub">${R.letters} lettres sur 26 · ${R.coinN} coin${R.coinN > 1 ? 's' : ''} sur 4 · Antarctique : ${R.antarctica ? 'oui' : 'pas encore'}</p>
     <ol class="pgl-list">${rows}</ol>
     <div class="pg-coins">${R.coins.map(c => `<span class="${c.done ? 'on' : ''}" title="${esc(EXT_LABEL[c.k])}">${c.done ? '✅' : '⬜'} <b>${esc(c.code)}</b> ${esc(c.city)}</span>`).join('')}</div>
     <div class="pg-abc" aria-label="Alphabet : ${R.letters} lettres sur 26">${R.alphabet.map(a => `<span class="${a.done ? 'on' : ''}">${a.L}</span>`).join('')}</div>
-    <p class="pgl-note">Une lettre : la première lettre du code IATA d'un aéroport du carnet. Les quatre coins : les aéroports les plus au nord, au sud, à l'est et à l'ouest du monde. Cette carte ne compte pas dans les points du rang : ${esc(PG_ULTIMATE)} = Légende + Diamant ici.</p>`;
+    <p class="pgl-note">Une lettre : la première lettre du code IATA d'un aéroport du carnet. Les quatre coins : les aéroports les plus au nord, au sud, à l'est et à l'ouest du monde. L'Antarctique : aucun vol régulier n'y va, il compte en avion comme en bateau (à ajouter dans le Passeport, « sans avion »). Les niveaux se suivent dans l'ordre. Cette carte ne compte pas dans les points du rang : ${esc(PG_ULTIMATE)} = Légende + Diamant ici.</p>`;
 }
 function ladderHTML(famKey) {
   const P = progression(), O = rankOutlook(P);
