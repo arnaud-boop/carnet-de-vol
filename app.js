@@ -561,7 +561,7 @@ function uploadPhoto(path, dataUrl, message) {
 }
 // Best effort: a photo file left behind does no harm
 function deletePhoto(path, message) {
-  if (!path || !/^(photos|traces|videos)\//.test(path)) return Promise.resolve();
+  if (!path || !/^(photos|traces|videos|music)\//.test(path)) return Promise.resolve();
   return queue(async () => {
     const meta = await (await ghFetch(ghUrl(path) + refQuery())).json();
     await ghFetch(ghUrl(path), { method: 'DELETE', body: JSON.stringify({ message, sha: meta.sha, branch: cfg.branch }) });
@@ -4198,7 +4198,7 @@ function saveAlbum(message) {
       const theirs = doc && Array.isArray(doc.items) ? doc.items : [];
       const byId = new Map(theirs.map(x => [x.id, x]));
       mine.items.forEach(x => byId.set(x.id, x));
-      album = { items: [...byId.values()].filter(x => !mine.removed?.includes(x.id)) };
+      album = { ...(doc || {}), music: { ...(doc?.music || {}), ...(mine.music || {}) }, items: [...byId.values()].filter(x => !mine.removed?.includes(x.id)) };
       albumSha = await putFile(ALBUM_FILE, utf8ToB64(JSON.stringify(album, null, 2) + '\n'), message, sha);
     }
   });
@@ -4222,7 +4222,7 @@ const mediaCache = new Map();
 async function mediaURL(x) {
   if (mediaCache.has(x.path)) return mediaCache.get(x.path);
   const r = await ghFetch(ghUrl(x.path) + refQuery(), {}, true);
-  const url = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: x.kind === 'video' ? (x.type || 'video/mp4') : 'image/jpeg' }));
+  const url = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: x.kind === 'video' || x.kind === 'audio' ? (x.type || (x.kind === 'audio' ? 'audio/mpeg' : 'video/mp4')) : 'image/jpeg' }));
   mediaCache.set(x.path, url);
   return url;
 }
@@ -4249,16 +4249,20 @@ function renderAlbum(Y) {
   body.innerHTML = `<div class="al">
     <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. Celles d'un voyage fait ensemble vont aussi dans le récap ${carnet === 'liv' ? 'de Papa' : 'de Liv'}. Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
+    <div class="al-music">🎵 Musique du récap : <b>${esc(album.music?.[carnet]?.name || 'aucune')}</b>
+      <label class="btn btn-ghost btn-sm al-add">${album.music?.[carnet] ? 'Changer' : 'Choisir un fichier'}<input type="file" accept="audio/*" hidden data-al-music></label>
+      ${album.music?.[carnet] ? '<button type="button" class="btn btn-ghost btn-sm" data-al-music-del>Retirer</button>' : ''}
+      <small class="muted">MP3 ou M4A, 15 Mo au plus. Elle démarre au premier toucher.</small></div>
     ${trips.map((t, ti) => {
       const items = tripItems(t);
       return `<section class="al-trip">
         <div class="al-head"><div><b>${esc(t.title || 'Voyage')}</b><small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}</small></div>
           <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="image/*,video/*" multiple hidden data-al-add="${ti}"></label></div>
-        <div class="al-grid">${items.length ? items.map(x => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
+        <div class="al-grid">${items.length ? items.map((x, k) => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
             <div class="al-thumb" data-al-thumb="${esc(x.id)}">${x.kind === 'video' ? '🎞' : '🖼'}</div>
             <figcaption>
               <label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le récap</label>
-              <span class="al-roles-btn">${x.kind === 'photo' ? `<button type="button" class="${x.role?.[carnet] === 'intro' ? 'on' : ''}" data-al-role="intro" data-id="${esc(x.id)}" title="Fond de l'écran d'ouverture">🎬</button><button type="button" class="${x.role?.[carnet] === 'outro' ? 'on' : ''}" data-al-role="outro" data-id="${esc(x.id)}" title="Fond de l'écran de fin">🏁</button>` : `<small>${x.dur ? `${Math.round(x.dur)} s` : 'vidéo'}</small>`}${x.carnet === carnet ? `<button type="button" data-al-del="${esc(x.id)}" title="Retirer de l'album">🗑</button>` : ''}</span>
+              <span class="al-roles-btn"><button type="button" data-al-move="-1" data-id="${esc(x.id)}" title="Plus tôt dans le récap"${k ? '' : ' disabled'}>◀</button><button type="button" data-al-move="1" data-id="${esc(x.id)}" title="Plus tard dans le récap"${k < items.length - 1 ? '' : ' disabled'}>▶</button>${x.kind === 'photo' ? `<button type="button" class="${x.role?.[carnet] === 'intro' ? 'on' : ''}" data-al-role="intro" data-id="${esc(x.id)}" title="Fond de l'écran d'ouverture">🎬</button><button type="button" class="${x.role?.[carnet] === 'outro' ? 'on' : ''}" data-al-role="outro" data-id="${esc(x.id)}" title="Fond de l'écran de fin">🏁</button>` : `<small>${x.dur ? `${Math.round(x.dur)} s` : 'vidéo'}</small>`}${x.carnet === carnet ? `<button type="button" data-al-del="${esc(x.id)}" title="Retirer de l'album">🗑</button>` : ''}</span>
             </figcaption></figure>`).join('') : '<p class="muted al-empty">Pas encore de photo.</p>'}</div>
       </section>`;
     }).join('') || '<p class="muted">Pas de voyage cette année.</p>'}
@@ -4302,6 +4306,43 @@ function renderAlbum(Y) {
       renderAlbum(Y);
     };
   });
+  body.querySelectorAll('[data-al-move]').forEach(b => {
+    b.onclick = async () => {
+      // The order inside a trip: swap with the neighbour, then number the trip's items again
+      const t = trips.find(tr => tripItems(tr).some(i => i.id === b.dataset.id));
+      const items = tripItems(t), k = items.findIndex(i => i.id === b.dataset.id), j = k + Number(b.dataset.alMove);
+      if (j < 0 || j >= items.length) return;
+      [items[k], items[j]] = [items[j], items[k]];
+      items.forEach((i, n) => { i.order = n; });
+      renderAlbum(Y);
+      try { await saveAlbum('Album : ordre des photos'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
+    };
+  });
+  const mus = body.querySelector('[data-al-music]');
+  if (mus) mus.onchange = async () => {
+    const file = mus.files[0];
+    if (!file) return;
+    if (file.size > 15 * 1048576) { showToast('La musique fait plus de 15 Mo.', true); return; }
+    status('Envoi de la musique…');
+    try {
+      const id = uid(), ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3';
+      const path = `music/${id}.${ext}`;
+      await queue(async () => putFile(path, await fileToB64(file), `Musique du récap (${CARNETS[carnet].label})`));
+      const old = album.music?.[carnet];
+      album.music = { ...(album.music || {}), [carnet]: { path, name: file.name, type: file.type || 'audio/mpeg' } };
+      await saveAlbum('Album : musique du récap');
+      if (old?.path && !Object.values(album.music).some(m => m?.path === old.path)) deletePhoto(old.path, 'Retrait de l\'ancienne musique');
+    } catch (e) { showToast(`Musique non ajoutée. ${e.message || ''}`, true); }
+    status('');
+    renderAlbum(Y);
+  };
+  const musDel = body.querySelector('[data-al-music-del]');
+  if (musDel) musDel.onclick = async () => {
+    const old = album.music?.[carnet];
+    album.music = { ...(album.music || {}), [carnet]: null };
+    try { await saveAlbum('Album : musique retirée'); if (old?.path && !Object.values(album.music).some(m => m?.path === old.path)) deletePhoto(old.path, 'Retrait de la musique'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
+    renderAlbum(Y);
+  };
   body.querySelectorAll('[data-al-pick]').forEach(cb => {
     cb.onchange = async () => {
       const x = album.items.find(i => i.id === cb.dataset.alPick);
@@ -4477,12 +4518,14 @@ function recapSlides(R) {
     <div class="rc-kicker">Tes voyages</div>
     <ol class="rc-trips">${R.trips.map(t => `<li><span>${esc(formatDate(t.start).slice(0, 5))}</span><b>${esc(t.title)}</b><small>${t.countries.map(cc => countryFlag(cc)).join(' ')} · ${plural(t.n, 'vol', 'vols')}</small></li>`).join('')}</ol>
     ${R.chapters.length ? '' : '<p class="rc-p rc-soon">Ajoute des photos à tes voyages, depuis le Passeport : elles viendront ici, voyage par voyage.</p>'}` });
-  // One chapter per trip with photos or videos: each picture or clip fills the screen, the trip's name on the first one
-  R.chapters.forEach(c => c.items.forEach((x, k) => S.push({
+  // One chapter per trip with photos or videos: each picture or clip fills the screen, the trip's name on the first one.
+  // The chapters are spread between the screens of figures (see below), in the order of the trips.
+  const chapters = R.chapters.map(c => c.items.map((x, k) => ({
     kind: 'anim', dur: x.kind === 'video' ? Math.min(15, Math.max(3, x.dur || 8)) : 4, bg: 'rc-bg-media', media: x, html: `
       <div class="rc-media${x.kind === 'photo' ? ' kb' + (k % 3) : ''}" data-media="${esc(x.id)}"></div>
       <div class="rc-media-cap${k ? ' small' : ''}"><div class="rc-kicker">${esc(formatDate(c.start))} → ${esc(formatDate(c.end))}</div>
         <h2 class="rc-h">${c.countries.map(cc => countryFlag(cc)).join(' ')} ${esc(c.title)}</h2></div>` })));
+  S.chapters = chapters;
   if (R.earned.length) S.push({ kind: 'static', bg: 'rc-bg-9', html: `
     <div class="rc-kicker">Tes succès ${R.Y}</div>
     <div class="rc-big rc-big2">${R.earned.length}</div><div class="rc-unit">${R.earned.length > 1 ? 'succès déverrouillés' : 'succès déverrouillé'}</div>
@@ -4500,8 +4543,15 @@ function recapSlides(R) {
       <div class="wide"><b>${esc(R.dests[0]?.[0] || '–')}</b><small>destination de l'année</small></div>
       <div class="wide"><b>${esc(R.profile.name)}</b><small>profil de l'année</small></div>
     </div>
-    <p class="rc-p">À l'année prochaine ✈</p>` });
-  return S;
+    <p class="rc-p">À l'année prochaine ✈</p>
+    <button type="button" class="rc-share" data-rc-share>Partager l'image</button>` });
+  // Spread the photo chapters between the screens of figures (never before the first two, never after the last one)
+  const first = S.slice(0, 1), last = S.slice(-1), core = S.slice(1, -1), ch = S.chapters || [];
+  if (!ch.length) return S;
+  const out = [...first];
+  const slots = ch.map((_, k) => Math.min(core.length - 1, Math.max(1, Math.round((k + 1) * core.length / (ch.length + 1)))));
+  core.forEach((sl, i) => { out.push(sl); slots.forEach((at, k) => { if (at === i) out.push(...ch[k]); }); });
+  return [...out, ...last];
 }
 
 // ─── The story player ───
@@ -4525,19 +4575,33 @@ async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
     <button type="button" class="rc-close" aria-label="Fermer">✕</button>
     <div class="rc-stage"></div>
     <div class="rc-hint" aria-hidden="true">‹ toucher à gauche · à droite ›</div>`;
-  RC = { slides, i: -1, el, timer: null, started: 0, left: 0, paused: false, raf: 0 };
+  RC = { slides, i: -1, el, timer: null, started: 0, left: 0, paused: false, raf: 0, R, audio: null, muted: false };
+  // Music: the file chosen in the album; it can only start with a touch (the browser's rule), so it starts at the first one
+  const mus = album.music?.[carnet];
+  if (mus?.path) {
+    el.insertAdjacentHTML('beforeend', '<button type="button" class="rc-mute" aria-label="Couper la musique">🔊</button>');
+    mediaURL({ path: mus.path, kind: 'audio', type: mus.type }).then(url => { if (RC && RC.el === el) { RC.audio = new Audio(url); RC.audio.loop = true; RC.audio.volume = 0.8; } }).catch(() => {});
+    el.querySelector('.rc-mute').onclick = e => {
+      e.stopPropagation();
+      RC.muted = !RC.muted;
+      e.currentTarget.textContent = RC.muted ? '🔇' : '🔊';
+      if (RC.audio) { if (RC.muted) RC.audio.pause(); else RC.audio.play().catch(() => {}); }
+    };
+  }
   el.classList.add('open');
   document.body.style.overflow = 'hidden';
   el.querySelector('.rc-close').onclick = e => { e.stopPropagation(); closeRecap(); };
   let downAt = 0, held = false, holdT = null;
   el.onpointerdown = e => {
-    if (e.target.closest('.rc-close')) return;
+    if (e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]')) return;
     downAt = Date.now(); held = false;
     holdT = setTimeout(() => { held = true; recapPause(true); }, 350);
   };
   el.onpointerup = e => {
-    if (e.target.closest('.rc-close')) return;
+    if (e.target.closest('.rc-close') || e.target.closest('.rc-mute')) return;
     clearTimeout(holdT);
+    if (RC.audio && RC.audio.paused && !RC.muted && !held) RC.audio.play().catch(() => {});
+    if (e.target.closest('[data-rc-share]')) { recapShare(); return; }
     if (held) { recapPause(false); return; }
     const x = e.clientX / window.innerWidth;
     if (x < 0.3) recapGo(RC.i - 1); else recapGo(RC.i + 1);
@@ -4565,9 +4629,12 @@ function recapGo(i) {
       const url = await mediaURL(x);
       if (!el.isConnected) return;
       if (x.kind === 'video') {
-        el.innerHTML = `<video src="${url}" muted playsinline autoplay ${s.media ? '' : 'loop'}></video>`;
+        el.innerHTML = `<video class="rc-fit" src="${url}" muted playsinline autoplay ${s.media ? '' : 'loop'}></video>`;
         const v = el.querySelector('video');
         if (RC?.paused) v.pause();
+      } else if (el.classList.contains('rc-media')) {
+        // The whole photo, on a blurred and enlarged copy of itself: nothing is cut
+        el.innerHTML = `<div class="rc-blur" style="background-image:url('${url}')"></div><img class="rc-fit" src="${url}" alt="">`;
       } else el.style.backgroundImage = `url("${url}")`;
       el.classList.add('ready');
     } catch (e) { /* missing file: the screen stays without it */ }
@@ -4611,6 +4678,7 @@ function recapPause(on) {
   RC.paused = on;
   RC.el.classList.toggle('paused', on);
   RC.el.querySelectorAll('.rc-stage video').forEach(v => { if (on) v.pause(); else v.play().catch(() => {}); });
+  if (RC.audio && !RC.muted) { if (on) RC.audio.pause(); else RC.audio.play().catch(() => {}); }
   const bar = RC.el.querySelectorAll('.rc-bars b')[RC.i];
   if (on) {
     clearTimeout(RC.timer);
@@ -4626,9 +4694,55 @@ function recapPause(on) {
 function closeRecap() {
   if (!RC) return;
   clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
+  if (RC.audio) { RC.audio.pause(); RC.audio.src = ''; }
+  RC.el.querySelector('.rc-mute')?.remove();
   RC.el.classList.remove('open');
   document.body.style.overflow = '';
   RC = null;
+}
+// The summary as a picture (story format, 1080 × 1920): shared from the phone, saved on a computer
+async function recapShare() {
+  if (!RC) return;
+  const R = RC.R, W = 1080, H = 1920;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#6b1f6e'); gr.addColorStop(0.6, '#1f1147'); gr.addColorStop(1, '#0b0714');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const bg = R.bgOutro || R.bgIntro;
+  if (bg) {
+    try {
+      const img = await new Promise(async (res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = await mediaURL(bg); });
+      const k = Math.max(W / img.width, H / img.height);
+      g.globalAlpha = 0.38; g.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2, img.width * k, img.height * k); g.globalAlpha = 1;
+      const sh = g.createLinearGradient(0, 0, 0, H); sh.addColorStop(0, 'rgba(11,7,20,.55)'); sh.addColorStop(0.4, 'rgba(11,7,20,.15)'); sh.addColorStop(1, 'rgba(11,7,20,.8)');
+      g.fillStyle = sh; g.fillRect(0, 0, W, H);
+    } catch (e) { /* no background */ }
+  }
+  const serif = getComputedStyle(document.documentElement).getPropertyValue('--serif') || 'Georgia, serif';
+  const sans = getComputedStyle(document.documentElement).getPropertyValue('--sans') || 'sans-serif';
+  g.textAlign = 'center'; g.fillStyle = '#fff';
+  g.font = `700 34px ${sans}`; g.fillText(`${R.who.toUpperCase()} · ${R.rankName.toUpperCase()}`, W / 2, 230);
+  const yg = g.createLinearGradient(240, 0, 840, 0); yg.addColorStop(0, '#ffd27a'); yg.addColorStop(1, '#e0573a');
+  g.fillStyle = yg; g.font = `800 300px ${serif}`; g.fillText(String(R.Y), W / 2, 540);
+  g.fillStyle = '#fff'; g.font = `700 76px ${serif}`; g.fillText('Mon année en vol', W / 2, 660);
+  const cells = [[R.n, 'vols'], [fmtInt(R.km), 'km'], [R.countries.length, 'pays'], [R.newCountries.length, 'nouveaux pays']];
+  cells.forEach(([v, l], i) => {
+    const x = 120 + (i % 2) * 440, y = 760 + Math.floor(i / 2) * 260;
+    g.fillStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.roundRect(x, y, 400, 220, 34); g.fill();
+    g.fillStyle = '#fff'; g.font = `800 96px ${serif}`; g.fillText(String(v), x + 200, y + 125);
+    g.font = `500 36px ${sans}`; g.globalAlpha = 0.85; g.fillText(l, x + 200, y + 180); g.globalAlpha = 1;
+  });
+  [[R.dests[0]?.[0] || '–', 'destination de l\'année', 1300], [R.profile.name, 'profil de l\'année', 1560]].forEach(([v, l, y]) => {
+    g.fillStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.roundRect(120, y, 840, 220, 34); g.fill();
+    g.fillStyle = '#fff'; g.font = `800 72px ${serif}`; g.fillText(String(v), W / 2, y + 115);
+    g.font = `500 36px ${sans}`; g.globalAlpha = 0.85; g.fillText(l, W / 2, y + 175); g.globalAlpha = 1;
+  });
+  g.font = `500 30px ${sans}`; g.globalAlpha = 0.7; g.fillText('Carnet de vol', W / 2, H - 50); g.globalAlpha = 1;
+  const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+  const file = new File([blob], `carnet-de-vol-${R.Y}-${carnet}.png`, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: `Mon année en vol ${R.Y}` }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  download(blob, file.name);
+  showToast('🖼 Image du récap enregistrée.');
 }
 document.addEventListener('keydown', e => {
   if (!RC) return;
