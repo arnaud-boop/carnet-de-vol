@@ -4473,8 +4473,9 @@ function recapSlides(R) {
     <div class="rc-year">${R.Y}</div>
     <h1 class="rc-h">Ton année en vol</h1>
     <p class="rc-p rc-tapstart">Touche pour commencer</p>
-    <button type="button" class="rc-share rc-film-btn" data-rc-film>🎬 Mode film</button>
-    <p class="rc-film-note">Tout défile seul, sans boutons : lance l'enregistrement de l'écran, puis le film.</p>` });
+    <div class="rc-film-row"><button type="button" class="rc-share rc-film-btn" data-rc-film>🎬 Mode film</button>
+    ${RECAP_CAN_EXPORT ? '<button type="button" class="rc-share rc-film-btn" data-rc-export>⬇ Exporter le film</button>' : ''}</div>
+    <p class="rc-film-note">${RECAP_CAN_EXPORT ? 'Exporter : choisis « cet onglet » avec le son, puis laisse le film défiler jusqu\'au bout. Le fichier vidéo arrive dans Téléchargements.' : 'Tout défile seul, sans boutons : lance l\'enregistreur d\'écran du téléphone, puis le film. Le bouton « Exporter » marche sur ordinateur, dans Chrome.'}</p>` });
   S.push({ kind: 'anim', dur: 7, bg: 'rc-bg-2', html: `
     <div class="rc-kicker">Cette année, tu as pris</div>
     <div class="rc-big"><span data-count="${R.n}">0</span></div><div class="rc-unit">vols</div>
@@ -4601,7 +4602,7 @@ async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
   el.querySelector('.rc-close').onclick = e => { e.stopPropagation(); closeRecap(); };
   let downAt = 0, held = false, holdT = null;
   el.onpointerdown = e => {
-    if (e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]') || e.target.closest('[data-rc-film]')) return;
+    if (e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]') || e.target.closest('[data-rc-film]') || e.target.closest('[data-rc-export]')) return;
     downAt = Date.now(); held = false;
     holdT = setTimeout(() => { held = true; recapPause(true); }, 350);
   };
@@ -4609,7 +4610,9 @@ async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
     if (e.target.closest('.rc-close') || e.target.closest('.rc-mute')) return;
     clearTimeout(holdT);
     if (e.target.closest('[data-rc-film]')) { recapFilm(); return; }
-    // A touch during the film stops the film mode: the buttons come back, the screens wait for a touch again
+    if (e.target.closest('[data-rc-export]')) { recapExport(); return; }
+    // A touch during the film stops the film mode (and cancels an export): the buttons come back, the screens wait for a touch again
+    if (RC.rec) { recapExportStop(false); return; }
     if (RC.film) { RC.film = false; RC.el.classList.remove('rc-film'); recapGo(RC.i); return; }
     if (!held) recapMusic();
     if (e.target.closest('[data-rc-share]')) { recapShare(); return; }
@@ -4625,7 +4628,7 @@ function recapGo(i) {
   if (i < 0) i = 0;
   if (i >= RC.slides.length) {
     // End of the film: the music fades out, the last screen stays
-    if (RC.film) { recapFade(0, 3); RC.film = false; setTimeout(() => RC?.el.classList.remove('rc-film'), 3500); return; }
+    if (RC.film) { recapFade(0, 3); RC.film = false; setTimeout(() => { if (!RC) return; RC.el.classList.remove('rc-film'); if (RC.rec) recapExportStop(true); }, 3500); return; }
     closeRecap(); return;
   }
   clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
@@ -4661,7 +4664,8 @@ function recapGo(i) {
   if (s.media?.kind !== 'video') recapFade(RECAP_VOL, 1.5);
   const bar = bars[i];
   if (recapTimed(s)) {
-    const dur = s.kind === 'anim' ? s.dur : (i === 0 ? 4 : i === RC.slides.length - 1 ? 8 : 6);
+    // In the film, photos go by faster (2.5 s instead of 4); videos keep their length
+    const dur = s.kind === 'anim' ? (RC.film && s.media?.kind === 'photo' ? 2.5 : s.dur) : (i === 0 ? 4 : i === RC.slides.length - 1 ? 8 : 6);
     requestAnimationFrame(() => { bar.style.transition = `width ${dur}s linear`; bar.style.width = '100%'; });
     RC.left = dur * 1000; RC.started = performance.now();
     RC.timer = setTimeout(() => recapGo(RC.i + 1), RC.left);
@@ -4755,12 +4759,59 @@ function recapFilm() {
   RC.el.classList.add('rc-film');
   recapGo(0);
 }
+// Export: the film is recorded from this browser tab (Chrome, Edge on a computer), framed as a phone story (9:16),
+// with the sound of the tab (music and videos). The file goes to Downloads.
+const RECAP_CAN_EXPORT = !!(navigator.mediaDevices?.getDisplayMedia && window.MediaRecorder && !/Android|iPhone|iPad/i.test(navigator.userAgent));
+async function recapExport() {
+  if (!RC || RC.rec) return;
+  recapMusic();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 30, cursor: 'never' }, audio: { suppressLocalAudioPlayback: false },
+      preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', systemAudio: 'exclude'
+    });
+  } catch (e) { if (e.name !== 'NotAllowedError') showToast(`L'export n'a pas pu démarrer. ${e.message || ''}`, true); return; }
+  if (!RC) { stream.getTracks().forEach(t => t.stop()); return; }
+  const [track] = stream.getVideoTracks();
+  RC.el.classList.add('rc-export');
+  // Keep only the story frame (Chrome's region capture); it refuses when another tab or window was chosen
+  if (window.CropTarget) {
+    try { await track.cropTo(await CropTarget.fromElement(RC.el)); }
+    catch (e) { stream.getTracks().forEach(t => t.stop()); RC.el.classList.remove('rc-export'); showToast('Choisis « cet onglet » dans la fenêtre de partage.', true); return; }
+  }
+  const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8000000 });
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  RC.rec = { rec, stream, chunks, type, hasSound: stream.getAudioTracks().length > 0, keep: false, R: RC.R };
+  track.onended = () => { if (RC?.rec) recapExportStop(false); };
+  rec.start(1000);
+  await new Promise(r => setTimeout(r, 600));
+  if (RC?.rec) recapFilm();
+}
+function recapExportStop(keep) {
+  const X = RC?.rec;
+  if (!X) return;
+  RC.rec = null;
+  RC.el.classList.remove('rc-export');
+  X.rec.onstop = () => {
+    X.stream.getTracks().forEach(t => t.stop());
+    if (!keep) { showToast('Export annulé.'); return; }
+    const ext = /mp4/.test(X.type) ? 'mp4' : 'webm';
+    download(new Blob(X.chunks, { type: X.type.split(';')[0] || 'video/webm' }), `Carnet de vol - ${X.R.Y} - ${X.R.who}.${ext}`);
+    showToast(X.hasSound ? `🎬 Film enregistré dans Téléchargements (${ext.toUpperCase()}).` : '🎬 Film enregistré, mais sans son : coche « Partager aussi l\'audio de l\'onglet » la prochaine fois.', !X.hasSound);
+  };
+  if (X.rec.state !== 'inactive') X.rec.stop(); else X.rec.onstop();
+  if (!keep && RC?.film) { RC.film = false; RC.el.classList.remove('rc-film'); recapGo(RC.i); }
+}
 function closeRecap() {
   if (!RC) return;
   clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
   if (RC.audio) { RC.audio.pause(); RC.audio.removeAttribute('src'); }
   RC.vid.pause(); RC.vid.removeAttribute('src');
   RC.ac?.close().catch(() => {});
+  if (RC.rec) { RC.film = false; recapExportStop(false); }
   RC.el.querySelector('.rc-mute')?.remove();
   RC.el.classList.remove('rc-film');
   RC.el.classList.remove('open');
