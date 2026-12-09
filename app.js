@@ -1592,7 +1592,8 @@ async function flightSheet(f) {
   const tb = $('detail-modal-body').querySelector('[data-sheet-trip]');
   if (tb) tb.onclick = () => { closeModal('detail-modal'); openJournalTripOf(f); };
   $('detail-modal-body').querySelectorAll('[data-pg-replay]').forEach(b => {
-    b.onclick = () => celebrate(b.dataset.pgReplay === 'all' ? myBadges.map(pgReplayItem) : [pgReplayItem(myBadges[+b.dataset.pgReplay])]);
+    const withLadder = x => (x.kind === 'level' ? [x, ladderItem(x.fam)] : [x]);
+    b.onclick = () => celebrate(b.dataset.pgReplay === 'all' ? myBadges.map(pgReplayItem) : withLadder(pgReplayItem(myBadges[+b.dataset.pgReplay])));
   });
   $('detail-modal').classList.add('open');
   const stillOpen = () => detailId === myId && $('detail-modal').classList.contains('open');
@@ -3163,16 +3164,17 @@ function badgeChipsHTML(list) {
 
 // The Progression section of Insolite
 function progressionHTML(P) {
+  const O = rankOutlook(P);
   const rank = P.ultimate ? PG_ULTIMATE : PG_RANKS[P.rankIdx][1];
   const nextRank = PG_RANKS[P.rankIdx + 1];
   const maxPts = PG_FAMILIES.length * 5;
   const famCards = P.fams.map(F => {
     const m = F.level ? MEDALS[F.level - 1] : null;
-    return `<div class="pg-fam${m ? ' pg-' + m.k : ''}"${m ? ` data-pg-fam="${F.k}" role="button" tabindex="0" title="Rejouer l'animation du niveau ${m.name}"` : ''}>
+    return `<div class="pg-fam${m ? ' pg-' + m.k : ''}" data-pg-fam="${F.k}" role="button" tabindex="0" title="${m ? `Rejouer l'animation du niveau ${m.name}, puis voir les niveaux suivants` : 'Voir les niveaux et leurs dates'}">
       <div class="pg-fam-head"><span class="pg-fam-icon" aria-hidden="true">${F.icon}</span><b>${esc(F.name)}</b><span class="pg-medal" title="${m ? m.name : 'Pas encore de niveau'}">${m ? m.icon + ' ' + m.name : '–'}</span></div>
       <div class="pg-fam-val">${esc(F.fmt(F.v))}</div>
       <div class="pg-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(F.pct * 100)}"><i style="width:${(F.pct * 100).toFixed(1)}%"></i></div>
-      <div class="pg-fam-next">${F.next ? `${MEDALS[F.level].icon} ${MEDALS[F.level].name} à ${esc(F.fmt(F.next))} · encore ${esc((F.fmtLeft || F.fmt)(F.left))}` : 'Niveau maximum atteint'}</div>
+      <div class="pg-fam-next">${F.next ? `${MEDALS[F.level].icon} ${MEDALS[F.level].name} à ${esc(F.fmt(F.next))} · encore ${esc((F.fmtLeft || F.fmt)(F.left))} · <b>${esc(aboutYear(O.future.find(x => x.F.k === F.k && x.i === F.level)?.eta))}</b>` : 'Niveau maximum atteint'}</div>
       <div class="pg-steps" aria-hidden="true">${F.steps.map((s, i) => `<span class="${i < F.level ? 'on' : ''}" title="${MEDALS[i].name} : ${esc(F.fmt(s))}">${MEDALS[i].icon}</span>`).join('')}</div>
     </div>`;
   }).join('');
@@ -3244,7 +3246,7 @@ function renderAchievements() {
     if (fresh.length) { markMysterySeen(fresh.map(m => m.id)); setTimeout(() => celebrate(fresh.map(mysteryItem)), 500); }
   }
   box.querySelectorAll('[data-pg-fam]').forEach(c => {
-    const play = () => { const F = P.fams.find(x => x.k === c.dataset.pgFam); if (F?.level) celebrate([pgLevelItem(F, F.level - 1)]); };
+    const play = () => { const F = P.fams.find(x => x.k === c.dataset.pgFam); if (F) celebrate([...(F.level ? [pgLevelItem(F, F.level - 1)] : []), ladderItem(F.k)]); };
     c.onclick = play;
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } };
   });
@@ -3479,7 +3481,7 @@ function rankItem(r) {
 function pgLevelItem(F, i) {
   const next = F.steps[i + 1];
   return {
-    kind: 'level', medal: MEDALS[i].k, icon: MEDALS[i].icon, famIcon: F.icon,
+    kind: 'level', fam: F.k, medal: MEDALS[i].k, icon: MEDALS[i].icon, famIcon: F.icon,
     title: `${F.name} : ${MEDALS[i].name}`, sub: `${F.fmt(F.steps[i])} atteints`,
     next: next ? `Prochain niveau : ${MEDALS[i + 1].icon} ${MEDALS[i + 1].name} à ${F.fmt(next)}` : 'Le plus haut niveau de cette famille'
   };
@@ -3492,7 +3494,7 @@ function celebrateNew(before) {
   // Levels first, then trophies; one family shows only its highest new level
   const best = {};
   fresh.filter(it => it.kind === 'level').forEach(it => { const k = it.title.split(' : ')[0]; if (!best[k] || MEDALS.findIndex(m => m.k === it.medal) > MEDALS.findIndex(m => m.k === best[k].medal)) best[k] = it; });
-  const list = [...fresh.filter(it => it.kind === 'rank'), ...Object.values(best), ...fresh.filter(it => !['level', 'mystery', 'rank'].includes(it.kind)), ...fresh.filter(it => it.kind === 'mystery')];
+  const list = [...fresh.filter(it => it.kind === 'rank'), ...Object.values(best).flatMap(it => [it, ladderItem(it.fam)]), ...fresh.filter(it => !['level', 'mystery', 'rank'].includes(it.kind)), ...fresh.filter(it => it.kind === 'mystery')];
   markMysterySeen([...after.values()].filter(it => it.kind === 'mystery').map(it => it.mid));
   if (list.length) celebrate(list);
 }
@@ -3531,17 +3533,57 @@ function celebrate(items) {
       if (!$('pg-celebrate')?.classList.contains('open')) return;
       if (e.key === 'Escape') { e.preventDefault(); pgcClose(); }
       else if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); pgcNext(); }
+      else if (e.key === 'ArrowLeft' && pgcIndex > 0) { e.preventDefault(); pgcIndex--; pgcShow(); }
     }, true);
   }
   el.classList.add('open');
   pgcShow();
 }
+// The ladder of one family: the levels reached (when, with which flight) and the ones ahead, with their date at the pace
+// of the last five complete years. Shown after a level's animation, as the next card of the carousel.
+const PACE_UNIT = { flights: ['vol', 'vols'], km: ['km', 'km'], hours: ['h', 'h'], long: ['long-courrier', 'long-courriers'],
+  airports: ['nouvel aéroport', 'nouveaux aéroports'], countries: ['nouveau pays', 'nouveaux pays'], continents: ['nouveau continent', 'nouveaux continents'] };
+function ladderHTML(famKey) {
+  const P = progression(), O = rankOutlook(P);
+  const F = P.fams.find(x => x.k === famKey);
+  if (!F) return '';
+  const rate = O.pace[F.k] || 0;
+  const r = rate >= 10 ? fmtInt(rate) : String(Math.round(rate * 10) / 10).replace('.', ',');
+  const paceTxt = rate > 0 ? `${r} ${rate > 1 ? PACE_UNIT[F.k][1] : PACE_UNIT[F.k][0]} par an` : `aucun ${PACE_UNIT[F.k][0]} sur ces cinq années`;
+  const rows = F.steps.map((s, i) => {
+    const m = MEDALS[i];
+    if (i < F.level) {
+      const f = F.crossed[i];
+      return `<li class="pgl done pg-${m.k}"><span class="pgl-ic">${m.icon}</span><span><b>${m.name} · ${esc(F.fmt(s))}</b><small>${f ? `atteint le ${esc(f.date ? formatDate(f.date) : flightWhen(f))} avec ${esc(pgLabel(f))}` : 'atteint'}</small></span></li>`;
+    }
+    const x = O.future.find(y => y.F.k === F.k && y.i === i);
+    const next = i === F.level;
+    return `<li class="pgl${next ? ' next' : ''} pg-${m.k}"><span class="pgl-ic">${m.icon}</span><span><b>${m.name} · ${esc(F.fmt(s))}</b>
+      <small>encore ${esc((F.fmtLeft || F.fmt)(s - F.v))} · <b>${esc(aboutYear(x?.eta))}</b></small>
+      ${next ? `<span class="pg-bar"><i style="width:${(F.pct * 100).toFixed(1)}%"></i></span>` : ''}</span></li>`;
+  }).join('');
+  return `<div class="pgc-kicker">Ta progression</div>
+    <h2 class="pgc-title pgl-title">${F.icon} ${esc(F.name)}</h2>
+    <p class="pgc-sub">Aujourd'hui : <b>${esc(F.fmt(F.v))}</b></p>
+    <ol class="pgl-list">${rows}</ol>
+    <p class="pgl-note">Dates au rythme de tes cinq dernières années (${O.y0}-${O.y1}) : ${esc(paceTxt)}. Elles bougent à chaque vol enregistré.</p>`;
+}
+const ladderItem = fam => ({ kind: 'ladder', fam });
 function pgcShow() {
   const el = $('pg-celebrate'), it = pgcQueue[pgcIndex];
   if (!el || !it) return;
+  const many0 = pgcQueue.length > 1;
+  const foot = `<div class="pgc-foot">${many0 ? `<span class="pgc-dots">${pgcQueue.map((_, k) => `<i class="${k === pgcIndex ? 'on' : ''}"></i>`).join('')}</span>` : '<span></span>'}
+      <span class="pgc-nav">${pgcIndex > 0 ? '<button type="button" class="pgc-prev" aria-label="Précédent">‹</button>' : ''}<span class="pgc-tap">${pgcIndex < pgcQueue.length - 1 ? 'Toucher pour continuer' : 'Toucher pour fermer'}</span></span></div>`;
+  if (it.kind === 'ladder') {
+    el.querySelector('.pgc-stage').innerHTML = `<div class="pgc-card pgc-ladder"><button type="button" class="pgc-close" aria-label="Fermer">✕</button>${ladderHTML(it.fam)}${foot}</div>`;
+    el.querySelector('.pgc-close').onclick = e => { e.stopPropagation(); pgcClose(); };
+    const pv = el.querySelector('.pgc-prev'); if (pv) pv.onclick = e => { e.stopPropagation(); pgcIndex--; pgcShow(); };
+    el.querySelector('.pgc-close').focus({ preventScroll: true });
+    return;
+  }
   const tone = it.kind === 'mystery' ? 'mystery' : it.kind === 'rank' ? 'rank' : it.medal || 'trophy';
   const kicker = it.kind === 'rank' ? 'Nouveau rang' : it.kind === 'level' ? 'Niveau atteint' : it.kind === 'record' ? 'Nouveau record' : it.kind === 'mystery' ? 'Succès mystère déverrouillé' : 'Succès déverrouillé';
-  const many = pgcQueue.length > 1;
   el.querySelector('.pgc-stage').innerHTML = `<div class="pgc-card pgc-${tone}">
       <button type="button" class="pgc-close" aria-label="Fermer">✕</button>
       <div class="pgc-kicker">${kicker}</div>
@@ -3550,9 +3592,10 @@ function pgcShow() {
       <h2 class="pgc-title">${it.approx ? '≈ ' : ''}${esc(it.title)}</h2>
       ${it.sub ? `<p class="pgc-sub">${esc(it.sub)}</p>` : ''}
       ${it.next ? `<p class="pgc-next">${esc(it.next)}</p>` : ''}
-      <div class="pgc-foot">${many ? `<span>${pgcIndex + 1} sur ${pgcQueue.length}</span>` : '<span></span>'}<span class="pgc-tap">${pgcIndex < pgcQueue.length - 1 ? 'Toucher pour continuer' : 'Toucher pour fermer'}</span></div>
+      ${foot}
     </div>`;
   el.querySelector('.pgc-close').onclick = e => { e.stopPropagation(); pgcClose(); };
+  const pv = el.querySelector('.pgc-prev'); if (pv) pv.onclick = e => { e.stopPropagation(); pgcIndex--; pgcShow(); };
   el.querySelector('.pgc-close').focus({ preventScroll: true });
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (!reduce) {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-09.1">
+  <meta name="app-version" content="2026-12-09.2">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -395,6 +395,28 @@
     .pg-mq-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;}
     .pg-mq-actions button{font:500 12px var(--sans);border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;padding:3px 10px;cursor:pointer;}
     .pg-mq-actions button:hover{border-color:var(--text3);}
+    .pgc-card.pgc-ladder{text-align:left;width:min(400px,90vw);}
+    .pgl-title{display:flex;gap:8px;align-items:center;}
+    .pgc-ladder .pgc-kicker{color:var(--accent2);}
+    .pgl-title{text-align:left;margin-top:6px !important;}
+    .pgc-ladder .pgc-sub{text-align:left;}
+    .pgl-list{list-style:none;padding:0;margin:12px 0 6px;display:flex;flex-direction:column;gap:4px;}
+    .pgl{display:flex;gap:10px;align-items:flex-start;padding:7px 8px;border-radius:10px;font-size:13px;opacity:.72;animation:pgc-rise .35s both;}
+    .pgl:nth-child(2){animation-delay:.05s} .pgl:nth-child(3){animation-delay:.1s} .pgl:nth-child(4){animation-delay:.15s} .pgl:nth-child(5){animation-delay:.2s}
+    .pgl.done{opacity:1;}
+    .pgl.next{opacity:1;background:var(--bg3);}
+    .pgl small{display:block;color:var(--text2);font-size:12px;margin-top:1px;}
+    .pgl .pg-bar{margin-top:6px;}
+    .pgl-ic{font-size:20px;line-height:1.1;width:24px;text-align:center;flex:none;}
+    .pgl:not(.done):not(.next) .pgl-ic{filter:grayscale(1);opacity:.6;}
+    .pgl > span:last-child{flex:1;min-width:0;}
+    .pgl-note{font-size:11.5px;color:var(--text3);margin:6px 0 0;}
+    .pgc-dots{display:flex;gap:5px;align-items:center;}
+    .pgc-dots i{width:6px;height:6px;border-radius:50%;background:var(--border);}
+    .pgc-dots i.on{background:var(--accent);}
+    .pgc-nav{display:flex;gap:10px;align-items:center;}
+    .pgc-prev{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;width:26px;height:26px;font-size:16px;line-height:1;cursor:pointer;}
+    .pg-fam-next b{font-weight:600;color:var(--text);}
     /* Rank panel */
     .rk h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:16px 0 6px;}
     .rk p{font-size:13px;line-height:1.5;color:var(--text2);margin:0 0 8px;}
