@@ -990,7 +990,7 @@ function renderPassport() {
   const row = (label, value, sub, onclick) => `<button type="button" class="board-row" onclick="${onclick}">
       <span class="board-label">${label}</span>${flapTiles(value)}<span class="board-sub">${sub}</span></button>`;
 
-  el.innerHTML = `
+  el.innerHTML = `${recapBanner()}
     <div class="cover">
       <div class="cover-top">
         <div><div class="cover-kicker">Carnet de vol ${esc(CARNETS[carnet].of)} · ${esc(home || '')}</div><h1>Passeport<br>de voyage</h1></div>
@@ -1057,7 +1057,7 @@ function renderPassportHistory(el, { info, T, hours, airports, nCountries, home,
   const row = (lbl, value, sub, onclick) => `<button type="button" class="board-row" onclick="${onclick}">
       <span class="board-label">${lbl}</span>${flapTiles(value)}<span class="board-sub">${sub}</span></button>`;
 
-  el.innerHTML = `
+  el.innerHTML = `${recapBanner()}
     <div class="cover">
       <div class="cover-top">
         <div><div class="cover-kicker">Carnet de vol ${esc(CARNETS[carnet].of)} · ${esc(home || '')}</div><h1>Passeport<br>de voyage</h1></div>
@@ -4173,6 +4173,292 @@ function pgcConfetti(canvas, colors) {
   };
   raf = requestAnimationFrame(step);
   pgcStop = () => { alive = false; cancelAnimationFrame(raf); ctx.clearRect(0, 0, W, H); };
+}
+
+// ═══════════════════════════════════════
+//  RÉCAP DE L'ANNÉE (like a music app's yearly story)
+// ═══════════════════════════════════════
+// A full-screen story: tap on the right to go on, on the left to go back, hold to pause. Static screens wait for a tap;
+// animated screens play by themselves, then move on. Computed live from the logbook (prototype, 2026 only, no photos yet).
+const RECAP_YEARS = [2026];
+
+function recapData(Y) {
+  const P = progression();
+  const ys = String(Y);
+  const yf = flights.filter(f => f.date.startsWith(ys)).sort((a, b) => (a.date + (a.departureTime || a.schedDep || '')).localeCompare(b.date + (b.departureTime || b.schedDep || '')));
+  if (!yf.length) return { Y, n: 0 };
+  const km = yf.reduce((s, f) => s + (f.distKm || 0), 0);
+  const mins = yf.reduce((s, f) => s + durMinutes(f), 0);
+  const homeAt = d => { const h = [...homes].reverse().find(x => x.from <= d) || homes[0]; return h ? city(h.airport) : city(homeAirport()); };
+  const home = homeAt(`${ys}-06-15`);
+  const count = (list, key) => { const m = {}; list.forEach(x => { const k = key(x); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  // Destinations: the arrival city, home excluded
+  // A connection (the next flight leaves soon from there) is not a destination
+  const dests = count(yf.filter((f, i) => !isConnection(f, yf[i + 1])), f => (city(f.to) !== homeAt(f.date) ? city(f.to) : null));
+  const destCode = c => yf.find(f => city(f.to) === c)?.to;
+  // What came first this year, over the whole logbook in time order
+  const visited = new Set(countryInfo().visited.map(r => r.cc));
+  const firstC = {}, firstA = {}, firstL = {}, firstT = {};
+  P.ordered.forEach(f => {
+    const y = String(f.date || f.year || '').slice(0, 4);
+    [f.from, f.to].forEach(c => { if (!(c in firstA)) firstA[c] = y; const cc = AIRPORTS[c]?.country; if (cc && visited.has(cc) && !(cc in firstC)) firstC[cc] = y; });
+    if (f.airline && !(f.airline in firstL)) firstL[f.airline] = y;
+    if (f.aircraftType && !(f.aircraftType in firstT)) firstT[f.aircraftType] = y;
+  });
+  const newOf = m => Object.keys(m).filter(k => m[k] === ys);
+  const countries = [...new Set(yf.flatMap(f => [f.from, f.to]).map(c => AIRPORTS[c]?.country).filter(cc => cc && visited.has(cc)))];
+  const longest = yf.reduce((a, b) => ((b.distKm || 0) > (a.distKm || 0) ? b : a));
+  const night = yf.filter(f => { const t = f.departureTime || f.schedDep; if (!t) return false; const h = +t.slice(0, 2); return h >= 22 || h < 5; });
+  const people = count(yf.flatMap(f => (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && !/^seule?$/i.test(p))), p => p);
+  // Trips of the year, as the Journal shows them
+  const trips = [...buildTrips().filter(t => t.start.startsWith(ys) || t.end.startsWith(ys)).map(t => ({ title: t.places.join(', '), start: t.start, end: t.end, n: t.flights.length, km: t.km, countries: t.countries })),
+    ...memoryJournalTrips().filter(t => t.allDated && (t.dStart.startsWith(ys))).map(t => ({ title: t.title, start: t.dStart, end: t.dEnd, n: t.flights.length, km: t.km, countries: t.countries }))]
+    .sort((a, b) => a.start.localeCompare(b.start));
+  // Achievements of the year: the ones whose flight is in this year (levels included)
+  const earned = [];
+  P.badges.forEach((list, key) => { const f = flights.find(x => x.id === key); if (f && f.date.startsWith(ys)) list.forEach(b => earned.push({ ...b, f })); });
+  earned.sort((a, b) => a.f.date.localeCompare(b.f.date));
+  // The traveller of the year
+  const pairs = count(yf, f => [city(f.from), city(f.to)].sort().join(' ↔ '));
+  const longHaul = yf.filter(f => (f.distKm || 0) >= LONG_HAUL_KM).length;
+  const nNewC = newOf(firstC).length;
+  // Liv's recap speaks to a girl: the names take the feminine
+  const g = (m, f) => (carnet === 'liv' ? f : m);
+  const profile = pairs[0] && pairs[0][1] / yf.length >= 0.4 ? { name: g('Navetteur', 'Navetteuse'), line: `${pairs[0][0]} : ${plural(pairs[0][1], 'vol', 'vols')} sur ${yf.length}. Tu connais le chemin par cœur.` }
+    : longHaul >= 2 && nNewC >= 2 ? { name: g('Explorateur au long cours', 'Exploratrice au long cours'), line: `${plural(longHaul, 'long-courrier', 'long-courriers')} et ${plural(nNewC, 'nouveau pays', 'nouveaux pays')}.` }
+    : nNewC >= 3 ? { name: g('Explorateur', 'Exploratrice'), line: `${plural(nNewC, 'nouveau pays', 'nouveaux pays')} cette année.` }
+    : countries.length >= 6 ? { name: g('Globe-trotter', 'Globe-trotteuse'), line: `${countries.length} pays touchés en une année.` }
+    : { name: g('Voyageur fidèle', 'Voyageuse fidèle'), line: `${plural(yf.length, 'vol', 'vols')}, et toujours l'envie de repartir.` };
+  return {
+    Y, n: yf.length, flights: yf, km, mins, home, dests, destCode, countries,
+    newCountries: newOf(firstC), newAirports: newOf(firstA).filter(c => AIRPORTS[c]), newAirlines: newOf(firstL), newTypes: newOf(firstT),
+    airlines: count(yf, f => f.airline), types: count(yf, f => f.aircraftType), longest, night, people, trips, earned, profile,
+    rank: P.ultimate ? 5 : P.rankIdx, rankName: RANK_NAMES()[P.ultimate ? 5 : P.rankIdx], who: CARNETS[carnet].label
+  };
+}
+
+// The map of the year: the world cropped to the year's flights, each flight drawn in turn (CSS, so a pause stops it)
+function recapMapSVG(R, stepS) {
+  const X = lon => (lon - MINI.x0) * MINI.k, Yp = lat => (MINI.y0 - lat) * MINI.k;
+  const codes = [...new Set(R.flights.flatMap(f => [f.from, f.to]))].filter(c => AIRPORTS[c]);
+  const xs = codes.map(c => X(AIRPORTS[c].lon)), ys = codes.map(c => Yp(AIRPORTS[c].lat));
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pad = Math.max(24, (x1 - x0) * 0.12, (y1 - y0) * 0.12);
+  x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+  // a portrait screen: make the box at least as tall as 0.8 × its width
+  const w = x1 - x0, h = Math.max(y1 - y0, w * 0.8), cy = (y0 + y1) / 2;
+  const vb = `${x0.toFixed(1)} ${(cy - h / 2).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`;
+  const arcs = R.flights.map((f, i) => {
+    const a = AIRPORTS[f.from], b = AIRPORTS[f.to];
+    if (!a || !b) return '';
+    const pts = f.from === f.to ? [[a.lat, a.lon], [a.lat + 0.3, a.lon + 0.3], [a.lat, a.lon]] : greatCirclePoints(a.lat, a.lon, b.lat, b.lon, 40);
+    let d = '', prev = null;
+    pts.forEach(([la, lo]) => { if (prev != null && Math.abs(lo - prev) > 180) lo += lo < prev ? 360 : -360; d += (d ? 'L' : 'M') + X(lo).toFixed(1) + ' ' + Yp(la).toFixed(1); prev = lo; });
+    return `<path class="rc-arc" pathLength="1" d="${d}" style="animation-delay:${(0.6 + i * stepS).toFixed(2)}s"/>`;
+  }).join('');
+  const dots = codes.map((c, i) => `<circle class="rc-dot" cx="${X(AIRPORTS[c].lon).toFixed(1)}" cy="${Yp(AIRPORTS[c].lat).toFixed(1)}" r="${(w / 160).toFixed(2)}"/>`).join('');
+  return `<svg class="rc-map" viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    ${miniWorldPaths().map(p => `<path class="rc-land" d="${p.d}"/>`).join('')}${arcs}${dots}</svg>`;
+}
+
+// The screens. kind: 'static' (waits for a tap) or 'anim' (plays for dur seconds, then goes on)
+function recapSlides(R) {
+  const S = [];
+  const flagList = ccs => ccs.map(cc => `<span class="rc-flag" title="${esc(countryName(cc))}">${countryFlag(cc)}</span>`).join('');
+  const earth = R.km / 40075;
+  S.push({ kind: 'static', bg: 'rc-bg-1', html: `
+    <div class="rc-emb">${rankEmblemSVG(R.rank)}</div>
+    <div class="rc-kicker">${esc(R.who)} · ${esc(R.rankName)}</div>
+    <div class="rc-year">${R.Y}</div>
+    <h1 class="rc-h">Ton année en vol</h1>
+    <p class="rc-p">Touche pour commencer</p>` });
+  S.push({ kind: 'anim', dur: 7, bg: 'rc-bg-2', html: `
+    <div class="rc-kicker">Cette année, tu as pris</div>
+    <div class="rc-big"><span data-count="${R.n}">0</span></div><div class="rc-unit">vols</div>
+    <div class="rc-row rc-late1"><b data-count="${Math.round(R.km)}" data-fmt="1">0</b> km</div>
+    <div class="rc-row rc-late2"><b data-count="${Math.round(R.mins / 60)}">0</b> heures dans les airs</div>
+    <p class="rc-p rc-late3">soit ${earth >= 1 ? `${earth.toFixed(1)} fois` : `${Math.round(earth * 100)} %`} le tour de la Terre</p>` });
+  const step = Math.min(0.7, 5 / R.n);
+  S.push({ kind: 'anim', dur: Math.min(12, 2.2 + R.n * step + 1.5), bg: 'rc-bg-3', html: `
+    <div class="rc-kicker">Ton année, vol après vol</div>
+    ${recapMapSVG(R, step)}
+    <p class="rc-p">${plural(R.countries.length, 'pays', 'pays')} · ${plural(new Set(R.flights.flatMap(f => [f.from, f.to])).size, 'aéroport', 'aéroports')}</p>` });
+  if (R.dests.length) {
+    const [c, n] = R.dests[0], code = R.destCode(c);
+    S.push({ kind: 'static', bg: 'rc-bg-4', html: `
+      <div class="rc-kicker">Ta destination de l'année</div>
+      <div class="rc-flagbig">${countryFlag(AIRPORTS[code]?.country)}</div>
+      <h1 class="rc-h rc-hbig">${esc(c)}</h1>
+      <p class="rc-p">${plural(n, 'arrivée', 'arrivées')} cette année${R.dests[1] ? `. Juste derrière : ${esc(R.dests[1][0])}` : ''}.</p>` });
+  }
+  S.push({ kind: 'static', bg: 'rc-bg-5', html: `
+    <div class="rc-kicker">Tes favoris</div>
+    <ol class="rc-top">
+      ${R.airlines[0] ? `<li><small>Compagnie</small><b>${esc(R.airlines[0][0])}</b><span>${plural(R.airlines[0][1], 'vol', 'vols')}</span></li>` : ''}
+      ${R.types[0] ? `<li><small>Avion</small><b>${esc(R.types[0][0])}</b><span>${plural(R.types[0][1], 'vol', 'vols')}</span></li>` : ''}
+      ${R.people[0] ? `<li><small>Compagnon de route</small><b>${esc(R.people[0][0])}</b><span>${plural(R.people[0][1], 'vol', 'vols')} ensemble</span></li>` : ''}
+    </ol>` });
+  if (R.newCountries.length || R.newAirports.length || R.newAirlines.length) {
+    S.push({ kind: 'anim', dur: 6, bg: 'rc-bg-6', html: `
+      <div class="rc-kicker">Pour la première fois</div>
+      ${R.newCountries.length ? `<div class="rc-pop" style="animation-delay:.3s"><b>${plural(R.newCountries.length, 'nouveau pays', 'nouveaux pays')}</b><div class="rc-flags">${flagList(R.newCountries)}</div><small>${R.newCountries.map(cc => esc(countryName(cc))).join(', ')}</small></div>` : ''}
+      ${R.newAirports.length ? `<div class="rc-pop" style="animation-delay:1.3s"><b>${plural(R.newAirports.length, 'nouvel aéroport', 'nouveaux aéroports')}</b><small>${R.newAirports.map(c => `${esc(c)} ${esc(city(c))}`).join(' · ')}</small></div>` : ''}
+      ${R.newAirlines.length ? `<div class="rc-pop" style="animation-delay:2.3s"><b>${plural(R.newAirlines.length, 'nouvelle compagnie', 'nouvelles compagnies')}</b><small>${R.newAirlines.map(esc).join(' · ')}</small></div>` : ''}
+      ${R.newTypes.length ? `<div class="rc-pop" style="animation-delay:3.3s"><b>${plural(R.newTypes.length, 'nouvel avion', 'nouveaux avions')}</b><small>${R.newTypes.map(esc).join(' · ')}</small></div>` : ''}` });
+  }
+  const L = R.longest;
+  S.push({ kind: 'static', bg: 'rc-bg-7', html: `
+    <div class="rc-kicker">Ton plus long vol</div>
+    <div class="rc-route"><b>${esc(L.from)}</b><i>✈</i><b>${esc(L.to)}</b></div>
+    <p class="rc-p">${esc(city(L.from))} → ${esc(city(L.to))}, le ${esc(formatDate(L.date))}</p>
+    <div class="rc-big rc-big2">${fmtInt(L.distKm)}<small> km</small></div>
+    <p class="rc-p">${durMinutes(L) ? `${Math.floor(durMinutes(L) / 60)} h ${String(durMinutes(L) % 60).padStart(2, '0')} de vol` : ''}${L.airline ? ` avec ${esc(L.airline)}` : ''}</p>` });
+  if (R.trips.length) S.push({ kind: 'static', bg: 'rc-bg-8', html: `
+    <div class="rc-kicker">Tes voyages</div>
+    <ol class="rc-trips">${R.trips.map(t => `<li><span>${esc(formatDate(t.start).slice(0, 5))}</span><b>${esc(t.title)}</b><small>${t.countries.map(cc => countryFlag(cc)).join(' ')} · ${plural(t.n, 'vol', 'vols')}</small></li>`).join('')}</ol>
+    <p class="rc-p rc-soon">Bientôt : tes photos, voyage par voyage.</p>` });
+  if (R.earned.length) S.push({ kind: 'static', bg: 'rc-bg-9', html: `
+    <div class="rc-kicker">Tes succès ${R.Y}</div>
+    <div class="rc-big rc-big2">${R.earned.length}</div><div class="rc-unit">${R.earned.length > 1 ? 'succès déverrouillés' : 'succès déverrouillé'}</div>
+    <ul class="rc-badges">${R.earned.slice(0, 6).map(b => `<li>${b.icon} ${esc(b.title)}</li>`).join('')}</ul>
+    ${R.earned.length > 6 ? `<p class="rc-p">et ${R.earned.length - 6} autres</p>` : ''}` });
+  S.push({ kind: 'static', bg: 'rc-bg-10', html: `
+    <div class="rc-kicker">Cette année, tu étais</div>
+    <h1 class="rc-h rc-hbig">${esc(R.profile.name)}</h1>
+    <p class="rc-p">${esc(R.profile.line)}</p>` });
+  S.push({ kind: 'static', bg: 'rc-bg-1', html: `
+    <div class="rc-kicker">${esc(R.who)} · ${R.Y}</div>
+    <div class="rc-card">
+      <div><b>${R.n}</b><small>vols</small></div><div><b>${fmtInt(R.km)}</b><small>km</small></div>
+      <div><b>${R.countries.length}</b><small>pays</small></div><div><b>${R.newCountries.length}</b><small>nouveaux pays</small></div>
+      <div class="wide"><b>${esc(R.dests[0]?.[0] || '–')}</b><small>destination de l'année</small></div>
+      <div class="wide"><b>${esc(R.profile.name)}</b><small>profil de l'année</small></div>
+    </div>
+    <p class="rc-p">À l'année prochaine ✈</p>` });
+  return S;
+}
+
+// ─── The story player ───
+let RC = null;
+function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
+  const R = recapData(Y);
+  if (!R.n) { showToast(`Aucun vol en ${Y} pour l'instant.`); return; }
+  const slides = recapSlides(R);
+  let el = $('recap');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'recap';
+    el.className = 'rc';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    document.body.appendChild(el);
+  }
+  el.setAttribute('aria-label', `Récap ${Y}`);
+  el.innerHTML = `<div class="rc-bars">${slides.map(() => '<i><b></b></i>').join('')}</div>
+    <button type="button" class="rc-close" aria-label="Fermer">✕</button>
+    <div class="rc-stage"></div>
+    <div class="rc-hint" aria-hidden="true">‹ toucher à gauche · à droite ›</div>`;
+  RC = { slides, i: -1, el, timer: null, started: 0, left: 0, paused: false, raf: 0 };
+  el.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  el.querySelector('.rc-close').onclick = e => { e.stopPropagation(); closeRecap(); };
+  let downAt = 0, held = false, holdT = null;
+  el.onpointerdown = e => {
+    if (e.target.closest('.rc-close')) return;
+    downAt = Date.now(); held = false;
+    holdT = setTimeout(() => { held = true; recapPause(true); }, 350);
+  };
+  el.onpointerup = e => {
+    if (e.target.closest('.rc-close')) return;
+    clearTimeout(holdT);
+    if (held) { recapPause(false); return; }
+    const x = e.clientX / window.innerWidth;
+    if (x < 0.3) recapGo(RC.i - 1); else recapGo(RC.i + 1);
+  };
+  el.onpointercancel = () => { clearTimeout(holdT); if (held) recapPause(false); };
+  recapGo(0);
+}
+function recapGo(i) {
+  if (!RC) return;
+  if (i < 0) i = 0;
+  if (i >= RC.slides.length) { closeRecap(); return; }
+  clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
+  RC.i = i; RC.paused = false;
+  const s = RC.slides[i];
+  const bars = RC.el.querySelectorAll('.rc-bars b');
+  bars.forEach((b, k) => { b.style.transition = 'none'; b.style.width = k < i ? '100%' : '0%'; });
+  const stage = RC.el.querySelector('.rc-stage');
+  stage.className = `rc-stage ${s.bg} rc-${s.kind}`;
+  stage.innerHTML = `<div class="rc-slide">${s.html}</div>`;
+  RC.el.classList.remove('paused');
+  const bar = bars[i];
+  if (s.kind === 'anim') {
+    requestAnimationFrame(() => { bar.style.transition = `width ${s.dur}s linear`; bar.style.width = '100%'; });
+    RC.left = s.dur * 1000; RC.started = performance.now();
+    RC.timer = setTimeout(() => recapGo(RC.i + 1), RC.left);
+    recapCounters(stage);
+  } else {
+    bar.style.width = '100%';
+  }
+}
+// Numbers that count up (they follow the pause)
+function recapCounters(stage) {
+  const els = [...stage.querySelectorAll('[data-count]')];
+  if (!els.length) return;
+  const t0 = performance.now(), D = 2200;
+  let pausedFor = 0, pauseAt = 0;
+  const tick = now => {
+    if (!RC) return;
+    if (RC.paused) { if (!pauseAt) pauseAt = now; RC.raf = requestAnimationFrame(tick); return; }
+    if (pauseAt) { pausedFor += now - pauseAt; pauseAt = 0; }
+    let done = true;
+    els.forEach((e, k) => {
+      const t = Math.max(0, Math.min(1, (now - t0 - pausedFor - k * 700) / D));
+      if (t < 1) done = false;
+      const v = Math.round(+e.dataset.count * (1 - Math.pow(1 - t, 3)));
+      e.textContent = e.dataset.fmt ? fmtInt(v) : v;
+    });
+    if (!done) RC.raf = requestAnimationFrame(tick);
+  };
+  RC.raf = requestAnimationFrame(tick);
+}
+function recapPause(on) {
+  if (!RC) return;
+  const s = RC.slides[RC.i];
+  if (s.kind !== 'anim' || RC.paused === on) return;
+  RC.paused = on;
+  RC.el.classList.toggle('paused', on);
+  const bar = RC.el.querySelectorAll('.rc-bars b')[RC.i];
+  if (on) {
+    clearTimeout(RC.timer);
+    RC.left -= performance.now() - RC.started;
+    const w = getComputedStyle(bar).width;
+    bar.style.transition = 'none'; bar.style.width = w;
+  } else {
+    RC.started = performance.now();
+    requestAnimationFrame(() => { bar.style.transition = `width ${Math.max(0, RC.left) / 1000}s linear`; bar.style.width = '100%'; });
+    RC.timer = setTimeout(() => recapGo(RC.i + 1), Math.max(0, RC.left));
+  }
+}
+function closeRecap() {
+  if (!RC) return;
+  clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
+  RC.el.classList.remove('open');
+  document.body.style.overflow = '';
+  RC = null;
+}
+document.addEventListener('keydown', e => {
+  if (!RC) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeRecap(); }
+  else if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') { e.preventDefault(); recapGo(RC.i + 1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); recapGo(RC.i - 1); }
+});
+
+// The way in: a banner on the passport, for the years that have a recap
+function recapBanner() {
+  const Y = RECAP_YEARS[RECAP_YEARS.length - 1];
+  if (!flights.some(f => f.date.startsWith(String(Y)))) return '';
+  return `<button type="button" class="rc-launch" onclick="openRecap(${Y})"><span class="rc-launch-y">${Y}</span><span><b>Ton année en vol</b><small>Le récap de ${Y}, en quelques écrans</small></span><i aria-hidden="true">▶</i></button>`;
 }
 
 // ═══════════════════════════════════════
