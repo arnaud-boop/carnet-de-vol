@@ -3010,7 +3010,17 @@ function progression() {
   const coins = ['n', 's', 'e', 'w'].map(k => ({ k, code: EXT_MAX[k].code, city: EXT_MAX[k].city, done: apSet.has(EXT_MAX[k].code) }));
   const letters = new Set(aps.filter(c => /^[A-Z]{3}$/.test(c)).map(c => c[0]));
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(L => ({ L, done: letters.has(L) }));
-  const ultimate = rankIdx === PG_RANKS.length - 1 && coins.every(c => c.done) && alphabet.every(a => a.done);
+  // Its own card, five levels in order (the alphabet first, then the corners); not counted in the 35 points of the rank
+  const coinN = coins.filter(c => c.done).length, nL = letters.size;
+  const roseOk = [nL >= 20, nL >= 26, coinN >= 1, coinN >= 3, coinN >= 4];
+  let roseLevel = 0;
+  while (roseLevel < 5 && roseOk[roseLevel]) roseLevel++;
+  const rose = {
+    k: 'rose', icon: '🧭', name: PG_ULTIMATE, steps: ['20 lettres', '26 lettres', '1 coin du monde', '3 coins du monde', 'les 4 coins du monde'], fmt: x => x,
+    level: roseLevel, letters: nL, coinN, coins, alphabet,
+    pct: [nL / 20, (nL - 20) / 6, coinN, (coinN - 1) / 2, coinN - 3, 1].map(v => Math.max(0, Math.min(1, v)))[roseLevel]
+  };
+  const ultimate = rankIdx === PG_RANKS.length - 1 && roseLevel === 5;
 
   // ── Trophies ──
   const trophies = [];
@@ -3143,15 +3153,15 @@ function progression() {
 
   // ── Next steps, nearest first ──
   const steps = [];
-  fams.filter(F => F.next).forEach(F => steps.push({ icon: MEDALS[F.level].icon, title: `${F.name} : ${MEDALS[F.level].name}`, text: `${F.fmt(F.v)}, ${MEDALS[F.level].name} à ${F.fmt(F.next)} : encore ${(F.fmtLeft || F.fmt)(F.left)}`, pct: F.pct }));
-  collections.filter(c => !c.done).forEach(c => steps.push({ icon: c.icon, title: c.name, text: `${c.have} sur ${c.needed}${c.missing.length && c.missing.length <= 3 ? `, il manque : ${c.missing.join(', ')}` : ''}`, pct: c.have / c.needed }));
-  shuttles.sort((a, b) => b.n / b.next - a.n / a.next).slice(0, 2).forEach(s => steps.push({ icon: '🔁', title: `${s.k} : ${s.next} vols`, text: `${s.n} sur ${s.next}, encore ${s.next - s.n}`, pct: s.n / s.next }));
-  steps.push({ icon: '🔤', title: 'Alphabet', text: `${letters.size} lettres sur 26${letters.size >= 20 && letters.size < 26 ? `, il manque : ${alphabet.filter(a => !a.done).map(a => a.L).join(', ')}` : ''}`, pct: letters.size / 26 });
+  fams.filter(F => F.next).forEach(F => steps.push({ kind: 'fam', icon: MEDALS[F.level].icon, title: `${F.name} : ${MEDALS[F.level].name}`, text: `${F.fmt(F.v)}, ${MEDALS[F.level].name} à ${F.fmt(F.next)} : encore ${(F.fmtLeft || F.fmt)(F.left)}`, pct: F.pct }));
+  collections.filter(c => !c.done).forEach(c => steps.push({ kind: 'col', icon: c.icon, title: c.name, text: `${c.have} sur ${c.needed}${c.missing.length && c.missing.length <= 3 ? `, il manque : ${c.missing.join(', ')}` : ''}`, pct: c.have / c.needed }));
+  shuttles.sort((a, b) => b.n / b.next - a.n / a.next).slice(0, 2).forEach(s => steps.push({ kind: 'nav', icon: '🔁', title: `${s.k} : ${s.next} vols`, text: `${s.n} sur ${s.next}, encore ${s.next - s.n}`, pct: s.n / s.next }));
+  steps.push({ kind: 'abc', icon: '🔤', title: 'Alphabet', text: `${letters.size} lettres sur 26${letters.size >= 20 && letters.size < 26 ? `, il manque : ${alphabet.filter(a => !a.done).map(a => a.L).join(', ')}` : ''}`, pct: letters.size / 26 });
   steps.sort((a, b) => b.pct - a.pct);
 
   const mysteries = pgMysteries(ordered);
   mysteries.filter(m => m.done).forEach(m => addBadge(m.f, { icon: m.icon, title: m.name, sub: m.rule, kind: 'mystery' }));
-  return { hist, value, fams, points, fracPoints, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries, ordered };
+  return { hist, value, fams, rose, points, fracPoints, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries, ordered };
 }
 
 // Badges a flight earned, for its sheet and for the 🏅 in Mes vols
@@ -3178,6 +3188,24 @@ function progressionHTML(P) {
       <div class="pg-steps" aria-hidden="true">${F.steps.map((s, i) => `<span class="${i < F.level ? 'on' : ''}" title="${MEDALS[i].name} : ${esc(F.fmt(s))}">${MEDALS[i].icon}</span>`).join('')}</div>
     </div>`;
   }).join('');
+  // The challenge card: the alphabet, then the four corners of the world
+  const R = P.rose, rm = R.level ? MEDALS[R.level - 1] : null;
+  const roseNext = R.level >= 5 ? 'Niveau maximum atteint'
+    : R.level < 2 ? `${MEDALS[R.level].icon} ${MEDALS[R.level].name} à ${R.level ? 26 : 20} lettres · ${R.level ? `il manque : ${R.alphabet.filter(a => !a.done).map(a => a.L).join(', ')}` : `encore ${20 - R.letters}`}`
+    : `${MEDALS[R.level].icon} ${MEDALS[R.level].name} : ${R.steps[R.level]} (${R.coins.filter(c => !c.done).map(c => c.code).join(', ')})`;
+  const roseCard = `<div class="pg-fam pg-rose${rm ? ' pg-' + rm.k : ''}" data-pg-fam="rose" role="button" tabindex="0" title="Le défi ultime : voir ses niveaux">
+      <div class="pg-fam-head"><span class="pg-rose-emb" aria-hidden="true">${rankEmblemSVG(5)}</span><b>${esc(PG_ULTIMATE)}</b><span class="pg-medal">${rm ? rm.icon + ' ' + rm.name : '–'}</span></div>
+      <div class="pg-fam-val">${R.letters}<small> lettres</small> · ${R.coinN}<small> coin${R.coinN > 1 ? 's' : ''} sur 4</small></div>
+      <div class="pg-bar"><i style="width:${(R.pct * 100).toFixed(1)}%"></i></div>
+      <div class="pg-fam-next">${esc(roseNext)}</div>
+      <div class="pg-steps" aria-hidden="true">${R.steps.map((st, i) => `<span class="${i < R.level ? 'on' : ''}" title="${MEDALS[i].name} : ${esc(st)}">${MEDALS[i].icon}</span>`).join('')}</div>
+    </div>`;
+  // Next steps: the three nearest levels by date, and the three nearest collections or shuttles
+  const seenF = new Set();
+  const levelSteps = O.future.filter(x => x.eta != null && !seenF.has(x.F.k) && seenF.add(x.F.k)).slice(0, 3).map(x => `<li><span class="pg-t-icon" aria-hidden="true">${MEDALS[x.i].icon}</span><span>
+      <b>${esc(x.F.name)} : ${MEDALS[x.i].name}</b><small>${esc(stepInWords(x))} · <b>${esc(aboutYear(x.eta))}</b>${x.eta - O.now <= 1 ? ' <span class="pg-soon">bientôt !</span>' : ''}</small>
+      <span class="pg-bar"><i style="width:${((x.i === x.F.level ? x.F.pct : 0) * 100).toFixed(1)}%"></i></span></span></li>`).join('');
+  const colSteps = P.steps.filter(st => st.kind === 'col' || st.kind === 'nav').slice(0, 3).map(st => `<li><span class="pg-t-icon" aria-hidden="true">${st.icon}</span><span><b>${esc(st.title)}</b><small>${esc(st.text)}</small><span class="pg-bar"><i style="width:${(st.pct * 100).toFixed(1)}%"></i></span></span></li>`).join('');
   const groups = ['Jalons', 'Premières fois', 'Vols historiques', 'Records', 'Avions', 'Compagnies', 'Navettes'];
   const trophyList = groups.map(g => {
     const list = P.trophies.filter(t => t.group === g);
@@ -3202,14 +3230,11 @@ function progressionHTML(P) {
         <span>${P.ultimate ? 'Le plus haut rang' : `${esc(PG_ULTIMATE)} : ${P.coins.filter(c => c.done).length} coins sur 4, ${P.letters} lettres sur 26`}</span>`}
         <span class="pg-rank-more">Comment ça marche, et que faire pour monter ›</span></span>
     </button>
-    <div class="pg-fams">${famCards}</div>
+    <div class="pg-fams">${famCards}${roseCard}</div>
+    <h3 class="pg-trophies-head">Prochaines étapes</h3>
     <div class="pg-two">
-      <div><h3>Prochaines étapes</h3><ol class="pg-next">${P.steps.slice(0, 6).map(s => `<li><span class="pg-t-icon" aria-hidden="true">${s.icon}</span><span><b>${esc(s.title)}</b><small>${esc(s.text)}</small><span class="pg-bar"><i style="width:${(s.pct * 100).toFixed(1)}%"></i></span></span></li>`).join('')}</ol></div>
-      <div><h3>${esc(PG_ULTIMATE)}</h3>
-        <p class="muted pg-note">Le rang au-dessus de Légende : en plus, les quatre aéroports extrêmes du monde et un aéroport pour chaque lettre de l'alphabet (code IATA).</p>
-        <div class="pg-coins">${P.coins.map(c => `<span class="${c.done ? 'on' : ''}" title="${esc(EXT_LABEL[c.k])}">${c.done ? '✅' : '⬜'} <b>${esc(c.code)}</b> ${esc(c.city)}</span>`).join('')}</div>
-        <div class="pg-abc" aria-label="Alphabet : ${P.letters} lettres sur 26">${P.alphabet.map(a => `<span class="${a.done ? 'on' : ''}">${a.L}</span>`).join('')}</div>
-      </div>
+      <div><h4 class="pg-sub">Niveaux, au rythme actuel</h4><ol class="pg-next">${levelSteps}</ol></div>
+      <div><h4 class="pg-sub">Collections et navettes</h4><ol class="pg-next">${colSteps}</ol></div>
     </div>
     ${P.mysteries.length ? `<h3 class="pg-trophies-head">Succès mystères <span>${plural(P.mysteries.filter(m => m.done).length, 'déverrouillé', 'déverrouillés')} sur ${P.mysteries.length}</span></h3>
     <p class="muted pg-note">Certains se déverrouilleront peut-être un jour, d'autres non. Pour en savoir plus sur un succès : « Un indice ? », puis « Révéler la condition ».</p>
@@ -3246,7 +3271,7 @@ function renderAchievements() {
     if (fresh.length) { markMysterySeen(fresh.map(m => m.id)); setTimeout(() => celebrate(fresh.map(mysteryItem)), 500); }
   }
   box.querySelectorAll('[data-pg-fam]').forEach(c => {
-    const play = () => { const F = P.fams.find(x => x.k === c.dataset.pgFam); if (F) celebrate([...(F.level ? [pgLevelItem(F, F.level - 1)] : []), ladderItem(F.k)]); };
+    const play = () => { const F = c.dataset.pgFam === 'rose' ? P.rose : P.fams.find(x => x.k === c.dataset.pgFam); if (F) celebrate([...(F.level ? [pgLevelItem(F, F.level - 1)] : []), ladderItem(F.k)]); };
     c.onclick = play;
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } };
   });
@@ -3385,7 +3410,7 @@ function rankDynHTML(P, O) {
   const ladder = names.map((n, r) => {
     const R = O.ranks[r];
     let status;
-    if (r === 5) status = P.ultimate ? 'atteint' : `Légende, puis les quatre coins (${P.coins.filter(c => c.done).length} sur 4) et l'alphabet (${P.letters} sur 26)`;
+    if (r === 5) status = P.ultimate ? 'atteint' : `Légende, et Diamant sur la carte ${esc(PG_ULTIMATE)} (aujourd'hui : ${P.rose.level ? MEDALS[P.rose.level - 1].icon + ' ' + MEDALS[P.rose.level - 1].name : 'aucun niveau'})`;
     else if (R.reached) status = r === 0 ? 'le point de départ' : R.at ? `depuis le ${formatDate(R.at.f.date) || flightWhen(R.at.f)}, avec ${esc(pgLabel(R.at.f))}` : 'atteint';
     else status = `${PG_RANKS[r][0]} points · <b>${aboutYear(R.eta)}</b>${soon(R.eta) ? ' <span class="pg-soon">bientôt !</span>' : ''}`;
     return `<li class="rk-row${r === cur ? ' on' : ''}${r > cur ? ' later' : ''}"><span class="rk-mini">${rankEmblemSVG(r)}</span><span><b>${esc(n)}</b><small>${status}</small></span></li>`;
@@ -3507,7 +3532,7 @@ let pgQuiet = false;   // true while a save re-renders: the save celebrates by i
 // What was earned, as stable ids: a level of a family, or a trophy (records also carry their flight: a new record celebrates)
 function pgEarned(P) {
   const m = new Map();
-  P.fams.forEach(F => F.steps.forEach((s, i) => {
+  [...P.fams, ...(P.rose ? [P.rose] : [])].forEach(F => F.steps.forEach((s, i) => {
     if (i < F.level) m.set(`L:${F.k}:${i}`, pgLevelItem(F, i));
   }));
   P.trophies.forEach(t => {
@@ -3528,7 +3553,7 @@ function pgLevelItem(F, i) {
   const next = F.steps[i + 1];
   return {
     kind: 'level', fam: F.k, medal: MEDALS[i].k, icon: MEDALS[i].icon, famIcon: F.icon,
-    title: `${F.name} : ${MEDALS[i].name}`, sub: `${F.fmt(F.steps[i])} atteints`,
+    title: `${F.name} : ${MEDALS[i].name}`, sub: F.k === 'rose' ? F.steps[i] : `${F.fmt(F.steps[i])} atteints`,
     next: next ? `Prochain niveau : ${MEDALS[i + 1].icon} ${MEDALS[i + 1].name} à ${F.fmt(next)}` : 'Le plus haut niveau de cette famille'
   };
 }
@@ -3616,8 +3641,25 @@ function celebrate(items) {
 // of the last five complete years. Shown after a level's animation, as the next card of the carousel.
 const PACE_UNIT = { flights: ['vol', 'vols'], km: ['km', 'km'], hours: ['h', 'h'], long: ['long-courrier', 'long-courriers'],
   airports: ['nouvel aéroport', 'nouveaux aéroports'], countries: ['nouveau pays', 'nouveaux pays'], continents: ['nouveau continent', 'nouveaux continents'] };
+function roseLadderHTML(P) {
+  const R = P.rose;
+  const rows = R.steps.map((s, i) => {
+    const m = MEDALS[i], done = i < R.level, next = i === R.level;
+    const left = i < 2 ? `encore ${plural(Math.max(0, (i ? 26 : 20) - R.letters), 'lettre', 'lettres')}` : `encore ${plural(Math.max(0, [1, 3, 4][i - 2] - R.coinN), 'coin', 'coins')}`;
+    return `<li class="pgl${done ? ' done' : next ? ' next' : ''} pg-${m.k}"><span class="pgl-ic">${m.icon}</span><span><b>${m.name} · ${esc(s)}</b>
+      <small>${done ? 'atteint' : esc(left)}</small>${next ? `<span class="pg-bar"><i style="width:${(R.pct * 100).toFixed(1)}%"></i></span>` : ''}</span></li>`;
+  }).join('');
+  return `<div class="pgc-kicker">Le défi ultime</div>
+    <h2 class="pgc-title pgl-title"><span class="pgl-rose">${rankEmblemSVG(5)}</span>${esc(PG_ULTIMATE)}</h2>
+    <p class="pgc-sub">${R.letters} lettres sur 26 · ${R.coinN} coin${R.coinN > 1 ? 's' : ''} sur 4</p>
+    <ol class="pgl-list">${rows}</ol>
+    <div class="pg-coins">${R.coins.map(c => `<span class="${c.done ? 'on' : ''}" title="${esc(EXT_LABEL[c.k])}">${c.done ? '✅' : '⬜'} <b>${esc(c.code)}</b> ${esc(c.city)}</span>`).join('')}</div>
+    <div class="pg-abc" aria-label="Alphabet : ${R.letters} lettres sur 26">${R.alphabet.map(a => `<span class="${a.done ? 'on' : ''}">${a.L}</span>`).join('')}</div>
+    <p class="pgl-note">Une lettre : la première lettre du code IATA d'un aéroport du carnet. Les quatre coins : les aéroports les plus au nord, au sud, à l'est et à l'ouest du monde. Cette carte ne compte pas dans les points du rang : ${esc(PG_ULTIMATE)} = Légende + Diamant ici.</p>`;
+}
 function ladderHTML(famKey) {
   const P = progression(), O = rankOutlook(P);
+  if (famKey === 'rose') return roseLadderHTML(P);
   const F = P.fams.find(x => x.k === famKey);
   if (!F) return '';
   const rate = O.pace[F.k] || 0;

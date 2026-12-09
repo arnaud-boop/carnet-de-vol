@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-09.3">
+  <meta name="app-version" content="2026-12-09.4">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -433,6 +433,15 @@
     .rk-sl input{width:100%;accent-color:var(--accent);}
     .rk-reset{font:500 12px var(--sans);border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;padding:3px 10px;cursor:pointer;}
     .pg-preview{display:flex;flex-direction:column;gap:2px;background:var(--accent-bg);color:var(--text);border-radius:10px;padding:8px 12px;font-size:13px;margin:4px 0 10px;}
+    .pg h4.pg-sub{font:600 12px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--text3);margin:0 0 8px;}
+    .pg-fam.pg-rose{border-top-color:var(--passport);background:linear-gradient(160deg,color-mix(in srgb,var(--passport) 9%,var(--card)),var(--card));}
+    .pg-rose-emb{width:26px;height:26px;border-radius:50%;background:var(--passport);color:var(--gold);display:flex;align-items:center;justify-content:center;flex:none;}
+    .pg-rose-emb svg{width:20px;height:20px;}
+    .pg-fam-val small{font:500 13px var(--sans);color:var(--text2);}
+    .pgl-rose{width:34px;height:34px;border-radius:50%;background:var(--passport);color:var(--gold);display:inline-flex;align-items:center;justify-content:center;}
+    .pgl-rose svg{width:26px;height:26px;}
+    .pgc-ladder .pg-coins{margin:8px 0;}
+    .pgc-ladder .pg-abc{margin-bottom:6px;}
     /* Rank panel */
     .rk h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:16px 0 6px;}
     .rk p{font-size:13px;line-height:1.5;color:var(--text2);margin:0 0 8px;}
