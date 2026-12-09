@@ -4808,30 +4808,125 @@ async function recapExport() {
     try { await track.cropTo(await CropTarget.fromElement(RC.el)); }
     catch (e) { stream.getTracks().forEach(t => t.stop()); RC.el.classList.remove('rc-export'); showToast('Choisis « cet onglet » dans la fenêtre de partage.', true); return; }
   }
+  try { RC.rec = (await recapEncoder(stream)) || recapRecorder(stream); }
+  catch (e) { stream.getTracks().forEach(t => t.stop()); RC.el.classList.remove('rc-export'); showToast(`L'export n'a pas pu démarrer. ${e.message || ''}`, true); return; }
+  RC.rec.R = RC.R;
+  track.onended = () => { if (RC?.rec) recapExportStop(false); };
+  await new Promise(r => setTimeout(r, 600));
+  if (RC?.rec) recapFilm();
+}
+// The film file is built image by image: 30 images per second, even when the screen does not move, then a standard MP4
+// (H.264 video, AAC sound, index at the start). Chrome's own recorder only gets an image when the screen changes and
+// writes a "fragmented" MP4, which many players show as the first image, frozen.
+const MP4_MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';
+async function recapEncoder(stream) {
+  if (!window.VideoEncoder || !window.AudioEncoder || !window.MediaStreamTrackProcessor) return null;
+  if (typeof Mp4Muxer === 'undefined') { try { await loadScript(MP4_MUXER_URL); } catch (e) { return null; } }
+  if (typeof Mp4Muxer === 'undefined') return null;
+  const W = 1080, H = 1920, FPS = 30;
+  const vcodec = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
+  let vcfg = null;
+  for (const codec of vcodec) {
+    const c = { codec, width: W, height: H, bitrate: 8000000, framerate: FPS, avc: { format: 'avc' } };
+    if ((await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported) { vcfg = c; break; }
+  }
+  if (!vcfg) return null;
+  const [vt] = stream.getVideoTracks(), [at] = stream.getAudioTracks();
+  // The sound: its first piece gives the format (it never comes if the tab's sound was not shared)
+  let reader = null, first = null;
+  if (at) {
+    reader = new MediaStreamTrackProcessor({ track: at }).readable.getReader();
+    first = await Promise.race([reader.read().then(r => r.value || null), new Promise(r => setTimeout(() => r(null), 2000))]);
+    if (!first) { reader.cancel().catch(() => {}); reader = null; }
+  }
+  const sr = first?.sampleRate, ch = first ? Math.min(2, first.numberOfChannels) : 0;
+  let acfg = first ? { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: ch, bitrate: 160000 } : null;
+  if (acfg && !(await AudioEncoder.isConfigSupported(acfg).catch(() => ({}))).supported) acfg = null;
+  const target = new Mp4Muxer.ArrayBufferTarget();
+  const muxer = new Mp4Muxer.Muxer({ target, fastStart: 'in-memory', firstTimestampBehavior: 'offset',
+    video: { codec: 'avc', width: W, height: H, frameRate: FPS },
+    ...(acfg ? { audio: { codec: 'aac', sampleRate: sr, numberOfChannels: ch } } : {}) });
+  const X = { kind: 'codecs', stream, hasSound: !!acfg, err: null };
+  const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => { X.err = e; } });
+  venc.configure(vcfg);
+  const aenc = acfg ? new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => { X.err = e; } }) : null;
+  aenc?.configure(acfg);
+  // The captured picture, drawn on a 1080 × 1920 canvas 30 times per second
+  const video = document.createElement('video');
+  video.muted = true; video.playsInline = true; video.srcObject = new MediaStream([vt]);
+  await video.play().catch(() => {});
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const g = canvas.getContext('2d');
+  const t0 = performance.now();
+  let n = 0;
+  X.timer = setInterval(() => {
+    if (X.err || !video.videoWidth || venc.encodeQueueSize > 6) return;
+    const k = Math.max(W / video.videoWidth, H / video.videoHeight), w = video.videoWidth * k, h = video.videoHeight * k;
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    g.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
+    const frame = new VideoFrame(canvas, { timestamp: Math.round((performance.now() - t0) * 1000), duration: Math.round(1e6 / FPS) });
+    venc.encode(frame, { keyFrame: n % (FPS * 2) === 0 });
+    frame.close(); n++;
+  }, 1000 / FPS);
+  // The sound, stamped on the same clock as the pictures
+  if (aenc) {
+    let samples = 0, startUs = null;
+    const feed = d => {
+      if (startUs == null) startUs = Math.round((performance.now() - t0) * 1000);
+      const frames = d.numberOfFrames, buf = new Float32Array(frames * ch);
+      for (let c = 0; c < ch; c++) d.copyTo(buf.subarray(c * frames, (c + 1) * frames), { planeIndex: c, format: 'f32-planar' });
+      const out = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: frames, numberOfChannels: ch, timestamp: startUs + Math.round(samples / sr * 1e6), data: buf });
+      samples += frames; d.close();
+      if (!X.err) aenc.encode(out);
+      out.close();
+    };
+    feed(first);
+    (async () => { for (;;) { const r = await reader.read().catch(() => ({ done: true })); if (r.done) break; feed(r.value); } })();
+  }
+  X.finish = async keep => {
+    clearInterval(X.timer);
+    reader?.cancel().catch(() => {});
+    stream.getTracks().forEach(t => t.stop());
+    video.srcObject = null;
+    if (!keep) return null;
+    await venc.flush(); if (aenc) await aenc.flush();
+    if (X.err) throw X.err;
+    muxer.finalize();
+    return { blob: new Blob([target.buffer], { type: 'video/mp4' }), ext: 'mp4' };
+  };
+  return X;
+}
+// Without WebCodecs (other browsers): Chrome's own recorder, as before
+function recapRecorder(stream) {
   const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8000000 });
   const chunks = [];
   rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-  RC.rec = { rec, stream, chunks, type, hasSound: stream.getAudioTracks().length > 0, keep: false, R: RC.R };
-  track.onended = () => { if (RC?.rec) recapExportStop(false); };
   rec.start(1000);
-  await new Promise(r => setTimeout(r, 600));
-  if (RC?.rec) recapFilm();
+  return {
+    kind: 'recorder', stream, hasSound: stream.getAudioTracks().length > 0,
+    finish: keep => new Promise(res => {
+      rec.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        res(keep ? { blob: new Blob(chunks, { type: type.split(';')[0] || 'video/webm' }), ext: /mp4/.test(type) ? 'mp4' : 'webm' } : null);
+      };
+      if (rec.state !== 'inactive') rec.stop(); else rec.onstop();
+    })
+  };
 }
-function recapExportStop(keep) {
+async function recapExportStop(keep) {
   const X = RC?.rec;
   if (!X) return;
   RC.rec = null;
   RC.el.classList.remove('rc-export');
-  X.rec.onstop = () => {
-    X.stream.getTracks().forEach(t => t.stop());
-    if (!keep) { showToast('Export annulé.'); return; }
-    const ext = /mp4/.test(X.type) ? 'mp4' : 'webm';
-    download(new Blob(X.chunks, { type: X.type.split(';')[0] || 'video/webm' }), `Carnet de vol - ${X.R.Y} - ${X.R.who}.${ext}`);
-    showToast(X.hasSound ? `🎬 Film enregistré dans Téléchargements (${ext.toUpperCase()}).` : '🎬 Film enregistré, mais sans son : coche « Partager aussi l\'audio de l\'onglet » la prochaine fois.', !X.hasSound);
-  };
-  if (X.rec.state !== 'inactive') X.rec.stop(); else X.rec.onstop();
   if (!keep && RC?.film) { RC.film = false; RC.el.classList.remove('rc-film'); recapGo(RC.i); }
+  if (keep) showToast('🎬 Fabrication du fichier…');
+  let out;
+  try { out = await X.finish(keep); }
+  catch (e) { showToast(`Le film n'a pas pu être fabriqué. ${e.message || ''}`, true); return; }
+  if (!out) { showToast('Export annulé.'); return; }
+  download(out.blob, `Carnet de vol - ${X.R.Y} - ${X.R.who}.${out.ext}`);
+  showToast(X.hasSound ? `🎬 Film enregistré dans Téléchargements (${out.ext.toUpperCase()}).` : '🎬 Film enregistré, mais sans son : coche « Partager aussi l\'audio de l\'onglet » la prochaine fois.', !X.hasSound);
 }
 function closeRecap() {
   if (!RC) return;
