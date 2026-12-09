@@ -561,7 +561,7 @@ function uploadPhoto(path, dataUrl, message) {
 }
 // Best effort: a photo file left behind does no harm
 function deletePhoto(path, message) {
-  if (!path || !/^(photos|traces)\//.test(path)) return Promise.resolve();
+  if (!path || !/^(photos|traces|videos)\//.test(path)) return Promise.resolve();
   return queue(async () => {
     const meta = await (await ghFetch(ghUrl(path) + refQuery())).json();
     await ghFetch(ghUrl(path), { method: 'DELETE', body: JSON.stringify({ message, sha: meta.sha, branch: cfg.branch }) });
@@ -4175,6 +4175,163 @@ function pgcConfetti(canvas, colors) {
   pgcStop = () => { alive = false; cancelAnimationFrame(raf); ctx.clearRect(0, 0, W, H); };
 }
 
+// ─── Album: photos and short videos for the recaps, shared by the two logbooks ───
+// album.json in the data repository: { items: [{ id, path, kind, w, h, dur, carnet, trip: { start, end, keys }, pick, role }] }
+// An item belongs to a trip of the logbook that added it; it shows in the other logbook too when that one has one of the
+// trip's flights (same day, same airports): photos of a trip taken together go into both recaps.
+const ALBUM_FILE = 'album.json';
+const MEDIA_MAX_MB = 30;
+let album = { items: [] }, albumSha = null, albumLoaded = false;
+async function loadAlbum() {
+  try { const { doc, sha } = await readDataFile(ALBUM_FILE); album = doc && Array.isArray(doc.items) ? doc : { items: [] }; albumSha = sha; albumLoaded = true; }
+  catch (e) { album = { items: [] }; albumSha = null; albumLoaded = false; throw e; }
+}
+function saveAlbum(message) {
+  return queue(async () => {
+    const body = utf8ToB64(JSON.stringify(album, null, 2) + '\n');
+    try { albumSha = await putFile(ALBUM_FILE, body, message, albumSha); }
+    catch (e) {
+      if (e.status !== 409 && e.status !== 422) throw e;
+      // Changed elsewhere meanwhile (the other logbook, another device): take the latest and apply this change again
+      const mine = album;
+      const { doc, sha } = await readDataFile(ALBUM_FILE);
+      const theirs = doc && Array.isArray(doc.items) ? doc.items : [];
+      const byId = new Map(theirs.map(x => [x.id, x]));
+      mine.items.forEach(x => byId.set(x.id, x));
+      album = { items: [...byId.values()].filter(x => !mine.removed?.includes(x.id)) };
+      albumSha = await putFile(ALBUM_FILE, utf8ToB64(JSON.stringify(album, null, 2) + '\n'), message, sha);
+    }
+  });
+}
+const flightKeyOf = f => `${f.date}|${f.from}|${f.to}`;
+// The trips of a year in the open logbook, with the keys of their flights
+function yearTrips(Y) {
+  const ys = String(Y);
+  return [...buildTrips().map(t => ({ title: t.places.join(', '), start: t.start, end: t.end, flights: t.flights, countries: t.countries })),
+    ...memoryJournalTrips().filter(t => t.allDated).map(t => ({ title: t.title, start: t.dStart, end: t.dEnd, flights: t.flights, countries: t.countries }))]
+    .filter(t => t.start.startsWith(ys) || t.end.startsWith(ys)).sort((a, b) => a.start.localeCompare(b.start))
+    .map(t => ({ ...t, keys: t.flights.filter(f => !f.memory).map(flightKeyOf) }));
+}
+// The items that belong to a trip of this logbook (added here, or sharing a flight with it)
+function tripItems(t) {
+  return album.items.filter(x => (x.carnet === carnet && x.trip.start === t.start && x.trip.end === t.end) || x.trip.keys.some(k => t.keys.includes(k)))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+}
+const isPicked = x => x.pick?.[carnet] !== false;
+const mediaCache = new Map();
+async function mediaURL(x) {
+  if (mediaCache.has(x.path)) return mediaCache.get(x.path);
+  const r = await ghFetch(ghUrl(x.path) + refQuery(), {}, true);
+  const url = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: x.kind === 'video' ? (x.type || 'video/mp4') : 'image/jpeg' }));
+  mediaCache.set(x.path, url);
+  return url;
+}
+const fileToB64 = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(file); });
+const videoMeta = file => new Promise(res => {
+  const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true;
+  v.onloadedmetadata = () => { res({ dur: Math.round(v.duration * 10) / 10, w: v.videoWidth, h: v.videoHeight }); URL.revokeObjectURL(v.src); };
+  v.onerror = () => res({});
+  v.src = URL.createObjectURL(file);
+});
+const imgSize = dataUrl => new Promise(res => { const i = new Image(); i.onload = () => res({ w: i.width, h: i.height }); i.onerror = () => res({}); i.src = dataUrl; });
+
+// The album screen: the trips of the year, their photos and videos; add, keep in the recap or not, pick the backgrounds
+async function openAlbum(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
+  showStatPopup(`📷 Photos et vidéos du récap ${Y}`, '<p class="muted">Chargement de l\'album…</p>');
+  try { await loadAlbum(); } catch (e) { $('stat-popup-body').innerHTML = `<p class="muted">L'album n'a pas pu être lu. ${esc(e.message || '')}</p>`; return; }
+  renderAlbum(Y);
+}
+function renderAlbum(Y) {
+  const body = $('stat-popup-body');
+  if (!body) return;
+  const trips = yearTrips(Y);
+  const role = r => album.items.find(x => x.role?.[carnet] === r && trips.some(t => tripItems(t).includes(x)));
+  body.innerHTML = `<div class="al">
+    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. Celles d'un voyage fait ensemble vont aussi dans le récap ${carnet === 'liv' ? 'de Papa' : 'de Liv'}. Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
+    <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
+    ${trips.map((t, ti) => {
+      const items = tripItems(t);
+      return `<section class="al-trip">
+        <div class="al-head"><div><b>${esc(t.title || 'Voyage')}</b><small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}</small></div>
+          <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="image/*,video/*" multiple hidden data-al-add="${ti}"></label></div>
+        <div class="al-grid">${items.length ? items.map(x => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
+            <div class="al-thumb" data-al-thumb="${esc(x.id)}">${x.kind === 'video' ? '🎞' : '🖼'}</div>
+            <figcaption>
+              <label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le récap</label>
+              <span class="al-roles-btn">${x.kind === 'photo' ? `<button type="button" class="${x.role?.[carnet] === 'intro' ? 'on' : ''}" data-al-role="intro" data-id="${esc(x.id)}" title="Fond de l'écran d'ouverture">🎬</button><button type="button" class="${x.role?.[carnet] === 'outro' ? 'on' : ''}" data-al-role="outro" data-id="${esc(x.id)}" title="Fond de l'écran de fin">🏁</button>` : `<small>${x.dur ? `${Math.round(x.dur)} s` : 'vidéo'}</small>`}${x.carnet === carnet ? `<button type="button" data-al-del="${esc(x.id)}" title="Retirer de l'album">🗑</button>` : ''}</span>
+            </figcaption></figure>`).join('') : '<p class="muted al-empty">Pas encore de photo.</p>'}</div>
+      </section>`;
+    }).join('') || '<p class="muted">Pas de voyage cette année.</p>'}
+    <p class="muted al-status" id="al-status"></p>
+  </div>`;
+  // thumbnails, loaded one by one
+  body.querySelectorAll('[data-al-thumb]').forEach(async el => {
+    const x = album.items.find(i => i.id === el.dataset.alThumb);
+    try { const url = await mediaURL(x); if (!el.isConnected) return; el.innerHTML = x.kind === 'video' ? `<video src="${url}" muted playsinline preload="metadata"></video>` : `<img src="${url}" alt="">`; } catch (e) { el.textContent = '⚠'; }
+  });
+  const status = m => { const s = $('al-status'); if (s) s.textContent = m; };
+  body.querySelectorAll('[data-al-add]').forEach(inp => {
+    inp.onchange = async () => {
+      const t = trips[+inp.dataset.alAdd], files = [...inp.files];
+      for (let k = 0; k < files.length; k++) {
+        const file = files[k];
+        status(`Envoi ${k + 1} sur ${files.length}…`);
+        try {
+          const id = uid();
+          let item;
+          if (file.type.startsWith('video/')) {
+            if (file.size > MEDIA_MAX_MB * 1048576) { showToast(`« ${file.name} » fait plus de ${MEDIA_MAX_MB} Mo : raccourcis la vidéo.`, true); continue; }
+            const meta = await videoMeta(file);
+            const ext = /quicktime/.test(file.type) ? 'mov' : /webm/.test(file.type) ? 'webm' : 'mp4';
+            const path = `videos/${id}.${ext}`;
+            await queue(async () => putFile(path, await fileToB64(file), `Vidéo du récap : ${t.title}`));
+            item = { id, path, kind: 'video', type: file.type || 'video/mp4', ...meta };
+          } else {
+            const dataUrl = await resizeImage(file, 1600, 0.82);
+            const size = await imgSize(dataUrl);
+            const path = `photos/album/${id}.jpg`;
+            await queue(() => putFile(path, dataUrl.split(',')[1], `Photo du récap : ${t.title}`));
+            mediaCache.set(path, dataUrl);
+            item = { id, path, kind: 'photo', ...size };
+          }
+          album.items.push({ ...item, carnet, added: todayISO(), trip: { start: t.start, end: t.end, keys: t.keys }, pick: {}, role: {}, order: Date.now() });
+          await saveAlbum(`Album : ${t.title}`);
+        } catch (e) { showToast(`« ${file.name} » n'a pas pu être ajouté. ${e.message || ''}`, true); }
+      }
+      status('');
+      renderAlbum(Y);
+    };
+  });
+  body.querySelectorAll('[data-al-pick]').forEach(cb => {
+    cb.onchange = async () => {
+      const x = album.items.find(i => i.id === cb.dataset.alPick);
+      x.pick = { ...(x.pick || {}), [carnet]: cb.checked };
+      cb.closest('.al-item').classList.toggle('off', !cb.checked);
+      try { await saveAlbum('Album : sélection du récap'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
+    };
+  });
+  body.querySelectorAll('[data-al-role]').forEach(b => {
+    b.onclick = async () => {
+      const r = b.dataset.alRole, x = album.items.find(i => i.id === b.dataset.id);
+      const on = x.role?.[carnet] === r;
+      album.items.forEach(i => { if (i.role?.[carnet] === r) i.role = { ...i.role, [carnet]: '' }; });
+      if (!on) x.role = { ...(x.role || {}), [carnet]: r };
+      try { await saveAlbum(`Album : fond ${r === 'intro' ? 'd\'ouverture' : 'de fin'}`); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
+      renderAlbum(Y);
+    };
+  });
+  body.querySelectorAll('[data-al-del]').forEach(b => {
+    b.onclick = async () => {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sûr ?'; setTimeout(() => { if (b.isConnected) { b.dataset.sure = ''; b.textContent = '🗑'; } }, 3000); return; }
+      const x = album.items.find(i => i.id === b.dataset.alDel);
+      album.items = album.items.filter(i => i !== x);
+      album.removed = [...(album.removed || []), x.id];
+      try { await saveAlbum('Album : une photo retirée'); delete album.removed; deletePhoto(x.path, 'Retrait d\'une photo de l\'album'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
+      renderAlbum(Y);
+    };
+  });
+}
+
 // ═══════════════════════════════════════
 //  RÉCAP DE L'ANNÉE (like a music app's yearly story)
 // ═══════════════════════════════════════
@@ -4233,7 +4390,10 @@ function recapData(Y) {
     Y, n: yf.length, flights: yf, km, mins, home, dests, destCode, countries,
     newCountries: newOf(firstC), newAirports: newOf(firstA).filter(c => AIRPORTS[c]), newAirlines: newOf(firstL), newTypes: newOf(firstT),
     airlines: count(yf, f => f.airline), types: count(yf, f => f.aircraftType), longest, night, people, trips, earned, profile,
-    rank: P.ultimate ? 5 : P.rankIdx, rankName: RANK_NAMES()[P.ultimate ? 5 : P.rankIdx], who: CARNETS[carnet].label
+    rank: P.ultimate ? 5 : P.rankIdx, rankName: RANK_NAMES()[P.ultimate ? 5 : P.rankIdx], who: CARNETS[carnet].label,
+    // From the album: the chosen photos and videos of each trip, and the background photos of the first and last screens
+    chapters: yearTrips(Y).map(t => ({ title: t.title, start: t.start, end: t.end, countries: t.countries, items: tripItems(t).filter(isPicked) })).filter(c => c.items.length),
+    bgIntro: album.items.find(x => x.role?.[carnet] === 'intro'), bgOutro: album.items.find(x => x.role?.[carnet] === 'outro')
   };
 }
 
@@ -4266,7 +4426,7 @@ function recapSlides(R) {
   const S = [];
   const flagList = ccs => ccs.map(cc => `<span class="rc-flag" title="${esc(countryName(cc))}">${countryFlag(cc)}</span>`).join('');
   const earth = R.km / 40075;
-  S.push({ kind: 'static', bg: 'rc-bg-1', html: `
+  S.push({ kind: 'static', bg: 'rc-bg-1', bgItem: R.bgIntro, html: `
     <div class="rc-emb">${rankEmblemSVG(R.rank)}</div>
     <div class="rc-kicker">${esc(R.who)} · ${esc(R.rankName)}</div>
     <div class="rc-year">${R.Y}</div>
@@ -4316,7 +4476,13 @@ function recapSlides(R) {
   if (R.trips.length) S.push({ kind: 'static', bg: 'rc-bg-8', html: `
     <div class="rc-kicker">Tes voyages</div>
     <ol class="rc-trips">${R.trips.map(t => `<li><span>${esc(formatDate(t.start).slice(0, 5))}</span><b>${esc(t.title)}</b><small>${t.countries.map(cc => countryFlag(cc)).join(' ')} · ${plural(t.n, 'vol', 'vols')}</small></li>`).join('')}</ol>
-    <p class="rc-p rc-soon">Bientôt : tes photos, voyage par voyage.</p>` });
+    ${R.chapters.length ? '' : '<p class="rc-p rc-soon">Ajoute des photos à tes voyages, depuis le Passeport : elles viendront ici, voyage par voyage.</p>'}` });
+  // One chapter per trip with photos or videos: each picture or clip fills the screen, the trip's name on the first one
+  R.chapters.forEach(c => c.items.forEach((x, k) => S.push({
+    kind: 'anim', dur: x.kind === 'video' ? Math.min(15, Math.max(3, x.dur || 8)) : 4, bg: 'rc-bg-media', media: x, html: `
+      <div class="rc-media${x.kind === 'photo' ? ' kb' + (k % 3) : ''}" data-media="${esc(x.id)}"></div>
+      <div class="rc-media-cap${k ? ' small' : ''}"><div class="rc-kicker">${esc(formatDate(c.start))} → ${esc(formatDate(c.end))}</div>
+        <h2 class="rc-h">${c.countries.map(cc => countryFlag(cc)).join(' ')} ${esc(c.title)}</h2></div>` })));
   if (R.earned.length) S.push({ kind: 'static', bg: 'rc-bg-9', html: `
     <div class="rc-kicker">Tes succès ${R.Y}</div>
     <div class="rc-big rc-big2">${R.earned.length}</div><div class="rc-unit">${R.earned.length > 1 ? 'succès déverrouillés' : 'succès déverrouillé'}</div>
@@ -4326,7 +4492,7 @@ function recapSlides(R) {
     <div class="rc-kicker">Cette année, tu étais</div>
     <h1 class="rc-h rc-hbig">${esc(R.profile.name)}</h1>
     <p class="rc-p">${esc(R.profile.line)}</p>` });
-  S.push({ kind: 'static', bg: 'rc-bg-1', html: `
+  S.push({ kind: 'static', bg: 'rc-bg-1', bgItem: R.bgOutro, html: `
     <div class="rc-kicker">${esc(R.who)} · ${R.Y}</div>
     <div class="rc-card">
       <div><b>${R.n}</b><small>vols</small></div><div><b>${fmtInt(R.km)}</b><small>km</small></div>
@@ -4340,7 +4506,8 @@ function recapSlides(R) {
 
 // ─── The story player ───
 let RC = null;
-function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
+async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
+  if (!albumLoaded) { try { await loadAlbum(); } catch (e) { /* the recap works without photos */ } }
   const R = recapData(Y);
   if (!R.n) { showToast(`Aucun vol en ${Y} pour l'instant.`); return; }
   const slides = recapSlides(R);
@@ -4389,7 +4556,22 @@ function recapGo(i) {
   bars.forEach((b, k) => { b.style.transition = 'none'; b.style.width = k < i ? '100%' : '0%'; });
   const stage = RC.el.querySelector('.rc-stage');
   stage.className = `rc-stage ${s.bg} rc-${s.kind}`;
-  stage.innerHTML = `<div class="rc-slide">${s.html}</div>`;
+  stage.innerHTML = `${s.bgItem ? `<div class="rc-bgimg" data-media="${esc(s.bgItem.id)}"></div>` : ''}<div class="rc-slide${s.media ? ' rc-slide-media' : ''}">${s.html}</div>`;
+  // Photos and videos come from the data repository: fill them in as they arrive
+  stage.querySelectorAll('[data-media]').forEach(async el => {
+    const x = album.items.find(i => i.id === el.dataset.media);
+    if (!x) return;
+    try {
+      const url = await mediaURL(x);
+      if (!el.isConnected) return;
+      if (x.kind === 'video') {
+        el.innerHTML = `<video src="${url}" muted playsinline autoplay ${s.media ? '' : 'loop'}></video>`;
+        const v = el.querySelector('video');
+        if (RC?.paused) v.pause();
+      } else el.style.backgroundImage = `url("${url}")`;
+      el.classList.add('ready');
+    } catch (e) { /* missing file: the screen stays without it */ }
+  });
   RC.el.classList.remove('paused');
   const bar = bars[i];
   if (s.kind === 'anim') {
@@ -4428,6 +4610,7 @@ function recapPause(on) {
   if (s.kind !== 'anim' || RC.paused === on) return;
   RC.paused = on;
   RC.el.classList.toggle('paused', on);
+  RC.el.querySelectorAll('.rc-stage video').forEach(v => { if (on) v.pause(); else v.play().catch(() => {}); });
   const bar = RC.el.querySelectorAll('.rc-bars b')[RC.i];
   if (on) {
     clearTimeout(RC.timer);
@@ -4458,7 +4641,8 @@ document.addEventListener('keydown', e => {
 function recapBanner() {
   const Y = RECAP_YEARS[RECAP_YEARS.length - 1];
   if (!flights.some(f => f.date.startsWith(String(Y)))) return '';
-  return `<button type="button" class="rc-launch" onclick="openRecap(${Y})"><span class="rc-launch-y">${Y}</span><span><b>Ton année en vol</b><small>Le récap de ${Y}, en quelques écrans</small></span><i aria-hidden="true">▶</i></button>`;
+  return `<div class="rc-launch-row"><button type="button" class="rc-launch" onclick="openRecap(${Y})"><span class="rc-launch-y">${Y}</span><span><b>Ton année en vol</b><small>Le récap de ${Y}, en quelques écrans</small></span><i aria-hidden="true">▶</i></button>
+    <button type="button" class="rc-album-btn" onclick="openAlbum(${Y})" title="Photos et vidéos du récap">📷<small>Photos</small></button></div>`;
 }
 
 // ═══════════════════════════════════════

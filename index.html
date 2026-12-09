@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-09.13">
+  <meta name="app-version" content="2026-12-09.14">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -483,6 +483,43 @@
     .rc-launch b{display:block;font:700 16px var(--sans);}
     .rc-launch small{display:block;font-size:12px;opacity:.85;}
     .rc-launch i{margin-left:auto;font-style:normal;font-size:18px;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;}
+    .rc-launch-row{display:flex;gap:8px;align-items:stretch;margin-bottom:12px;}
+    .rc-launch-row .rc-launch{margin-bottom:0;flex:1;}
+    .rc-album-btn{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:16px;padding:8px 14px;cursor:pointer;font-size:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;}
+    .rc-album-btn small{font:600 11px var(--sans);}
+    .rc-bgimg{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity 1.4s ease;}
+    .rc-bgimg.ready{opacity:.42;}
+    .rc-bgimg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,7,20,.55),rgba(11,7,20,.2) 40%,rgba(11,7,20,.75));}
+    .rc-bg-media{background:#000;}
+    .rc-slide.rc-slide-media{position:absolute;inset:0;width:100%;max-height:none;padding:0;justify-content:flex-end;gap:0;}
+    .rc-media{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity .8s;}
+    .rc-media.ready{opacity:1;}
+    .rc-media video{width:100%;height:100%;object-fit:cover;}
+    .rc-media.kb0.ready{animation:rc-kb0 5s ease-out both;} .rc-media.kb1.ready{animation:rc-kb1 5s ease-out both;} .rc-media.kb2.ready{animation:rc-kb2 5s ease-out both;}
+    .rc-media-cap{position:relative;width:100%;padding:90px 22px calc(40px + env(safe-area-inset-bottom,0px));background:linear-gradient(180deg,transparent,rgba(0,0,0,.7));text-align:left;}
+    .rc-media-cap.small .rc-h{font-size:18px;}
+    @keyframes rc-kb0{from{transform:scale(1.12)}to{transform:scale(1)}}
+    @keyframes rc-kb1{from{transform:scale(1) translateX(-3%)}to{transform:scale(1.1) translateX(2%)}}
+    @keyframes rc-kb2{from{transform:scale(1.08) translateY(3%)}to{transform:scale(1.02) translateY(-2%)}}
+    /* Album */
+    .al-intro{font-size:13px;margin:0 0 8px;}
+    .al-roles{font-size:13px;margin-bottom:10px;}
+    .al-trip{border-top:1px solid var(--border);padding:10px 0;}
+    .al-head{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+    .al-head b{display:block;font-size:14px;}
+    .al-head small{font-size:12px;color:var(--text2);}
+    .al-add{cursor:pointer;white-space:nowrap;}
+    .al-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:8px;}
+    .al-item{margin:0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--card);}
+    .al-item.off{opacity:.5;}
+    .al-thumb{aspect-ratio:4/3;background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:26px;}
+    .al-thumb img,.al-thumb video{width:100%;height:100%;object-fit:cover;display:block;}
+    .al-item figcaption{display:flex;flex-direction:column;gap:4px;padding:6px 8px;font-size:12px;}
+    .al-roles-btn{display:flex;gap:4px;align-items:center;}
+    .al-roles-btn button{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:2px 6px;cursor:pointer;font-size:13px;}
+    .al-roles-btn button.on{background:var(--accent);border-color:var(--accent);}
+    .al-empty{font-size:12px;margin:4px 0;}
+    .al-status{font-size:12px;}
     .rc{position:fixed;inset:0;z-index:6000;display:none;background:#0b0714;color:#fff;user-select:none;-webkit-user-select:none;touch-action:manipulation;}
     .rc.open{display:block;}
     .rc-bars{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;display:flex;gap:4px;z-index:3;}
