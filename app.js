@@ -3649,7 +3649,8 @@ function renderAchievements() {
 // The passport cover shows the emblem of the rank; a click opens the rank panel
 function rankEmblemButton() {
   const P = progression(), i = P.ultimate ? 5 : P.rankIdx;
-  return `<button type="button" class="emblem rk-btn" onclick="openRankPanel()" title="Rang : ${esc(RANK_NAMES()[i])}" aria-label="Rang : ${esc(RANK_NAMES()[i])}">${rankEmblemSVG(i)}</button>`;
+  // The emblem with the rank's name under it: alone, the emblem said nothing
+  return `<button type="button" class="rk-btn" onclick="openRankPanel()" title="Rang : ${esc(RANK_NAMES()[i])}, voir ce qu'il faut pour le suivant" aria-label="Rang : ${esc(RANK_NAMES()[i])}"><span class="emblem">${rankEmblemSVG(i)}</span><span class="rk-btn-name"><small>Rang</small>${esc(RANK_NAMES()[i])}</span></button>`;
 }
 // Six emblems, gold line art like the passport cover; they grow with the rank
 function rankEmblemSVG(i, cls = 'rk-emb') {
