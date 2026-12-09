@@ -688,7 +688,7 @@ function updateCarnetUI() {
   const tab = document.querySelector('.nav-tab[data-view="flights"]');
   tab.querySelector('.lg').textContent = 'Mes vols';
   tab.querySelector('.sh').textContent = 'Vols';
-  document.title = `Carnet de vol · ${CARNETS[carnet].label}`;
+  document.title = `Vol de nuit · ${CARNETS[carnet].label}`;
 }
 function openWhoModal() { $('who-modal').classList.add('open'); }
 
@@ -5120,7 +5120,7 @@ async function recapMakeFilm(opts = {}) {
     await venc.flush();
     if (err) throw err;
     muxer.finalize();
-    const name = `Carnet de vol - ${R.Y} - ${R.who}.mp4`;
+    const name = `Vol de nuit - ${R.Y} - ${R.who}.mp4`;
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
     result = blob;
     // 4. Keep or share: the browser wants a fresh touch for that, hence the buttons
@@ -5199,9 +5199,9 @@ async function recapShare() {
     g.fillStyle = '#fff'; g.font = `800 72px ${serif}`; g.fillText(String(v), W / 2, y + 115);
     g.font = `500 36px ${sans}`; g.globalAlpha = 0.85; g.fillText(l, W / 2, y + 175); g.globalAlpha = 1;
   });
-  g.font = `500 30px ${sans}`; g.globalAlpha = 0.7; g.fillText('Carnet de vol', W / 2, H - 50); g.globalAlpha = 1;
+  g.font = `500 30px ${sans}`; g.globalAlpha = 0.7; g.fillText('Vol de nuit', W / 2, H - 50); g.globalAlpha = 1;
   const blob = await new Promise(res => c.toBlob(res, 'image/png'));
-  const file = new File([blob], `carnet-de-vol-${R.Y}-${carnet}.png`, { type: 'image/png' });
+  const file = new File([blob], `vol-de-nuit-${R.Y}-${carnet}.png`, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: `Mon année en vol ${R.Y}` }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   download(blob, file.name);
   showToast('🖼 Image du récap enregistrée.');
