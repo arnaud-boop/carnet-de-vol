@@ -3174,7 +3174,7 @@ function progressionHTML(P) {
       <div class="pg-fam-head"><span class="pg-fam-icon" aria-hidden="true">${F.icon}</span><b>${esc(F.name)}</b><span class="pg-medal" title="${m ? m.name : 'Pas encore de niveau'}">${m ? m.icon + ' ' + m.name : '–'}</span></div>
       <div class="pg-fam-val">${esc(F.fmt(F.v))}</div>
       <div class="pg-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(F.pct * 100)}"><i style="width:${(F.pct * 100).toFixed(1)}%"></i></div>
-      <div class="pg-fam-next">${F.next ? `${MEDALS[F.level].icon} ${MEDALS[F.level].name} à ${esc(F.fmt(F.next))} · encore ${esc((F.fmtLeft || F.fmt)(F.left))} · <b>${esc(aboutYear(O.future.find(x => x.F.k === F.k && x.i === F.level)?.eta))}</b>` : 'Niveau maximum atteint'}</div>
+      <div class="pg-fam-next">${F.next ? `${MEDALS[F.level].icon} ${MEDALS[F.level].name} à ${esc(F.fmt(F.next))} · encore ${esc((F.fmtLeft || F.fmt)(F.left))} · <b>${esc(aboutYear(O.future.find(x => x.F.k === F.k && x.i === F.level)?.eta))}</b>${(e => e != null && e - O.now <= 1)(O.future.find(x => x.F.k === F.k && x.i === F.level)?.eta) ? ' <span class="pg-soon">bientôt !</span>' : ''}` : 'Niveau maximum atteint'}</div>
       <div class="pg-steps" aria-hidden="true">${F.steps.map((s, i) => `<span class="${i < F.level ? 'on' : ''}" title="${MEDALS[i].name} : ${esc(F.fmt(s))}">${MEDALS[i].icon}</span>`).join('')}</div>
     </div>`;
   }).join('');
@@ -3289,7 +3289,8 @@ const aboutYear = y => (y == null ? 'pas au rythme actuel' : y <= new Date().get
 
 // The rank story and its future, from progression(): history of the ranks reached, the pace of the last five complete
 // years, and when the next levels and ranks come at that pace
-function rankOutlook(P) {
+// override (optional, the « Et si… » simulator): { flights, long } per year instead of the measured pace
+function rankOutlook(P, override = null) {
   const today = todayISO(), now = yearFrac(today);
   // History: each level reached by a flight, in time order; levels without a flight (undated history, land) count first
   const ups = [];
@@ -3304,22 +3305,40 @@ function rankOutlook(P) {
   let pts = base;
   const rankAt = p => PG_RANKS.filter(([q]) => p >= q).length - 1;
   ups.forEach(u => { const before = rankAt(pts); pts++; const r = rankAt(pts); if (r > before) history[r] = u; });
-  // Pace: average of the last five complete years (dated flights, and remembered ones with a year)
+  // Pace: average of the last five complete years (dated flights, and remembered ones with a year).
+  // Each family has its own measured pace; yearly values of the last ten years feed the small charts.
   const y1 = Number(today.slice(0, 4)) - 1, y0 = y1 - 4;
-  const per = { flights: 0, km: 0, hours: 0, long: 0, airports: 0, countries: 0, continents: 0 };
+  const yearly = {};   // family -> { year: value of that year }
+  const add = (k, y, v) => { const m = yearly[k] = yearly[k] || {}; m[y] = (m[y] || 0) + v; };
+  let kmLong = 0;
   const seenA = new Set(), seenC = new Set(), seenK = new Set();
   const visited = new Set(countryInfo().visited.map(r => r.cc));
   P.ordered.forEach(f => {
     const y = Number(String(f.date || f.year || '').slice(0, 4)) || 0;
-    const inWin = y >= y0 && y <= y1;
-    if (inWin) { per.flights++; per.km += f.distKm || 0; per.hours += (f.durationMin || estFlightMin(f.distKm || 0)) / 60; if ((f.distKm || 0) >= LONG_HAUL_KM) per.long++; }
+    const km = f.distKm || 0;
+    if (y) { add('flights', y, 1); add('km', y, km); add('hours', y, (f.durationMin || estFlightMin(km)) / 60); if (km >= LONG_HAUL_KM) add('long', y, 1); }
+    if (y >= y0 && y <= y1 && km >= LONG_HAUL_KM) kmLong += km;
     [f.from, f.to].forEach(c => {
-      if (!seenA.has(c)) { seenA.add(c); if (inWin) per.airports++; }
+      if (!seenA.has(c)) { seenA.add(c); if (y) add('airports', y, 1); }
       const cc = AIRPORTS[c]?.country;
-      if (cc && visited.has(cc) && !seenC.has(cc)) { seenC.add(cc); if (inWin) per.countries++; const ct = CONTINENT_OF[cc]; if (ct && !seenK.has(ct)) { seenK.add(ct); if (inWin) per.continents++; } }
+      if (cc && visited.has(cc) && !seenC.has(cc)) { seenC.add(cc); if (y) add('countries', y, 1); const ct = CONTINENT_OF[cc]; if (ct && !seenK.has(ct)) { seenK.add(ct); if (y) add('continents', y, 1); } }
     });
   });
-  const pace = Object.fromEntries(Object.entries(per).map(([k, v]) => [k, v / 5]));
+  const inWin = k => { let t = 0; for (let y = y0; y <= y1; y++) t += yearly[k]?.[y] || 0; return t; };
+  const measured = Object.fromEntries(PG_FAMILIES.map(F => [F.k, inWin(F.k) / 5]));
+  let pace = measured;
+  if (override) {
+    // The simulator: flights and long-haul flights per year; distance and hours follow your average flights,
+    // new airports, countries and continents follow the number of flights
+    const nLong = inWin('long'), nShort = inWin('flights') - nLong;
+    const kmShortAvg = nShort > 0 ? (inWin('km') - kmLong) / nShort : 1200, kmLongAvg = nLong > 0 ? kmLong / nLong : 9000;
+    const fl = Math.max(0, override.flights), lo = Math.min(fl, Math.max(0, override.long)), sh = fl - lo;
+    const ratio = measured.flights > 0 ? fl / measured.flights : 0;
+    pace = {
+      flights: fl, long: lo, km: sh * kmShortAvg + lo * kmLongAvg, hours: (sh * estFlightMin(kmShortAvg) + lo * estFlightMin(kmLongAvg)) / 60,
+      airports: measured.airports * ratio, countries: measured.countries * ratio, continents: measured.continents * ratio
+    };
+  }
   // Every future level with its estimated date
   const future = [];
   P.fams.forEach(F => F.steps.forEach((s, i) => {
@@ -3335,7 +3354,7 @@ function rankOutlook(P) {
     const eta = path.length === need && path.every(x => x.eta != null) ? path[path.length - 1].eta : null;
     return { r, need, path, eta };
   });
-  return { history, pace, y0, y1, future, ranks, fracPoints: P.fracPoints };
+  return { history, pace, measured, yearly, y0, y1, now, future, ranks, fracPoints: P.fracPoints };
 }
 // Way made toward the next rank: the mean progress of the levels it needs (a second level of a family not started yet)
 function rankProgress(P, O) {
@@ -3357,38 +3376,65 @@ function stepInWords(x) {
 }
 
 // The panel behind the rank bar and the passport emblem
-function openRankPanel() {
-  const P = progression(), O = rankOutlook(P);
+// The part that moves with the « Et si… » simulator: the way to the next rank and the ladder of ranks
+function rankDynHTML(P, O) {
   const names = RANK_NAMES();
   const cur = P.ultimate ? 5 : P.rankIdx;
   const next = O.ranks.find(r => !r.reached);
-  const lab = f => `${pgLabel(f)} · ${flightWhen(f)}`;
-  const paceTxt = `${fmtInt(O.pace.flights)} vols, ${fmtInt(O.pace.km)} km et ${plural(Math.round(O.pace.airports), 'nouvel aéroport', 'nouveaux aéroports')} par an en moyenne (${O.y0}-${O.y1})`;
+  const soon = eta => eta != null && eta - O.now <= 1;
   const ladder = names.map((n, r) => {
     const R = O.ranks[r];
     let status;
     if (r === 5) status = P.ultimate ? 'atteint' : `Légende, puis les quatre coins (${P.coins.filter(c => c.done).length} sur 4) et l'alphabet (${P.letters} sur 26)`;
     else if (R.reached) status = r === 0 ? 'le point de départ' : R.at ? `depuis le ${formatDate(R.at.f.date) || flightWhen(R.at.f)}, avec ${esc(pgLabel(R.at.f))}` : 'atteint';
-    else status = `${PG_RANKS[r][0]} points · ${aboutYear(R.eta)}`;
+    else status = `${PG_RANKS[r][0]} points · <b>${aboutYear(R.eta)}</b>${soon(R.eta) ? ' <span class="pg-soon">bientôt !</span>' : ''}`;
     return `<li class="rk-row${r === cur ? ' on' : ''}${r > cur ? ' later' : ''}"><span class="rk-mini">${rankEmblemSVG(r)}</span><span><b>${esc(n)}</b><small>${status}</small></span></li>`;
   }).join('');
   const nextHTML = next && !P.ultimate ? `<h3>Pour devenir ${esc(names[next.r])}</h3>
-      <p>Il te faut <b>${plural(next.need, 'niveau', 'niveaux')} de plus</b>, dans n'importe quelle famille. Le chemin le plus court, au rythme de tes cinq dernières années :</p>
-      <ol class="rk-path">${next.path.map(x => `<li><span class="rk-medal">${MEDALS[x.i].icon}</span><span><b>${esc(x.F.name)} : ${MEDALS[x.i].name}</b> à ${esc(x.F.fmt(x.s))}<small>${esc(stepInWords(x))} · ${aboutYear(x.eta)}</small></span></li>`).join('')}</ol>
-      <p class="rk-eta">Date estimée : <b>${aboutYear(next.eta)}</b>. Elle se recalcule à chaque vol enregistré.</p>`
+      <p>Il te faut <b>${plural(next.need, 'niveau', 'niveaux')} de plus</b>, dans n'importe quelle famille. Le chemin le plus court${O.sim ? ', à ce rythme' : ', au rythme de tes cinq dernières années'} :</p>
+      <ol class="rk-path">${next.path.map(x => `<li><span class="rk-medal">${MEDALS[x.i].icon}</span><span><b>${esc(x.F.name)} : ${MEDALS[x.i].name}</b> à ${esc(x.F.fmt(x.s))}<small>${esc(stepInWords(x))} · ${aboutYear(x.eta)}${soon(x.eta) ? ' <span class="pg-soon">bientôt !</span>' : ''}</small></span></li>`).join('')}</ol>
+      <p class="rk-eta">Date estimée : <b>${aboutYear(next.eta)}</b>.${O.sim ? '' : ' Elle se recalcule à chaque vol enregistré.'}</p>`
     : P.rankIdx === PG_RANKS.length - 1 && !P.ultimate ? `<h3>Pour devenir ${esc(PG_ULTIMATE)}</h3>
       <p>Les quatre aéroports extrêmes du monde (${P.coins.filter(c => !c.done).map(c => `${c.code} ${c.city}`).join(', ') || 'faits'}) et les lettres qui manquent (${P.alphabet.filter(a => !a.done).map(a => a.L).join(', ') || 'aucune'}).</p>` : '';
+  return `${nextHTML}<h3>Les rangs</h3><ol class="rk-ladder">${ladder}</ol>`;
+}
+function openRankPanel() {
+  const P = progression(), O = rankOutlook(P);
+  const names = RANK_NAMES();
+  const cur = P.ultimate ? 5 : P.rankIdx;
+  const next = O.ranks.find(r => !r.reached);
+  const fl0 = Math.round(O.measured.flights), lo0 = Math.round(O.measured.long);
+  const paceTxt = `${fmtInt(O.pace.flights)} vols, ${fmtInt(O.pace.km)} km et ${plural(Math.round(O.pace.airports), 'nouvel aéroport', 'nouveaux aéroports')} par an en moyenne (${O.y0}-${O.y1})`;
   const famRows = P.fams.map(F => `<tr><td>${F.icon} ${esc(F.name)}</td><td>${F.level ? MEDALS[F.level - 1].icon + ' ' + MEDALS[F.level - 1].name : '–'}</td><td>${esc(F.fmt(F.v))}</td><td>${F.next ? `${MEDALS[F.level].icon} ${esc(F.fmt(F.next))}` : 'max'}</td></tr>`).join('');
   showStatPopup('Ton rang', `<div class="rk">
     <div class="rk-head"><span class="rk-big">${rankEmblemSVG(cur)}</span><div><small>Rang actuel</small><b>${esc(names[cur])}</b>
       <span>${P.points} points sur 35${next && !P.ultimate ? ` · vers ${esc(names[next.r])} : ${Math.round((rankProgress(P, O) || 0) * 100)} %` : ''}</span></div></div>
-    ${nextHTML}
-    <h3>Les rangs</h3><ol class="rk-ladder">${ladder}</ol>
+    <div class="rk-sim">
+      <h3>Et si… ?</h3>
+      <p>Change ton rythme pour voir les dates bouger. Ton rythme mesuré : ${fl0} vols par an, dont ${lo0} long-courriers.</p>
+      <label class="rk-sl"><span>Vols par an <b id="rk-fl-v">${fl0}</b></span><input type="range" id="rk-fl" min="0" max="60" step="1" value="${fl0}"></label>
+      <label class="rk-sl"><span>dont long-courriers <b id="rk-lo-v">${lo0}</b></span><input type="range" id="rk-lo" min="0" max="20" step="1" value="${lo0}"></label>
+      <button type="button" class="rk-reset" id="rk-reset" hidden>Revenir à mon rythme</button>
+    </div>
+    <div id="rk-dyn">${rankDynHTML(P, O)}</div>
     <h3>Comment c'est calculé</h3>
     <p>Sept familles (vols, distance, heures, long-courriers, aéroports, pays, continents) ont chacune cinq niveaux, de Bronze à Diamant. Chaque niveau rapporte un point, soit 35 points au plus. Les rangs se gagnent à 7, 14, 21 et 28 points. ${esc(PG_ULTIMATE)} demande en plus les quatre aéroports extrêmes du monde et une lettre de l'alphabet par aéroport.</p>
     <table class="rk-table"><thead><tr><th>Famille</th><th>Niveau</th><th>Aujourd'hui</th><th>Suivant</th></tr></thead><tbody>${famRows}</tbody></table>
-    <p class="muted rk-note">Dates estimées au rythme de tes cinq dernières années complètes : ${esc(paceTxt)}. Une grosse année les rapproche, une année calme les éloigne.</p>
+    <p class="muted rk-note">Dates estimées au rythme de tes cinq dernières années complètes, mesuré famille par famille : ${esc(paceTxt)}. Une grosse année les rapproche, une année calme les éloigne. Dans « Et si… », la distance et les heures suivent tes vols habituels, les nouveaux aéroports et pays suivent le nombre de vols.</p>
   </div>`);
+  // The simulator: redraws the moving part only
+  const body = $('stat-popup-body'), fl = body.querySelector('#rk-fl'), lo = body.querySelector('#rk-lo'), reset = body.querySelector('#rk-reset');
+  const redraw = () => {
+    if (+lo.value > +fl.value) lo.value = fl.value;
+    body.querySelector('#rk-fl-v').textContent = fl.value;
+    body.querySelector('#rk-lo-v').textContent = lo.value;
+    const same = +fl.value === fl0 && +lo.value === lo0;
+    reset.hidden = same;
+    const O2 = same ? O : { ...rankOutlook(P, { flights: +fl.value, long: +lo.value }), sim: true };
+    body.querySelector('#rk-dyn').innerHTML = rankDynHTML(P, O2);
+  };
+  fl.oninput = redraw; lo.oninput = redraw;
+  reset.onclick = () => { fl.value = fl0; lo.value = lo0; redraw(); };
 }
 
 // ─── Mystery badges ───
@@ -3486,6 +3532,33 @@ function pgLevelItem(F, i) {
     next: next ? `Prochain niveau : ${MEDALS[i + 1].icon} ${MEDALS[i + 1].name} à ${F.fmt(next)}` : 'Le plus haut niveau de cette famille'
   };
 }
+// The flight form tells what this flight would unlock (mystery achievements stay a surprise)
+let pgPreviewTimer = null, pgPreviewBase = null;
+function schedulePgPreview() { clearTimeout(pgPreviewTimer); pgPreviewTimer = setTimeout(updatePgPreview, 350); }
+function updatePgPreview() {
+  const box = $('pg-preview');
+  if (!box || !$('flight-modal').classList.contains('open')) return;
+  const from = $('from-code').value, to = $('to-code').value, date = $('flight-date').value;
+  if (!AIRPORTS[from] || !AIRPORTS[to] || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { box.hidden = true; return; }
+  const id = $('flight-id').value;
+  const cand = normalizeFlight({
+    id: id || 'pg-preview', from, to, date, airline: $('airline').value, flightNumber: $('flight-number').value,
+    registration: $('registration').value, aircraftType: $('aircraft-type').value, coTravelers: $('co-travelers').value,
+    departureTime: $('departure-time').value, arrivalDate: $('arrival-date').value, arrivalTime: $('arrival-time').value,
+    durationMin: parseDuration($('duration').value), distKm: getDistance(from, to) || flights.find(f => f.id === id)?.distKm
+  });
+  const saved = flights;
+  let fresh = [];
+  try {
+    const before = pgPreviewBase || pgEarned(progression());
+    pgPreviewBase = before;
+    flights = id && saved.some(f => f.id === id) ? saved.map(f => (f.id === id ? { ...f, ...cand, photo: f.photo, real: f.real } : f)) : [...saved, cand];
+    const after = pgEarned(progression());
+    fresh = [...after].filter(([k, it]) => !before.has(k) && it.kind !== 'mystery').map(([, it]) => it);
+  } catch (e) { fresh = []; } finally { flights = saved; }
+  box.hidden = !fresh.length;
+  if (fresh.length) box.innerHTML = `<b>🎉 Ce vol déverrouillera</b><span>${fresh.map(it => `${it.kind === 'rank' ? '🏅' : it.icon} ${esc(it.title)}`).join(' · ')}</span>`;
+}
 // Called after a save: celebrates what the save unlocked
 function celebrateNew(before) {
   if (!before) return;
@@ -3559,16 +3632,30 @@ function ladderHTML(famKey) {
     const x = O.future.find(y => y.F.k === F.k && y.i === i);
     const next = i === F.level;
     return `<li class="pgl${next ? ' next' : ''} pg-${m.k}"><span class="pgl-ic">${m.icon}</span><span><b>${m.name} · ${esc(F.fmt(s))}</b>
-      <small>encore ${esc((F.fmtLeft || F.fmt)(s - F.v))} · <b>${esc(aboutYear(x?.eta))}</b></small>
+      <small>encore ${esc((F.fmtLeft || F.fmt)(s - F.v))} · <b>${esc(aboutYear(x?.eta))}</b>${x?.eta != null && x.eta - O.now <= 1 ? ' <span class="pg-soon">bientôt !</span>' : ''}</small>
       ${next ? `<span class="pg-bar"><i style="width:${(F.pct * 100).toFixed(1)}%"></i></span>` : ''}</span></li>`;
   }).join('');
   return `<div class="pgc-kicker">Ta progression</div>
     <h2 class="pgc-title pgl-title">${F.icon} ${esc(F.name)}</h2>
     <p class="pgc-sub">Aujourd'hui : <b>${esc(F.fmt(F.v))}</b></p>
+    ${famChartSVG(F, O)}
     <ol class="pgl-list">${rows}</ol>
     <p class="pgl-note">Dates au rythme de tes cinq dernières années (${O.y0}-${O.y1}) : ${esc(paceTxt)}. Elles bougent à chaque vol enregistré.</p>`;
 }
 const ladderItem = fam => ({ kind: 'ladder', fam });
+// Ten years of one family, one bar a year, with the pace line (mean of the last five complete years)
+function famChartSVG(F, O) {
+  const ys = Array.from({ length: 10 }, (_, i) => O.y1 - 9 + i);
+  const vals = ys.map(y => O.yearly[F.k]?.[y] || 0);
+  const pace = O.measured[F.k] || 0, max = Math.max(1, pace, ...vals);
+  const W = 300, H = 64, bw = W / ys.length;
+  const bars = vals.map((v, i) => { const h = Math.round(v / max * (H - 14)); return `<rect x="${(i * bw + 3).toFixed(1)}" y="${H - 12 - h}" width="${(bw - 6).toFixed(1)}" height="${Math.max(h, v > 0 ? 2 : 0)}" rx="2" class="${ys[i] >= O.y0 ? 'win' : ''}"><title>${ys[i]} : ${esc(F.fmt(Math.round(v)))}</title></rect>`; }).join('');
+  const py = H - 12 - pace / max * (H - 14);
+  const labels = ys.map((y, i) => (i % 3 === 0 || i === ys.length - 1) ? `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 1}" text-anchor="middle">${String(y).slice(2)}</text>` : '').join('');
+  return `<div class="pgl-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(F.name)} par an, de ${ys[0]} à ${O.y1}">${bars}
+      ${pace > 0 ? `<line x1="0" x2="${W}" y1="${py.toFixed(1)}" y2="${py.toFixed(1)}" class="pace"/>` : ''}${labels}</svg>
+    <small>Par an, de ${ys[0]} à ${O.y1}. Le trait : ton rythme ${O.y0}-${O.y1}.</small></div>`;
+}
 function pgcShow() {
   const el = $('pg-celebrate'), it = pgcQueue[pgcIndex];
   if (!el || !it) return;
@@ -4030,6 +4117,11 @@ function openModal(id) {
     $('flight-date').value = todayISO();
     $('aircraft-type').dataset.auto = '1';
   }
+  pgPreviewBase = null;
+  if ($('pg-preview')) $('pg-preview').hidden = true;
+  const form = $('flight-form');
+  if (!form.dataset.pgWired) { ['input', 'change', 'click'].forEach(ev => form.addEventListener(ev, schedulePgPreview)); form.dataset.pgWired = '1'; }
+  schedulePgPreview();
   $('flight-modal').classList.add('open');
 }
 

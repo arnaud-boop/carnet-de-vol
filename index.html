@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-09.2">
+  <meta name="app-version" content="2026-12-09.3">
   <title>Carnet de vol</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%88%EF%B8%8F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.css">
@@ -417,6 +417,22 @@
     .pgc-nav{display:flex;gap:10px;align-items:center;}
     .pgc-prev{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;width:26px;height:26px;font-size:16px;line-height:1;cursor:pointer;}
     .pg-fam-next b{font-weight:600;color:var(--text);}
+    .pg-soon{display:inline-block;font:700 10.5px var(--sans);letter-spacing:.04em;text-transform:uppercase;color:#fff;background:var(--accent);border-radius:999px;padding:1px 7px;margin-left:2px;animation:pg-pulse 1.6s ease-in-out infinite;}
+    @keyframes pg-pulse{50%{opacity:.6}}
+    .pgl-chart{margin:8px 0 4px;}
+    .pgl-chart svg{width:100%;height:auto;display:block;}
+    .pgl-chart rect{fill:var(--border);}
+    .pgl-chart rect.win{fill:var(--accent);opacity:.85;}
+    .pgl-chart line.pace{stroke:var(--text);stroke-width:1.2;stroke-dasharray:4 3;}
+    .pgl-chart text{font:9px var(--sans);fill:var(--text3);}
+    .pgl-chart small{font-size:11px;color:var(--text3);}
+    .rk-sim{background:var(--bg3);border-radius:12px;padding:10px 12px;margin:12px 0 4px;}
+    .rk-sim h3{margin-top:0 !important;}
+    .rk-sl{display:flex;flex-direction:column;gap:2px;font-size:13px;margin:6px 0;}
+    .rk-sl span{display:flex;justify-content:space-between;}
+    .rk-sl input{width:100%;accent-color:var(--accent);}
+    .rk-reset{font:500 12px var(--sans);border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;padding:3px 10px;cursor:pointer;}
+    .pg-preview{display:flex;flex-direction:column;gap:2px;background:var(--accent-bg);color:var(--text);border-radius:10px;padding:8px 12px;font-size:13px;margin:4px 0 10px;}
     /* Rank panel */
     .rk h3{font-family:var(--serif);font-size:17px;font-weight:600;margin:16px 0 6px;}
     .rk p{font-size:13px;line-height:1.5;color:var(--text2);margin:0 0 8px;}
@@ -1204,6 +1220,7 @@
         <div id="photo-preview" style="margin-top:10px"></div>
       </div>
 
+      <div class="pg-preview" id="pg-preview" hidden aria-live="polite"></div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" onclick="closeModal('flight-modal')">Annuler</button>
         <button type="submit" class="btn btn-primary" id="save-btn">Enregistrer</button>
