@@ -993,7 +993,7 @@ function renderPassport() {
     <div class="cover">
       <div class="cover-top">
         <div><div class="cover-kicker">Carnet de vol ${esc(CARNETS[carnet].of)} · ${esc(home || '')}</div><h1>Passeport<br>de voyage</h1></div>
-        <div class="emblem" aria-hidden="true">✈</div>
+        ${rankEmblemButton()}
       </div>
       <div class="cover-map">${miniWorldSVG(info)}</div>
       <div class="cover-flags" title="Pays visités">${flags}</div>
@@ -1060,7 +1060,7 @@ function renderPassportHistory(el, { info, T, hours, airports, nCountries, home,
     <div class="cover">
       <div class="cover-top">
         <div><div class="cover-kicker">Carnet de vol ${esc(CARNETS[carnet].of)} · ${esc(home || '')}</div><h1>Passeport<br>de voyage</h1></div>
-        <div class="emblem" aria-hidden="true">✈</div>
+        ${rankEmblemButton()}
       </div>
       <div class="cover-map">${miniWorldSVG(info)}</div>
       <div class="cover-flags" title="Pays visités">${flags}</div>
@@ -2880,7 +2880,7 @@ const PG_FAMILIES = [
   { k: 'continents', icon: '🗺', name: 'Continents', steps: [2, 3, 5, 6, 7], fmt: v => `${v} sur 7`, fmtLeft: v => plural(v, 'continent', 'continents'), unit: ['continent', 'continents'] }
 ];
 const PG_RANKS = [[0, 'Passager'], [7, 'Voyageur'], [14, 'Globe-trotter'], [21, 'Grand voyageur'], [28, 'Légende']];
-const PG_ULTIMATE = 'Légende des quatre coins';
+const PG_ULTIMATE = 'Rose des vents';
 const LONG_HAUL_KM = 4000;
 // Country -> continent (ISO codes). The Canary Islands are Spain, so Europe; Turkey and Cyprus, Asia.
 const CONTINENT_OF = (() => {
@@ -2997,9 +2997,11 @@ function progression() {
       const f = crossed[F.k][i];
       if (i < level && f) addBadge(f, { icon: MEDALS[i].icon, title: `${F.name} : ${MEDALS[i].name}`, sub: `${F.fmt(s)} atteints avec ce vol`, approx: approxOf(f), medal: MEDALS[i].k, fam: F.k });
     });
-    return { ...F, v, level, next, prev, pct: next ? Math.max(0, Math.min(1, (v - prev) / (next - prev))) : 1, left: next ? next - v : 0, nextFlight: null };
+    return { ...F, v, level, next, prev, pct: next ? Math.max(0, Math.min(1, (v - prev) / (next - prev))) : 1, left: next ? next - v : 0, crossed: crossed[F.k] };
   });
   const points = fams.reduce((s, F) => s + F.level, 0);
+  // With the way already made toward each next level: moves a little with every flight
+  const fracPoints = fams.reduce((s, F) => s + F.level + (F.next ? F.pct : 0), 0);
   const rankIdx = PG_RANKS.filter(([p]) => points >= p).length - 1;
 
   // ── Légende des quatre coins: the four extreme airports of the world, and an airport for every letter ──
@@ -3148,7 +3150,7 @@ function progression() {
 
   const mysteries = pgMysteries(ordered);
   mysteries.filter(m => m.done).forEach(m => addBadge(m.f, { icon: m.icon, title: m.name, sub: m.rule, kind: 'mystery' }));
-  return { hist, value, fams, points, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries };
+  return { hist, value, fams, points, fracPoints, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries, ordered };
 }
 
 // Badges a flight earned, for its sheet and for the 🏅 in Mes vols
@@ -3189,11 +3191,15 @@ function progressionHTML(P) {
   }).join('');
   return `<section class="st-card st-wide pg" id="progression">
     <div class="st-card-head"><h2>Progression</h2><span>niveaux, rang et prochaines étapes</span></div>
-    <div class="pg-rank${P.ultimate ? ' pg-ultimate' : ''}">
-      <div class="pg-rank-name"><small>Rang</small><b>${esc(rank)}</b></div>
-      <div class="pg-rank-bar"><div class="pg-bar"><i style="width:${(P.points / maxPts * 100).toFixed(1)}%"></i></div>
-        <span>${P.points} points sur ${maxPts}${nextRank ? ` · ${esc(nextRank[1])} à ${nextRank[0]} points, encore ${nextRank[0] - P.points}` : P.ultimate ? '' : ` · ${PG_ULTIMATE} : les quatre coins et l'alphabet`}</span></div>
-    </div>
+    <button type="button" class="pg-rank${P.ultimate ? ' pg-ultimate' : ''}" id="pg-rank" title="Voir le détail du rang">
+      <span class="pg-rank-emb">${rankEmblemSVG(P.ultimate ? 5 : P.rankIdx)}</span>
+      <span class="pg-rank-name"><small>Rang</small><b>${esc(rank)}</b></span>
+      <span class="pg-rank-bar">${nextRank ? ((O, pr) => `<span class="pg-bar"><i style="width:${((pr || 0) * 100).toFixed(1)}%"></i></span>
+        <span>Vers ${esc(nextRank[1])} : ${Math.round((pr || 0) * 100)} % · ${plural(nextRank[0] - P.points, 'niveau', 'niveaux')} à gagner · ${esc(aboutYear(O.ranks[P.rankIdx + 1].eta))}</span>`)(rankOutlook(P), rankProgress(P, rankOutlook(P)))
+        : `<span class="pg-bar"><i style="width:${P.ultimate ? 100 : (([...P.coins.filter(c => c.done), ...P.alphabet.filter(a => a.done)].length / 30) * 100).toFixed(1)}%"></i></span>
+        <span>${P.ultimate ? 'Le plus haut rang' : `${esc(PG_ULTIMATE)} : ${P.coins.filter(c => c.done).length} coins sur 4, ${P.letters} lettres sur 26`}</span>`}
+        <span class="pg-rank-more">Comment ça marche, et que faire pour monter ›</span></span>
+    </button>
     <div class="pg-fams">${famCards}</div>
     <div class="pg-two">
       <div><h3>Prochaines étapes</h3><ol class="pg-next">${P.steps.slice(0, 6).map(s => `<li><span class="pg-t-icon" aria-hidden="true">${s.icon}</span><span><b>${esc(s.title)}</b><small>${esc(s.text)}</small><span class="pg-bar"><i style="width:${(s.pct * 100).toFixed(1)}%"></i></span></span></li>`).join('')}</ol></div>
@@ -3230,6 +3236,8 @@ function renderAchievements() {
     ${progressionHTML(P)}`;
   box.querySelectorAll('[data-pg-trophy]').forEach(b => { b.onclick = () => { const t = P.trophies[+b.dataset.pgTrophy]; if (t?.f) flightSheet(t.f); }; });
   wireMysteries(box, P);
+  const rk = box.querySelector('#pg-rank');
+  if (rk) rk.onclick = openRankPanel;
   if (!pgQuiet) {
     // Mystery badges already earned but never celebrated on this device: their discovery, now
     const seen = mysterySeen(), fresh = P.mysteries.filter(m => m.done && !seen.has(m.id));
@@ -3240,6 +3248,145 @@ function renderAchievements() {
     c.onclick = play;
     c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } };
   });
+}
+
+// ─── Rank: emblems, history, pace and the next rank ───
+// The passport cover shows the emblem of the rank; a click opens the rank panel
+function rankEmblemButton() {
+  const P = progression(), i = P.ultimate ? 5 : P.rankIdx;
+  return `<button type="button" class="emblem rk-btn" onclick="openRankPanel()" title="Rang : ${esc(RANK_NAMES()[i])}" aria-label="Rang : ${esc(RANK_NAMES()[i])}">${rankEmblemSVG(i)}</button>`;
+}
+// Six emblems, gold line art like the passport cover; they grow with the rank
+function rankEmblemSVG(i, cls = 'rk-emb') {
+  const plane = 'M32 17c1.3 0 2 1.4 2 3v6.5l9 5.2v2.6l-9-2.6v6.1l3 2.2v2l-5-1.4-5 1.4v-2l3-2.2v-6.1l-9 2.6v-2.6l9-5.2V20c0-1.6.7-3 2-3z';
+  const zoom = (k, body, cy = 32) => `<g transform="translate(32 ${cy}) scale(${k}) translate(-32 -32)">${body}</g>`;
+  const planeF = `<path d="${plane}" fill="currentColor" stroke="none"/>`;
+  const wing = sx => `<g transform="${sx}"><path d="M3 31c6-6 14-7 21-3.5-4.5.7-8 2.6-10 5.1 3.3-.7 6.2-.4 8.5.9-4.5.5-8 2.1-10.3 4.6C8 35.5 5 33.5 3 31z" fill="currentColor" stroke="none"/></g>`;
+  const globe = r => `<circle cx="32" cy="32" r="${r}"/><ellipse cx="32" cy="32" rx="${r * 0.42}" ry="${r}"/><path d="M${32 - r} 32h${2 * r}M${32 - r * 0.86} ${32 - r * 0.5}h${r * 1.72}M${32 - r * 0.86} ${32 + r * 0.5}h${r * 1.72}"/>`;
+  const laurel = sx => `<g transform="${sx}"><path d="M21 56C10 50 6 38 10 24" fill="none" stroke-width="1.8"/>${[[13, 50, -45], [9.6, 43.5, -28], [8, 36.5, -10], [8.4, 29.5, 8], [10.4, 23, 25]].map(([x, y, r]) => `<ellipse cx="${x}" cy="${y}" rx="2.3" ry="4.8" transform="rotate(${r} ${x} ${y})" fill="currentColor" stroke="none"/>`).join('')}</g>`;
+  const star = (x, y, r) => `<path d="M${x} ${y - r}l${r * .29} ${r * .6} ${r * .66} .1-${r * .48} ${r * .46} .11 ${r * .66}L${x} ${y + r * .5}l-${r * .59} ${r * .32} .11-${r * .66}-${r * .48}-${r * .46} ${r * .66}-.1z" fill="currentColor" stroke="none"/>`;
+  const crown = '<path d="M21 13.5l4.4 5.6 6.6-8.4 6.6 8.4 4.4-5.6v9.6H21z" fill="currentColor" stroke="none"/>';
+  const ring = '<circle cx="32" cy="32" r="29" stroke-width="1" stroke-dasharray="1.5 2.6"/>';
+  const rose = `<circle cx="32" cy="32" r="21" stroke-width="1.2"/><circle cx="32" cy="32" r="25.5" stroke-width=".8" stroke-dasharray="1.2 2.2"/>
+    <path d="M32 3l4.2 24.8L61 32l-24.8 4.2L32 61l-4.2-24.8L3 32l24.8-4.2z" fill="currentColor" stroke="none"/>
+    <path d="M32 13l3 16 16 3-16 3-3 16-3-16-16-3 16-3z" transform="rotate(45 32 32)" fill="none" stroke-width="1.4"/>
+    <circle cx="32" cy="32" r="3" fill="var(--passport, #74202C)" stroke="currentColor"/>`;
+  const parts = [
+    zoom(1.45, planeF, 31),
+    zoom(1.12, planeF + wing('') + wing('translate(64 0) scale(-1 1)'), 31),
+    `${globe(15)}<path d="M9 22c9-11 37-13 46 3" fill="none" stroke-dasharray="2.2 2.6"/>${zoom(0.42, planeF.replace('<path', '<path transform="rotate(68 32 32)"'), 0).replace('translate(32 0)', 'translate(53 24)')}`,
+    `${globe(13)}${laurel('')}${laurel('translate(64 0) scale(-1 1)')}${star(32, 8, 4)}`,
+    `${ring}${zoom(0.92, globe(13) + laurel('') + laurel('translate(64 0) scale(-1 1)'), 35)}${crown.replace(/13\.5|10\.7|23\.1/g, m => m)}${star(16, 11, 3)}${star(48, 11, 3)}`,
+    rose
+  ];
+  return `<svg class="${cls}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${parts[i] || parts[0]}</svg>`;
+}
+const RANK_NAMES = () => [...PG_RANKS.map(([, n]) => n), PG_ULTIMATE];
+const yearFrac = d => { const t = Date.parse(d + 'T12:00:00Z'); return 1970 + t / (365.25 * 864e5); };
+const aboutYear = y => (y == null ? 'pas au rythme actuel' : y <= new Date().getFullYear() + 0.5 ? 'cette année' : `vers ${Math.round(y)}`);
+
+// The rank story and its future, from progression(): history of the ranks reached, the pace of the last five complete
+// years, and when the next levels and ranks come at that pace
+function rankOutlook(P) {
+  const today = todayISO(), now = yearFrac(today);
+  // History: each level reached by a flight, in time order; levels without a flight (undated history, land) count first
+  const ups = [];
+  let base = 0;
+  P.fams.forEach(F => F.steps.forEach((s, i) => {
+    if (i >= F.level) return;
+    const f = F.crossed[i];
+    if (f) ups.push({ F, i, f, d: f.date || f.sortDate || '' }); else base++;
+  }));
+  ups.sort((a, b) => a.d.localeCompare(b.d));
+  const history = [];
+  let pts = base;
+  const rankAt = p => PG_RANKS.filter(([q]) => p >= q).length - 1;
+  ups.forEach(u => { const before = rankAt(pts); pts++; const r = rankAt(pts); if (r > before) history[r] = u; });
+  // Pace: average of the last five complete years (dated flights, and remembered ones with a year)
+  const y1 = Number(today.slice(0, 4)) - 1, y0 = y1 - 4;
+  const per = { flights: 0, km: 0, hours: 0, long: 0, airports: 0, countries: 0, continents: 0 };
+  const seenA = new Set(), seenC = new Set(), seenK = new Set();
+  const visited = new Set(countryInfo().visited.map(r => r.cc));
+  P.ordered.forEach(f => {
+    const y = Number(String(f.date || f.year || '').slice(0, 4)) || 0;
+    const inWin = y >= y0 && y <= y1;
+    if (inWin) { per.flights++; per.km += f.distKm || 0; per.hours += (f.durationMin || estFlightMin(f.distKm || 0)) / 60; if ((f.distKm || 0) >= LONG_HAUL_KM) per.long++; }
+    [f.from, f.to].forEach(c => {
+      if (!seenA.has(c)) { seenA.add(c); if (inWin) per.airports++; }
+      const cc = AIRPORTS[c]?.country;
+      if (cc && visited.has(cc) && !seenC.has(cc)) { seenC.add(cc); if (inWin) per.countries++; const ct = CONTINENT_OF[cc]; if (ct && !seenK.has(ct)) { seenK.add(ct); if (inWin) per.continents++; } }
+    });
+  });
+  const pace = Object.fromEntries(Object.entries(per).map(([k, v]) => [k, v / 5]));
+  // Every future level with its estimated date
+  const future = [];
+  P.fams.forEach(F => F.steps.forEach((s, i) => {
+    if (i < F.level) return;
+    const left = s - F.v, r = pace[F.k];
+    future.push({ F, i, s, left, eta: r > 0 ? now + left / r : null });
+  }));
+  future.sort((a, b) => (a.eta ?? 1e9) - (b.eta ?? 1e9));
+  // For each next rank: the levels it needs (the soonest ones) and the date the last of them comes
+  const ranks = PG_RANKS.map(([p], r) => {
+    if (r <= P.rankIdx) return { r, reached: true, at: history[r] || null };
+    const need = p - P.points, path = future.slice(0, need);
+    const eta = path.length === need && path.every(x => x.eta != null) ? path[path.length - 1].eta : null;
+    return { r, need, path, eta };
+  });
+  return { history, pace, y0, y1, future, ranks, fracPoints: P.fracPoints };
+}
+// Way made toward the next rank: the mean progress of the levels it needs (a second level of a family not started yet)
+function rankProgress(P, O) {
+  const next = O.ranks.find(r => !r.reached);
+  if (!next?.path?.length) return null;
+  return next.path.reduce((s, x) => s + (x.i === x.F.level ? x.F.pct : 0), 0) / next.need;
+}
+// What a step means in real life
+function stepInWords(x) {
+  const F = x.F, left = x.left;
+  if (F.k === 'km') return `encore ${fmtInt(left)} km, environ ${plural(Math.max(1, Math.round(left / 17300)), 'aller-retour', 'allers-retours')} Oslo – Bangkok`;
+  if (F.k === 'hours') return `encore ${fmtInt(left)} h en vol`;
+  if (F.k === 'flights') return `encore ${plural(left, 'vol', 'vols')}`;
+  if (F.k === 'long') return `encore ${plural(left, 'vol de 4,000 km ou plus', 'vols de 4,000 km ou plus')}`;
+  if (F.k === 'airports') return `encore ${plural(left, 'aéroport jamais visité', 'aéroports jamais visités')}`;
+  if (F.k === 'countries') return `encore ${plural(left, 'nouveau pays', 'nouveaux pays')}`;
+  if (F.k === 'continents') return left === 1 && F.v === 6 ? 'l\'Antarctique' : `encore ${plural(left, 'continent', 'continents')}`;
+  return `encore ${fmtInt(left)}`;
+}
+
+// The panel behind the rank bar and the passport emblem
+function openRankPanel() {
+  const P = progression(), O = rankOutlook(P);
+  const names = RANK_NAMES();
+  const cur = P.ultimate ? 5 : P.rankIdx;
+  const next = O.ranks.find(r => !r.reached);
+  const lab = f => `${pgLabel(f)} · ${flightWhen(f)}`;
+  const paceTxt = `${fmtInt(O.pace.flights)} vols, ${fmtInt(O.pace.km)} km et ${plural(Math.round(O.pace.airports), 'nouvel aéroport', 'nouveaux aéroports')} par an en moyenne (${O.y0}-${O.y1})`;
+  const ladder = names.map((n, r) => {
+    const R = O.ranks[r];
+    let status;
+    if (r === 5) status = P.ultimate ? 'atteint' : `Légende, puis les quatre coins (${P.coins.filter(c => c.done).length} sur 4) et l'alphabet (${P.letters} sur 26)`;
+    else if (R.reached) status = r === 0 ? 'le point de départ' : R.at ? `depuis le ${formatDate(R.at.f.date) || flightWhen(R.at.f)}, avec ${esc(pgLabel(R.at.f))}` : 'atteint';
+    else status = `${PG_RANKS[r][0]} points · ${aboutYear(R.eta)}`;
+    return `<li class="rk-row${r === cur ? ' on' : ''}${r > cur ? ' later' : ''}"><span class="rk-mini">${rankEmblemSVG(r)}</span><span><b>${esc(n)}</b><small>${status}</small></span></li>`;
+  }).join('');
+  const nextHTML = next && !P.ultimate ? `<h3>Pour devenir ${esc(names[next.r])}</h3>
+      <p>Il te faut <b>${plural(next.need, 'niveau', 'niveaux')} de plus</b>, dans n'importe quelle famille. Le chemin le plus court, au rythme de tes cinq dernières années :</p>
+      <ol class="rk-path">${next.path.map(x => `<li><span class="rk-medal">${MEDALS[x.i].icon}</span><span><b>${esc(x.F.name)} : ${MEDALS[x.i].name}</b> à ${esc(x.F.fmt(x.s))}<small>${esc(stepInWords(x))} · ${aboutYear(x.eta)}</small></span></li>`).join('')}</ol>
+      <p class="rk-eta">Date estimée : <b>${aboutYear(next.eta)}</b>. Elle se recalcule à chaque vol enregistré.</p>`
+    : P.rankIdx === PG_RANKS.length - 1 && !P.ultimate ? `<h3>Pour devenir ${esc(PG_ULTIMATE)}</h3>
+      <p>Les quatre aéroports extrêmes du monde (${P.coins.filter(c => !c.done).map(c => `${c.code} ${c.city}`).join(', ') || 'faits'}) et les lettres qui manquent (${P.alphabet.filter(a => !a.done).map(a => a.L).join(', ') || 'aucune'}).</p>` : '';
+  const famRows = P.fams.map(F => `<tr><td>${F.icon} ${esc(F.name)}</td><td>${F.level ? MEDALS[F.level - 1].icon + ' ' + MEDALS[F.level - 1].name : '–'}</td><td>${esc(F.fmt(F.v))}</td><td>${F.next ? `${MEDALS[F.level].icon} ${esc(F.fmt(F.next))}` : 'max'}</td></tr>`).join('');
+  showStatPopup('Ton rang', `<div class="rk">
+    <div class="rk-head"><span class="rk-big">${rankEmblemSVG(cur)}</span><div><small>Rang actuel</small><b>${esc(names[cur])}</b>
+      <span>${P.points} points sur 35${next && !P.ultimate ? ` · vers ${esc(names[next.r])} : ${Math.round((rankProgress(P, O) || 0) * 100)} %` : ''}</span></div></div>
+    ${nextHTML}
+    <h3>Les rangs</h3><ol class="rk-ladder">${ladder}</ol>
+    <h3>Comment c'est calculé</h3>
+    <p>Sept familles (vols, distance, heures, long-courriers, aéroports, pays, continents) ont chacune cinq niveaux, de Bronze à Diamant. Chaque niveau rapporte un point, soit 35 points au plus. Les rangs se gagnent à 7, 14, 21 et 28 points. ${esc(PG_ULTIMATE)} demande en plus les quatre aéroports extrêmes du monde et une lettre de l'alphabet par aéroport.</p>
+    <table class="rk-table"><thead><tr><th>Famille</th><th>Niveau</th><th>Aujourd'hui</th><th>Suivant</th></tr></thead><tbody>${famRows}</tbody></table>
+    <p class="muted rk-note">Dates estimées au rythme de tes cinq dernières années complètes : ${esc(paceTxt)}. Une grosse année les rapproche, une année calme les éloigne.</p>
+  </div>`);
 }
 
 // ─── Mystery badges ───
@@ -3320,7 +3467,14 @@ function pgEarned(P) {
     m.set(id, { kind: t.group === 'Records' ? 'record' : 'trophy', icon: t.icon, title: t.title, sub: t.sub, approx: t.approx, f: t.f });
   });
   (P.mysteries || []).filter(x => x.done).forEach(x => m.set(`M:${x.id}`, mysteryItem(x)));
+  // Ranks (the first one is the start, not a reward)
+  for (let r = 1; r <= P.rankIdx; r++) m.set(`R:${r}`, rankItem(r));
+  if (P.ultimate) m.set('R:5', rankItem(5));
   return m;
+}
+function rankItem(r) {
+  const names = RANK_NAMES();
+  return { kind: 'rank', rank: r, icon: '', title: names[r], sub: r < 5 ? `${PG_RANKS[r][0]} points de niveaux` : 'les quatre coins du monde et tout l\'alphabet', next: names[r + 1] ? `Rang suivant : ${names[r + 1]}` : 'Le plus haut rang' };
 }
 function pgLevelItem(F, i) {
   const next = F.steps[i + 1];
@@ -3338,7 +3492,7 @@ function celebrateNew(before) {
   // Levels first, then trophies; one family shows only its highest new level
   const best = {};
   fresh.filter(it => it.kind === 'level').forEach(it => { const k = it.title.split(' : ')[0]; if (!best[k] || MEDALS.findIndex(m => m.k === it.medal) > MEDALS.findIndex(m => m.k === best[k].medal)) best[k] = it; });
-  const list = [...Object.values(best), ...fresh.filter(it => it.kind !== 'level' && it.kind !== 'mystery'), ...fresh.filter(it => it.kind === 'mystery')];
+  const list = [...fresh.filter(it => it.kind === 'rank'), ...Object.values(best), ...fresh.filter(it => !['level', 'mystery', 'rank'].includes(it.kind)), ...fresh.filter(it => it.kind === 'mystery')];
   markMysterySeen([...after.values()].filter(it => it.kind === 'mystery').map(it => it.mid));
   if (list.length) celebrate(list);
 }
@@ -3355,6 +3509,7 @@ function pgReplayItem(b) {
 const PGC_COLORS = {
   bronze: ['#F2B880', '#CD7F32', '#8C5523'], silver: ['#FFFFFF', '#C9CED6', '#8C96A3'], gold: ['#FFF1B8', '#F2C94C', '#B8860B'],
   platinum: ['#E6FBFF', '#8ED8E6', '#3E9BB0'], diamond: ['#F3EEFF', '#B8A6FF', '#7B61E8'], trophy: ['#FFE3C2', '#F6A15B', '#D4553A'],
+  rank: ['#FFF3DC', '#E3C58C', '#74202C', '#C9A35E'],
   mystery: ['#F3EEFF', '#9C7BFF', '#2A1F55']
 };
 let pgcQueue = [], pgcIndex = 0, pgcStop = null;
@@ -3384,14 +3539,14 @@ function celebrate(items) {
 function pgcShow() {
   const el = $('pg-celebrate'), it = pgcQueue[pgcIndex];
   if (!el || !it) return;
-  const tone = it.kind === 'mystery' ? 'mystery' : it.medal || 'trophy';
-  const kicker = it.kind === 'level' ? 'Niveau atteint' : it.kind === 'record' ? 'Nouveau record' : it.kind === 'mystery' ? 'Succès mystère déverrouillé' : 'Succès déverrouillé';
+  const tone = it.kind === 'mystery' ? 'mystery' : it.kind === 'rank' ? 'rank' : it.medal || 'trophy';
+  const kicker = it.kind === 'rank' ? 'Nouveau rang' : it.kind === 'level' ? 'Niveau atteint' : it.kind === 'record' ? 'Nouveau record' : it.kind === 'mystery' ? 'Succès mystère déverrouillé' : 'Succès déverrouillé';
   const many = pgcQueue.length > 1;
   el.querySelector('.pgc-stage').innerHTML = `<div class="pgc-card pgc-${tone}">
       <button type="button" class="pgc-close" aria-label="Fermer">✕</button>
       <div class="pgc-kicker">${kicker}</div>
       <div class="pgc-medal-wrap"><div class="pgc-rays" aria-hidden="true"></div>
-        <div class="pgc-medal"><span>${it.kind === 'level' && it.famIcon ? it.famIcon : it.icon}</span>${it.kind === 'level' ? `<i class="pgc-medal-tag">${it.icon}</i>` : ''}${it.kind === 'mystery' ? '<b class="pgc-q" aria-hidden="true"><i>?</i><i>?</i></b>' : ''}</div></div>
+        <div class="pgc-medal"><span>${it.kind === 'rank' ? rankEmblemSVG(it.rank, 'pgc-emb') : it.kind === 'level' && it.famIcon ? it.famIcon : it.icon}</span>${it.kind === 'level' ? `<i class="pgc-medal-tag">${it.icon}</i>` : ''}${it.kind === 'mystery' ? '<b class="pgc-q" aria-hidden="true"><i>?</i><i>?</i></b>' : ''}</div></div>
       <h2 class="pgc-title">${it.approx ? '≈ ' : ''}${esc(it.title)}</h2>
       ${it.sub ? `<p class="pgc-sub">${esc(it.sub)}</p>` : ''}
       ${it.next ? `<p class="pgc-next">${esc(it.next)}</p>` : ''}
