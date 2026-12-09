@@ -3209,7 +3209,8 @@ function progression() {
     const T = newTrack('Premières fois', '🛫', 'Premières fois en avion', 'le premier vol sur chaque grand type d\'avion de ligne');
     T.items = true;
     [['747', /\b747/], ['A380', /A38\d/], ['A350', /A35\d/], ['787', /\b787/], ['777', /\b777/], ['A340', /A34\d/], ['A330', /A33\d/], ['767', /\b767/],
-     ['757', /\b757/], ['737', /\b737/], ['A320', /A31[89]|A32[01]/], ['A220', /A220|BCS[13]|CS[13]00/], ['E-Jet', /E-?1[79]\d/], ['ATR', /ATR/]].forEach(([label, re]) => {
+     ['757', /\b757/], ['737', /\b737/], ['727', /\b727/], ['A320', /A31[89]|A32[01]/], ['A220', /A220|BCS[13]|CS[13]00/], ['MD-80', /MD-?8\d|MD-?90|\bMD-?8\b/],
+     ['DC-9', /DC-?9/], ['E-Jet', /E-?1[79]\d/], ['ATR', /ATR/]].forEach(([label, re]) => {
       const f = ordered.find(x => re.test(x.aircraftType || ''));
       if (f) reached(T, label, `Premier ${label}`, 'la première fois sur ce type d\'avion', f); else ahead(T, label, 'pas encore');
     });
@@ -3263,11 +3264,13 @@ function progression() {
   AC_RANGES.forEach(R => collect('Avions', '🧩', R.name, R.items, R.items.length, 'toute la gamme actuelle'));
   collect('Avions', '✈️', 'Quatre moteurs', AC_FOUR, AC_FOUR.length, 'A340, A380 et 747');
   collect('Avions', '🕰', 'Avant qu\'ils disparaissent', AC_RETIRING, 3, 'trois types en fin de carrière');
-  const makers = [...new Set(types.map(f => f.aircraftType.split(' ')[0]))];
+  // The maker: the first word of the type, or two words for the makers whose name has two (McDonnell Douglas, De Havilland)
+  const makerOf = t => (t.match(/^(McDonnell Douglas|De Havilland|British Aerospace|Diamond Aircraft)/i)?.[1] || t.split(' ')[0]).replace(/ Aircraft$/i, '');
+  const makers = [...new Set(types.map(f => makerOf(f.aircraftType)))];
   {
     const T = newTrack('Avions', '🏭', 'Constructeurs', 'des avions de constructeurs différents');
     const seenM = new Set();
-    const cross = crossingsOf([3, 5, 7, 9], 0, types, f => { const m = f.aircraftType.split(' ')[0]; return seenM.has(m) ? 0 : (seenM.add(m), 1); });
+    const cross = crossingsOf([3, 5, 7, 9], 0, types, f => { const m = makerOf(f.aircraftType); return seenM.has(m) ? 0 : (seenM.add(m), 1); });
     countTrack(T, [3, 5, 7, 9], makers.length, cross, n => `${n} constructeurs`, () => makers.join(', '), () => false);
     T.value = makers.join(', ');
   }
@@ -3427,7 +3430,7 @@ function progression() {
     'Altitude': `L'altitude de l'aéroport le plus haut où tu as décollé ou atterri (OurAirports). Le record du monde parmi les aéroports à vols réguliers : ${EXT_ELEV.high.city} (${EXT_ELEV.high.code}), ${fmtInt(EXT_ELEV.high.m)} m.`,
     'Hémisphères et grandes lignes': 'Un aéroport dans chaque hémisphère (nord, sud, est, ouest), et un vol qui traverse l\'équateur, chacun des deux tropiques (23.44° nord et sud) et la ligne de changement de date (le méridien 180°).',
     'Continents': 'Le premier vol qui touche un aéroport de chaque continent. Les Canaries comptent pour l\'Europe (Espagne), la Turquie pour l\'Asie. L\'Antarctique, sans vol régulier, fait partie du défi Rose des vents.',
-    'Premières fois en avion': 'Le premier vol sur chaque grand type d\'avion de ligne, d\'après le type noté sur le vol. Toutes les versions d\'un type comptent ensemble (737-800 et 737 MAX pour le 737).',
+    'Premières fois en avion': 'Le premier vol sur chaque grand type d\'avion de ligne, d\'après le type noté sur le vol. Toutes les versions d\'un type comptent ensemble (737-800 et 737 MAX pour le 737, MD-87 et MD-88 pour le MD-80). Les types des vols de mémoire sont parfois probables (le MD-87 des vacances à Marbella).',
     'Gamme Airbus': 'Tous les types d\'Airbus encore construits ou en service courant : A220, famille A320 (A318 à A321), A330, A340, A350 et A380.',
     'Gamme Boeing': 'Tous les types de Boeing de ligne courants : 737, 747, 757, 767, 777 et 787.',
     'Gamme Embraer E-Jet': 'La famille E-Jet d\'Embraer : E170, E175, E190, E195, et une version E2.',
