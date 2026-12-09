@@ -3360,14 +3360,40 @@ function progression() {
   }
   {
     const T = newTrack('Séries', '🏆', 'Grosse année', 'le plus de vols en une seule année');
-    const byY = {};
-    ordered.forEach(f => { const y = yearOf(f); if (y) (byY[y] = byY[y] || []).push(f); });
-    const best = Object.entries(byY).sort((a, b) => b[1].length - a[1].length)[0];
-    [10, 20, 30, 40, 50].forEach(n => {
-      const firstY = Object.keys(byY).sort().find(y => byY[y].length >= n);
-      if (firstY) reached(T, String(n), `${n} vols en un an`, `en ${firstY}`, byY[firstY][n - 1], !!byY[firstY][n - 1]?.memory); else ahead(T, String(n), `ton record : ${best ? best[1].length : 0}`);
+    // Flights per year. A flight with a day or a year counts in its year. The others are spread over the years they can
+    // belong to: a remembered flight over its period (« entre 1995 et 2000 »), an undated Excel flight over the years when
+    // one of its two cities was home (month by month, from the lieux de vie). The years get fractions: an estimate.
+    const byY = {}, sure = {};
+    const addY = (y, w) => { byY[y] = (byY[y] || 0) + w; };
+    ordered.forEach(f => {
+      if (f.date || /^\d{4}$/.test(String(f.year))) { const y = yearOf(f); addY(y, 1); (sure[y] = sure[y] || []).push(f); return; }
+      const r = /(\d{4})\D+(\d{4})/.exec(String(f.year || f.when || ''));
+      if (r) { const a = +r[1], b = +r[2]; for (let y = a; y <= b; y++) addY(y, 1 / (b - a + 1)); }
     });
-    T.value = best ? `record : ${best[1].length} vols en ${best[0]}${byY[thisYear] ? ` · ${thisYear} : ${byY[thisYear].length}` : ''}` : '';
+    if (loose.length) {
+      const firstY = Math.min(...Object.keys(byY).map(Number)), lastY = Math.min(thisYear, Number((historyUntil || todayISO()).slice(0, 4)));
+      const homeAt = d => { const h = [...homes].reverse().find(x => x.from <= d) || homes[0]; return h ? city(h.airport) : city(homeAirport()); };
+      loose.forEach(({ l, n }) => {
+        const months = {};
+        let total = 0;
+        for (let y = firstY; y <= lastY; y++) for (let m = 1; m <= 12; m++) {
+          const hc = homeAt(`${y}-${String(m).padStart(2, '0')}-15`);
+          if (hc === city(l.a) || hc === city(l.b)) { months[y] = (months[y] || 0) + 1; total++; }
+        }
+        if (total) Object.entries(months).forEach(([y, k]) => addY(+y, n * k / total));
+      });
+    }
+    const years = Object.keys(byY).map(Number).sort((a, b) => a - b);
+    const best = years.reduce((m, y) => (byY[y] > (byY[m] || 0) ? y : m), years[0]);
+    const est = y => (sure[y]?.length || 0) !== byY[y];
+    [10, 20, 30, 40, 50].forEach(n => {
+      const y = years.find(x => byY[x] >= n - 0.5);
+      // The flight of the tier: the n-th flight of that year when the year's own flights are enough, else only the year
+      const f = y && (sure[y] || []).length >= n ? sure[y][n - 1] : null;
+      if (y) reached(T, String(n), `${n} vols en un an`, `en ${y}${est(y) ? ', estimation' : ''}`, f, !f || est(y)); else ahead(T, String(n), `ton record : ${Math.round(byY[best] || 0)}`);
+    });
+    T.value = best ? `record : ${est(best) ? '≈ ' : ''}${Math.round(byY[best])} vols en ${best}${byY[thisYear] ? ` · ${thisYear} : ${Math.round(byY[thisYear])}` : ''}` : '';
+    T.byYear = byY;
   }
   {
     const T = newTrack('Séries', '🗓', 'Douze mois', 'avoir volé chaque mois de l\'année, toutes années confondues');
@@ -3442,7 +3468,7 @@ function progression() {
     'Une compagnie par continent': 'Une compagnie basée sur chacun des six continents habités.',
     'Compagnies nationales': 'La compagnie nationale d\'un pays (Air France, KLM, Thai…). Un pays compte une fois ; SAS compte pour le Danemark, la Norvège et la Suède.',
     'Années de suite': 'Le nombre d\'années de suite avec au moins un vol, jusqu\'à cette année (ou l\'année dernière, si tu n\'as pas encore volé cette année).',
-    'Grosse année': 'Le plus de vols en une seule année civile, vols de mémoire compris quand leur année est connue.',
+    'Grosse année': 'Le plus de vols en une seule année civile. Un vol daté ou de mémoire avec son année compte dans son année. Les autres sont répartis : un vol de mémoire sur sa période (« entre 1995 et 2000 »), un vol de l\'Excel sans date sur les années où l\'une de ses deux villes était chez toi, mois par mois, d\'après tes lieux de vie. Ces années sont donc des estimations (≈).',
     'Douze mois': 'Avoir volé au moins une fois dans chacun des douze mois, toutes années confondues (vols datés).',
     'Sept jours': 'Avoir volé au moins une fois chaque jour de la semaine (vols datés).',
     'Vols de nuit': 'Un vol qui décolle entre 22 h et 5 h, à l\'heure locale, d\'après l\'heure réelle ou prévue du vol.',
@@ -3538,7 +3564,11 @@ function progressionHTML(P) {
     const nDone = tr.reduce((s, T) => s + T.tiers.filter(x => x.done).length, 0) + cards.length;
     const nAll = tr.reduce((s, T) => s + T.tiers.length, 0) + cards.length + locks.length;
     return `<div class="pg-group"><h3>${esc(g)} <span>${nDone} sur ${nAll}</span></h3><p class="pg-gdesc">${esc(desc)}</p>
-      ${tr.length ? `<div class="pg-tracks">${tr.map(trackHTML).join('')}</div>` : ''}
+      ${tr.length ? (g === 'Navettes' && tr.length > 3
+        ? `<div class="pg-tracks">${tr.slice(0, 3).map(trackHTML).join('')}</div>
+           <div class="pg-tracks pg-more" hidden>${tr.slice(3).map(trackHTML).join('')}</div>
+           <button type="button" class="pg-more-btn" data-pg-more data-n="${tr.length - 3}">Voir les ${tr.length - 3} autres navettes ▾</button>`
+        : `<div class="pg-tracks">${tr.map(trackHTML).join('')}</div>`) : ''}
       ${cards.length || locks.length ? `<div class="pg-trophies">${cards.map(cardHTML).join('')}${locks.map(lockHTML).join('')}</div>` : ''}</div>`;
   }).join('');
   return `<section class="st-card st-wide pg" id="progression">
@@ -3580,6 +3610,13 @@ function renderAchievements() {
     </div>
     ${progressionHTML(P)}`;
   box.querySelectorAll('[data-pg-ref]').forEach(b => { b.onclick = e => { e.stopPropagation(); const f = pgRefs[+b.dataset.pgRef]; if (f) flightSheet(f); }; });
+  box.querySelectorAll('[data-pg-more]').forEach(b => {
+    b.onclick = () => {
+      const more = b.previousElementSibling, open = more.hidden;
+      more.hidden = !open;
+      b.textContent = open ? 'Voir moins ▴' : `Voir les ${b.dataset.n} autres navettes ▾`;
+    };
+  });
   box.querySelectorAll('[data-pg-track]').forEach(row => {
     const open = () => celebrate([{ kind: 'track', key: row.dataset.pgTrack }]);
     row.onclick = e => { if (!e.target.closest('[data-pg-ref]')) open(); };
