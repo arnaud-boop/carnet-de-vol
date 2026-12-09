@@ -1,0 +1,112 @@
+// Automatic check of the site, to run before each commit:
+//   node tests/verifier.mjs [data folder]
+// It checks that the two version numbers match, then opens both logbooks in a hidden Chrome, with a copy of the data
+// (the real data folder is never written), goes through every tab, the rank panel, the album and the whole recap,
+// and fails on the smallest JavaScript error.
+// Needs Node 22 or later and Google Chrome. No package to install.
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DATA = resolve(process.argv[2] || join(SITE, '..', 'carnet-de-vol-data'));
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const PORT = 8790 + Math.floor(Math.random() * 100), DEBUG = PORT + 200;
+const problems = [];
+const fail = m => { problems.push(m); console.log('  ✗ ' + m); };
+const ok = m => console.log('  ✓ ' + m);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// 1. Versions and syntax
+console.log('Fichiers du site');
+const meta = (readFileSync(join(SITE, 'index.html'), 'utf8').match(/name="app-version" content="([^"]+)"/) || [])[1];
+const file = readFileSync(join(SITE, 'version.txt'), 'utf8').trim();
+meta === file ? ok(`version ${meta} identique dans index.html et version.txt`) : fail(`version différente : index.html = ${meta}, version.txt = ${file}`);
+for (const f of ['app.js', 'airports.js', 'world.js']) {
+  try { execFileSync(process.execPath, ['--check', join(SITE, f)], { stdio: 'pipe' }); ok(`${f} sans erreur de syntaxe`); }
+  catch (e) { fail(`${f} : ${String(e.stderr).split('\n').slice(0, 4).join(' ')}`); }
+}
+
+// 2. A copy of the data, the test server and a hidden Chrome
+const tmp = mkdtempSync(join(tmpdir(), 'carnet-test-'));
+const copy = join(tmp, 'data');
+for (const f of ['arnaud.json', 'flights.json', 'album.json']) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
+const server = spawn('python3', ['-I', join(DATA, 'outils', 'fake_github.py'), SITE, copy, String(PORT)], { stdio: 'ignore' });
+const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${join(tmp, 'chrome')}`,
+  '--no-first-run', '--no-default-browser-check', '--window-size=1100,900', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
+const stop = () => { try { chrome.kill(); } catch (e) {} try { server.kill(); } catch (e) {} try { rmSync(tmp, { recursive: true, force: true }); } catch (e) {} };
+
+let ws, seq = 0;
+const pending = new Map(), errors = [];
+function send(method, params = {}) {
+  const id = ++seq;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((res, rej) => pending.set(id, { res, rej }));
+}
+async function evaluate(expr, timeout = 120000) {
+  const r = await Promise.race([send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }), sleep(timeout).then(() => ({ timeout: true }))]);
+  if (r.timeout) throw new Error('délai dépassé');
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+  return r.result.value;
+}
+
+try {
+  let target;
+  for (let k = 0; k < 50 && !target; k++) {
+    await sleep(200);
+    try { target = (await (await fetch(`http://127.0.0.1:${DEBUG}/json`)).json()).find(t => t.type === 'page'); } catch (e) {}
+  }
+  if (!target) throw new Error('Chrome ne répond pas');
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.id && pending.has(m.id)) { pending.get(m.id).res(m.result || m); pending.delete(m.id); return; }
+    if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description?.split('\n').slice(0, 3).join(' ') || m.params.exceptionDetails.text);
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console : ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '));
+  };
+  await send('Runtime.enable'); await send('Page.enable');
+  // Before the page: the test key, and the GitHub API sent to the test server
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    localStorage.setItem('carnet_config', JSON.stringify({ branch: 'main', owner: 'test', repo: 'data', token: 'test-token' }));
+    const _f = window.fetch; window.fetch = (u, o) => _f(typeof u === 'string' && u.startsWith('https://api.github.com') ? u.replace('https://api.github.com', '/__gh') : u, o);` });
+
+  for (const book of ['arnaud', 'liv']) {
+    console.log(`Carnet ${book}`);
+    const before = errors.length;
+    await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/#${book}/passport` });
+    // Wait for the data
+    let n = 0;
+    for (let k = 0; k < 60 && !n; k++) { await sleep(500); try { n = await evaluate(`typeof flights !== 'undefined' && carnet === '${book}' ? flights.length : 0`); } catch (e) {} }
+    n ? ok(`${n} vols chargés`) : fail('les vols ne se chargent pas');
+    try {
+      const r = await evaluate(`(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const out = [];
+        if (typeof pgcClose === 'function') pgcClose();
+        for (const v of [...document.querySelectorAll('.nav-tab')].map(t => t.dataset.view)) {
+          showView(v); await wait(700); if (typeof pgcClose === 'function') pgcClose();
+          const el = document.getElementById('view-' + v) || document.querySelector('.view.active');
+          out.push(v + ':' + (el ? el.innerText.trim().length : -1));
+        }
+        openRankPanel(); await wait(400); closeModal('stat-popup-modal');
+        await openAlbum(); await wait(500); out.push('album:' + document.querySelectorAll('#stat-popup-body .al-trip').length); closeModal('stat-popup-modal');
+        if (typeof RECAP_YEARS !== 'undefined') for (const Y of RECAP_YEARS) {
+          await openRecap(Y); await wait(300);
+          if (RC) { const total = RC.slides.length; for (let i = 1; i < total; i++) { recapGo(i); await wait(150); } out.push('récap ' + Y + ':' + total); closeRecap(); }
+        }
+        return out;
+      })()`);
+      const empty = r.filter(x => /:(0|-1)$/.test(x) && !/album/.test(x));
+      empty.length ? fail('vide : ' + empty.join(', ')) : ok('onglets, rang, album et récap : ' + r.join(' · '));
+    } catch (e) { fail('parcours interrompu : ' + e.message); }
+    const mine = errors.slice(before);
+    mine.length ? mine.forEach(e => fail('erreur JavaScript : ' + e)) : ok('aucune erreur JavaScript');
+  }
+} catch (e) { fail(e.message); }
+finally { try { ws?.close(); } catch (e) {} stop(); }
+
+console.log(problems.length ? `\n${problems.length} problème(s).` : '\nTout est bon.');
+process.exit(problems.length ? 1 : 0);

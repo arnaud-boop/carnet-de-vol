@@ -4181,7 +4181,7 @@ function pgcConfetti(canvas, colors) {
 // An item belongs to a trip of the logbook that added it; it shows in the other logbook too when that one has one of the
 // trip's flights (same day, same airports): photos of a trip taken together go into both recaps.
 const ALBUM_FILE = 'album.json';
-const MEDIA_MAX_MB = 30;
+const MEDIA_MAX_MB = 20;
 let album = { items: [] }, albumSha = null, albumLoaded = false;
 async function loadAlbum() {
   try { const { doc, sha } = await readDataFile(ALBUM_FILE); album = doc && Array.isArray(doc.items) ? doc : { items: [] }; albumSha = sha; albumLoaded = true; }
@@ -4583,8 +4583,9 @@ async function openRecap(Y = RECAP_YEARS[RECAP_YEARS.length - 1]) {
   const vid = document.createElement('video');
   vid.className = 'rc-fit'; vid.playsInline = true; vid.setAttribute('playsinline', '');
   RC = { slides, i: -1, el, timer: null, started: 0, left: 0, paused: false, raf: 0, R, audio: null, muted: false, film: false, vid, gain: null, ac: null };
-  // Load all photos and videos now, so the screens do not wait for them (in the film above all)
-  slides.forEach(sl => [sl.media, sl.bgItem].filter(Boolean).forEach(x => mediaURL(x).catch(() => {})));
+  // Load the photos now, so the screens do not wait for them; each video only comes just before its screen
+  // (all the videos at once could weigh hundreds of Mo on a phone's data plan)
+  slides.forEach(sl => [sl.media, sl.bgItem].filter(x => x && x.kind === 'photo').forEach(x => mediaURL(x).catch(() => {})));
   // Music: the file chosen in the album; it can only start with a touch (the browser's rule), so it starts at the first one
   const mus = album.music?.[carnet];
   if (mus?.path) {
@@ -4663,7 +4664,23 @@ function recapGo(i) {
   });
   RC.el.classList.remove('paused');
   if (s.media?.kind !== 'video') recapFade(RECAP_VOL, 1.5);
+  RC.slides.slice(i + 1, i + 3).forEach(n => { if (n.media?.kind === 'video') mediaURL(n.media).catch(() => {}); });
   const bar = bars[i];
+  if (s.media?.kind === 'video' && !mediaCache.has(s.media.path)) {
+    // The clip is still on its way: its time starts when it plays (or now, if it cannot be loaded)
+    const start = () => { if (RC?.i === i && RC.waiting === i && !RC.paused) recapClock(s, i); };
+    RC.timer = null; RC.waiting = i;
+    RC.vid.addEventListener('playing', start, { once: true });
+    mediaURL(s.media).catch(start);
+    return;
+  }
+  recapClock(s, i);
+}
+// Starts the time of a screen: its progress bar, then the next screen
+function recapClock(s, i) {
+  RC.waiting = null;
+  const bar = RC.el.querySelectorAll('.rc-bars b')[i];
+  const stage = RC.el.querySelector('.rc-stage');
   if (recapTimed(s)) {
     // In the film, photos go by faster (2.5 s instead of 4); videos keep their length
     const dur = s.kind === 'anim' ? (RC.film && s.media?.kind === 'photo' ? 2.5 : s.dur) : (i === 0 ? 4 : i === RC.slides.length - 1 ? 8 : 6);
@@ -4702,6 +4719,7 @@ function recapPause(on) {
   if (!recapTimed(s) || RC.paused === on) return;
   RC.paused = on;
   RC.el.classList.toggle('paused', on);
+  if (RC.waiting === RC.i) { if (on) RC.vid.pause(); else RC.vid.play().catch(() => {}); return; }
   RC.el.querySelectorAll('.rc-stage video').forEach(v => { if (on) v.pause(); else v.play().catch(() => {}); });
   if (RC.audio && !RC.muted) { if (on) RC.audio.pause(); else RC.audio.play().catch(() => {}); }
   if (!RC.vid.isConnected) RC.vid.pause();
@@ -4748,7 +4766,7 @@ function recapFade(to, sec) {
     return;
   }
   const a = RC.audio, from = a.volume, t0 = performance.now();
-  const step = t => { if (!RC || RC.audio !== a) return; const k = Math.min(1, (t - t0) / (sec * 1000)); a.volume = from + (to - from) * k; if (k < 1) requestAnimationFrame(step); };
+  const step = t => { if (!RC || RC.audio !== a) return; const k = Math.min(1, (t - t0) / (sec * 1000)); a.volume = Math.max(0, Math.min(1, from + (to - from) * k)); if (k < 1) requestAnimationFrame(step); };
   requestAnimationFrame(step);
 }
 // The film: every screen goes by on its own, without buttons or hints, for a screen recording

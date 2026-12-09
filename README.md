@@ -42,3 +42,25 @@ Changer le numero de version a deux endroits, avec la meme valeur :
 la balise `<meta name="app-version">` dans `index.html` et le fichier `version.txt`.
 Les navigateurs chargent alors les nouveaux fichiers tout de suite,
 au lieu de garder l'ancienne version jusqu'a 10 minutes.
+Le test automatique (`tests/verifier.mjs`, voir plus bas) verifie aussi que les deux valeurs sont egales.
+
+## Source des donnees
+
+Le site est la reference : on ajoute et on corrige les vols, les voyages, les
+photos et l'album depuis le site. Les scripts du depot de donnees (`outils/`)
+ne servent plus qu'aux imports ponctuels (Excel, Flightradar24, souvenirs).
+Avant de lancer un script, faire « Pull » sur le depot de donnees, pour partir
+de ce que le site a deja enregistre.
+
+## Photos, videos et musique du recap
+
+`album.json` (depot de donnees) range les photos (`photos/album/`), les videos
+(`videos/`, 20 Mo au plus a l'ajout) et la musique (`music/`) des recaps.
+Il est commun aux deux carnets.
+
+## Tout exporter
+
+- Un carnet en JSON : bouton « Exporter » du site.
+- Tout (vols, photos, videos, musique, album) : sur GitHub, page du depot de
+  donnees, « Code » puis « Download ZIP ». La copie locale du depot, tenue a jour
+  par « Pull » dans GitHub Desktop, en est aussi une copie complete.
