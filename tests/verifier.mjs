@@ -2,7 +2,7 @@
 //   node tests/verifier.mjs [data folder]
 // It checks that the two version numbers match, then opens both logbooks in a hidden Chrome, with a copy of the data
 // (the real data folder is never written), goes through every tab, the rank panel, the album and the whole recap,
-// checks that the film goes on by itself and that the site can make the recap's MP4 video, and fails on the smallest JavaScript error.
+// checks that the film goes on by itself and that the site can make the recap's MP4 video and PDF book, and fails on the smallest JavaScript error.
 // Needs Node 22 or later and Google Chrome. No package to install.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
@@ -111,6 +111,11 @@ try {
           const dur = await new Promise(r => { v.onloadedmetadata = () => r(v.duration); v.onerror = () => r(0); setTimeout(() => r(0), 5000); });
           out.push('vidéo:' + (dur > 10 ? dur.toFixed(1) + 's' : 0));
         } else out.push('vidéo:0');
+        // The book maker: its first 3 pages must give a PDF
+        await openRecap(); await wait(300);
+        const book = await recapMakeBook({ limit: 3, silent: true });
+        closeRecap();
+        out.push('livre:' + (book && book.size > 50000 ? Math.round(book.size / 1024) + 'Ko' : 0));
         return out;
       })()`);
       const empty = r.filter(x => /:(0|-1)$/.test(x) && !/album/.test(x));

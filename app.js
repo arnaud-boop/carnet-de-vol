@@ -4641,8 +4641,9 @@ function recapSlides(R) {
     <h1 class="rc-h">Ton année en vol</h1>
     <p class="rc-p rc-tapstart">Touche pour commencer</p>
     <div class="rc-film-row"><button type="button" class="rc-share rc-film-btn" data-rc-film>🎬 Mode film</button>
-    ${RECAP_CAN_MAKE ? '<button type="button" class="rc-share rc-film-btn" data-rc-make>🎞 Créer la vidéo</button>' : ''}</div>
-    <p class="rc-film-note">${RECAP_CAN_MAKE ? 'Créer la vidéo : le site fabrique un fichier MP4 avec la musique, à garder ou à partager. ' : ''}Mode film : tout défile seul, pour regarder ou enregistrer l\'écran.</p>` });
+    ${RECAP_CAN_MAKE ? '<button type="button" class="rc-share rc-film-btn" data-rc-make>🎞 Créer la vidéo</button>' : ''}
+    <button type="button" class="rc-share rc-film-btn" data-rc-book>📖 Créer le livre</button></div>
+    <p class="rc-film-note">${RECAP_CAN_MAKE ? 'Créer la vidéo : le site fabrique un fichier MP4 avec la musique, à garder ou à partager. ' : ''}Créer le livre : un PDF de 15 × 15 cm à faire imprimer (CEWE Kompakt kvadratisk). Mode film : tout défile seul, pour regarder ou enregistrer l\'écran.</p>` });
   S.push({ kind: 'anim', dur: 7, bg: 'rc-bg-2', html: `
     <div class="rc-kicker">Cette année, tu as pris</div>
     <div class="rc-big"><span data-count="${R.n}">0</span></div><div class="rc-unit">vols</div>
@@ -4802,7 +4803,7 @@ async function openRecap(Y = lastRecapYear()) {
   el.querySelector('.rc-close').onclick = e => { e.stopPropagation(); closeRecap(); };
   let downAt = 0, held = false, holdT = null;
   el.onpointerdown = e => {
-    if (RC.making || e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]') || e.target.closest('[data-rc-film]') || e.target.closest('[data-rc-make]')) return;
+    if (RC.making || e.target.closest('.rc-close') || e.target.closest('.rc-mute') || e.target.closest('[data-rc-share]') || e.target.closest('[data-rc-film]') || e.target.closest('[data-rc-make]') || e.target.closest('[data-rc-book]')) return;
     downAt = Date.now(); held = false;
     holdT = setTimeout(() => { held = true; recapPause(true); }, 350);
   };
@@ -4812,6 +4813,7 @@ async function openRecap(Y = lastRecapYear()) {
     if (e.target.closest('[data-rc-film]')) { recapFilm(); return; }
     if (RC.making) return;
     if (e.target.closest('[data-rc-make]')) { recapMakeFilm(); return; }
+    if (e.target.closest('[data-rc-book]')) { recapMakeBook(); return; }
     // A touch during the film stops the film mode (and cancels an export): the buttons come back, the screens wait for a touch again
     if (RC.film) { RC.film = false; RC.el.classList.remove('rc-film'); recapGo(RC.i); return; }
     if (!held) recapMusic();
@@ -5269,6 +5271,237 @@ async function recapMakeFilm(opts = {}) {
   }
   return result;
 }
+// ─── The recap as a printed book: CEWE Kompakt kvadratisk, 15 × 15 cm, hard cover ───
+// Each page is HTML drawn at print size, turned into a picture (html-to-image, as for the video), then put in a PDF
+// (jsPDF): 15 cm pages plus a bleed on each side (cut away by the printer), at 300 dots per inch.
+// Inner pages: at least 26, then by 4 (CEWE's rule); pages for notes fill what is missing.
+const BOOK = { mm: 150, bleed: 3, px: 4, dpi: 300, minPages: 26, step: 4 };
+const JSPDF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+const BOOK_SIDE = (BOOK.mm + 2 * BOOK.bleed) * BOOK.px;   // a page, bleed included, in CSS pixels
+const spitPaths = () => document.querySelector('.logo-mark svg')?.innerHTML || '';   // the Spitfire of the header
+
+// The pages of the book, in order (covers apart)
+async function bookPages(R) {
+  const P = [];
+  const page = (cls, inner, extra = '') => P.push(`<div class="bk-page ${cls}">${extra}<div class="bk-in">${inner}</div><div class="bk-folio"></div></div>`);
+  const flags = ccs => ccs.map(cc => countryFlag(cc)).join(' ');
+  const earth = R.km / 40075;
+  // 1. Title
+  page('bk-title', `
+    <div class="bk-brand"><svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg> Le Grand Cirque</div>
+    <div class="bk-emb">${rankEmblemSVG(R.rank)}</div>
+    <div class="bk-year">${R.Y}</div>
+    <h1 class="bk-h">Ton année en vol</h1>
+    <div class="bk-kicker">${esc(R.who)} · ${esc(R.rankName)}</div>`);
+  // 2. The figures
+  page('', `
+    <div class="bk-kicker">Cette année, tu as pris</div>
+    <div class="bk-big">${R.n}</div><div class="bk-unit">vols</div>
+    <div class="bk-row"><b>${fmtInt(R.km)}</b> km · <b>${fmtInt(Math.round(R.mins / 60))}</b> heures dans les airs</div>
+    <p class="bk-p">soit ${earth >= 1 ? `${earth.toFixed(1)} fois le` : `${Math.round(earth * 100)} % du`} tour de la Terre</p>`);
+  // 3. The map
+  page('bk-mappage', `
+    <div class="bk-kicker">Ton année, vol après vol</div>
+    <div class="bk-map">${recapMapSVG(R, 0)}</div>
+    <p class="bk-p">${plural(R.countries.length, 'pays', 'pays')} · ${plural(new Set(R.flights.flatMap(f => [f.from, f.to])).size, 'aéroport', 'aéroports')} · ${flags(R.countries)}</p>`);
+  // 4. Against the other years
+  if (R.compare) {
+    const C = R.compare, max = Math.max(...C.bars.map(b => b.km)) || 1, nb = C.bars.length, bw = 300 / nb;
+    const bars = C.bars.map((b, i) => { const h = Math.max(1.5, b.km / max * 108); return `<rect x="${(10 + i * bw + bw * 0.14).toFixed(1)}" y="${(118 - h).toFixed(1)}" width="${(bw * 0.72).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(2, bw * 0.2).toFixed(1)}" fill="${b.y === R.Y ? '#74202C' : '#d8c9b2'}"/>`; }).join('');
+    const sign = (d, u = '') => d > 0 ? `+${fmtInt(d)}${u}` : d < 0 ? `−${fmtInt(-d)}${u}` : 'autant';
+    const pct = C.prev.km ? Math.round((C.now.km - C.prev.km) / C.prev.km * 100) : null;
+    const line = C.rank === 1 ? 'Ta plus grosse année en kilomètres.' : C.lastBigger && C.lastBigger < R.Y - 1 ? `Ta plus grosse année depuis ${C.lastBigger}.` : `Ta ${C.rank}e année en kilomètres, sur ${C.count} années de vol.`;
+    const cell = (now, label, prev, delta) => `<div><b>${now}</b><span>${label}</span>${delta ? `<i>${delta}</i>` : ''}<small>en ${C.prev.y} : ${prev}</small></div>`;
+    page('', `
+      <div class="bk-kicker">Ton année face aux autres</div>
+      <svg class="bk-years" viewBox="0 0 320 136">${bars}
+        <text x="10" y="132" font-size="9" fill="#8a7560" font-family="Inter, sans-serif">${C.bars[0].y}</text>
+        <text x="310" y="132" font-size="9" fill="#74202C" font-weight="700" text-anchor="end" font-family="Inter, sans-serif">${R.Y}</text></svg>
+      <p class="bk-p"><b>${esc(line)}</b></p>
+      ${C.prev.n ? `<div class="bk-cmp">${cell(R.n, 'vols', C.prev.n, sign(C.now.n - C.prev.n))}${cell(fmtInt(C.now.km), 'km', fmtInt(C.prev.km), pct == null ? '' : sign(pct, ' %'))}${cell(C.now.countries, 'pays', C.prev.countries, sign(C.now.countries - C.prev.countries))}</div>` : ''}`);
+  }
+  // 5. Destination and favourites
+  const [dc, dn] = R.dests[0] || [], dcode = dc && R.destCode(dc);
+  page('', `
+    ${dc ? `<div class="bk-kicker">Ta destination de l'année</div>
+    <div class="bk-flag">${countryFlag(AIRPORTS[dcode]?.country)}</div>
+    <h2 class="bk-h">${esc(dc)}</h2><p class="bk-p">${plural(dn, 'arrivée', 'arrivées')}${R.dests[1] ? ` · juste derrière : ${esc(R.dests[1][0])}` : ''}</p>` : ''}
+    <div class="bk-kicker bk-gap">Tes favoris</div>
+    <div class="bk-cards">
+      ${R.airlines[0] ? `<div><small>Compagnie</small><b>${esc(R.airlines[0][0])}</b><span>${plural(R.airlines[0][1], 'vol', 'vols')}</span></div>` : ''}
+      ${R.types[0] ? `<div><small>Avion</small><b>${esc(R.types[0][0])}</b><span>${plural(R.types[0][1], 'vol', 'vols')}</span></div>` : ''}
+      ${R.people[0] ? `<div><small>Compagnon de route</small><b>${esc(R.people[0][0])}</b><span>${plural(R.people[0][1], 'vol', 'vols')} ensemble</span></div>` : ''}
+    </div>`);
+  // 6. Firsts
+  if (R.newCountries.length || R.newAirports.length || R.newAirlines.length || R.newTypes.length) page('', `
+    <div class="bk-kicker">Pour la première fois</div>
+    <div class="bk-list">
+      ${R.newCountries.length ? `<div><b>${plural(R.newCountries.length, 'nouveau pays', 'nouveaux pays')}</b><span>${flags(R.newCountries)} ${R.newCountries.map(cc => esc(countryName(cc))).join(', ')}</span></div>` : ''}
+      ${R.newAirports.length ? `<div><b>${plural(R.newAirports.length, 'nouvel aéroport', 'nouveaux aéroports')}</b><span>${R.newAirports.map(c => `${esc(c)} ${esc(city(c))}`).join(' · ')}</span></div>` : ''}
+      ${R.newAirlines.length ? `<div><b>${plural(R.newAirlines.length, 'nouvelle compagnie', 'nouvelles compagnies')}</b><span>${R.newAirlines.map(esc).join(' · ')}</span></div>` : ''}
+      ${R.newTypes.length ? `<div><b>${plural(R.newTypes.length, 'nouvel avion', 'nouveaux avions')}</b><span>${R.newTypes.map(esc).join(' · ')}</span></div>` : ''}
+    </div>`);
+  // 7. The longest flight, and the records
+  const L = R.longest;
+  page('', `
+    <div class="bk-kicker">Ton plus long vol</div>
+    <div class="bk-route"><b>${esc(L.from)}</b><i>✈</i><b>${esc(L.to)}</b></div>
+    <p class="bk-p">${esc(city(L.from))} → ${esc(city(L.to))}, le ${esc(formatDate(L.date))}</p>
+    <div class="bk-big bk-big2">${fmtInt(L.distKm)}<small> km</small></div>
+    <p class="bk-p">${durMinutes(L) ? `${Math.floor(durMinutes(L) / 60)} h ${String(durMinutes(L) % 60).padStart(2, '0')} de vol` : ''}${L.airline ? ` avec ${esc(L.airline)}` : ''}</p>
+    ${R.records.length ? `<div class="bk-kicker bk-gap">${R.records.length > 1 ? 'Records battus' : 'Record battu'}</div>
+    <div class="bk-list bk-small">${R.records.map(r => `<div><b>${r.icon} ${esc(r.title)} : ${esc(r.what)}, ${esc(r.value)}</b><span>ancien record : ${esc(r.old)}</span></div>`).join('')}</div>` : ''}`);
+  // 8. The logbook: every flight of the year, like a pilot's log
+  const rows = R.flights.map(f => `<tr><td>${esc(formatDate(f.date).slice(0, 5))}</td><td><b>${esc(f.from)} → ${esc(f.to)}</b><small>${esc(city(f.from))} → ${esc(city(f.to))}</small></td><td>${esc([f.airline, f.flightNumber].filter(Boolean).join(' ') || '–')}</td><td>${esc(f.aircraftType || '–')}</td><td>${durMinutes(f) ? `${Math.floor(durMinutes(f) / 60)} h ${String(durMinutes(f) % 60).padStart(2, '0')}` : '–'}</td></tr>`);
+  for (let k = 0; k < rows.length; k += 11) page('bk-logpage', `
+    <div class="bk-kicker">Carnet de vol ${R.Y}${rows.length > 11 ? ` · ${k / 11 + 1}/${Math.ceil(rows.length / 11)}` : ''}</div>
+    <table class="bk-log"><thead><tr><th>Date</th><th>Trajet</th><th>Vol</th><th>Avion</th><th>Durée</th></tr></thead><tbody>${rows.slice(k, k + 11).join('')}</tbody></table>`);
+  // 9. Stamps: the countries of the year
+  page('', `
+    <div class="bk-kicker">Tes tampons ${R.Y}</div>
+    <div class="bk-stamps">${R.countries.map((cc, i) => `<div class="bk-stamp" style="transform:rotate(${[-8, 5, -3, 7, -6, 4][i % 6]}deg)"><span>${countryFlag(cc)}</span><b>${esc(countryName(cc))}</b><small>${R.Y}</small></div>`).join('')}</div>`);
+  // 10. The trips, then a chapter of photos for each trip that has some
+  if (R.trips.length) page('', `
+    <div class="bk-kicker">Tes voyages</div>
+    <ol class="bk-trips">${R.trips.map(t => `<li><span>${esc(formatDate(t.start).slice(0, 5))}</span><b>${esc(t.title)}</b><small>${flags(t.countries)} · ${plural(t.n, 'vol', 'vols')}</small></li>`).join('')}</ol>`);
+  for (const c of R.chapters) {
+    const photos = c.items.filter(x => x.kind === 'photo');
+    if (!photos.length) continue;
+    const trip = R.trips.find(t => t.start === c.start);
+    page('bk-opener', `
+      <div class="bk-kicker">${esc(formatDate(c.start))} → ${esc(formatDate(c.end))}</div>
+      <div class="bk-flag">${flags(c.countries)}</div>
+      <h2 class="bk-h bk-hbig">${esc(c.title)}</h2>
+      ${trip ? `<p class="bk-p">${plural(trip.n, 'vol', 'vols')}${trip.km ? ` · ${fmtInt(trip.km)} km` : ''}</p>` : ''}`);
+    // Two landscape photos one above the other, two upright ones side by side, otherwise one per page; never cropped
+    const urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
+    const items = photos.map((x, i) => ({ url: urls[i], wide: (x.w || 4) >= (x.h || 3) })).filter(x => x.url);
+    for (let i = 0; i < items.length;) {
+      const a = items[i], b = items[i + 1];
+      const pair = b && a.wide === b.wide;
+      const img = x => `<div class="bk-ph"><img src="${x.url}" alt=""></div>`;
+      page(`bk-photos ${pair ? (a.wide ? 'bk-two-rows' : 'bk-two-cols') : 'bk-one'}`, pair ? img(a) + img(b) : img(a), '');
+      P[P.length - 1] = P[P.length - 1].replace('<div class="bk-folio"></div>', `<div class="bk-folio bk-cap">${esc(c.title)}</div>`);
+      i += pair ? 2 : 1;
+    }
+  }
+  // 11. Achievements of the year
+  if (R.earned.length) page('', `
+    <div class="bk-kicker">Tes succès ${R.Y}</div>
+    <div class="bk-big bk-big2">${R.earned.length}</div><div class="bk-unit">${R.earned.length > 1 ? 'succès déverrouillés' : 'succès déverrouillé'}</div>
+    <div class="bk-badges">${R.earned.slice(0, 12).map(b => `<span>${b.icon} ${esc(b.title)}</span>`).join('')}</div>
+    ${R.earned.length > 12 ? `<p class="bk-p">et ${R.earned.length - 12} autres</p>` : ''}`);
+  // 12. Next year
+  if (R.next.length) page('', `
+    <div class="bk-kicker">Et en ${R.Y + 1} ?</div>
+    <p class="bk-p">Les prochains succès à ta portée :</p>
+    <div class="bk-list bk-small">${R.next.map(x => `<div><b>${x.icon} ${esc(x.title)}</b><span>${esc(x.when)} · ${esc(x.sub)}</span></div>`).join('')}</div>`);
+  // 13. The traveller of the year, and the summary
+  page('', `
+    <div class="bk-kicker">Cette année, tu étais</div>
+    <h2 class="bk-h bk-hbig">${esc(R.profile.name)}</h2>
+    <p class="bk-p">${esc(R.profile.line)}</p>
+    <div class="bk-card">
+      <div><b>${R.n}</b><small>vols</small></div><div><b>${fmtInt(R.km)}</b><small>km</small></div>
+      <div><b>${R.countries.length}</b><small>pays</small></div><div><b>${R.newCountries.length}</b><small>nouveaux pays</small></div>
+    </div>
+    <p class="bk-p">À l'année prochaine ✈</p>`);
+  // Pages for notes, up to CEWE's count (26 at least, then by 4)
+  let total = Math.max(BOOK.minPages, P.length);
+  if ((total - BOOK.minPages) % BOOK.step) total += BOOK.step - (total - BOOK.minPages) % BOOK.step;
+  while (P.length < total) page('bk-notes', `<div class="bk-kicker">Notes</div><div class="bk-lines">${'<i></i>'.repeat(11)}</div>`);
+  // page numbers
+  return P.map((h, i) => h.replace('<div class="bk-folio"></div>', `<div class="bk-folio">${i + 1}</div>`));
+}
+async function bookCovers(R) {
+  const bg = R.bgIntro || R.bgOutro || R.chapters.flatMap(c => c.items).find(x => x.kind === 'photo');
+  const url = bg ? await mediaURL(bg).catch(() => null) : null;
+  const front = `<div class="bk-page bk-cover">${url ? `<img class="bk-cover-img" src="${url}" alt="">` : ''}<div class="bk-cover-shade"></div>
+    <div class="bk-in bk-cover-in">
+      <div class="bk-brand"><svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg> Le Grand Cirque</div>
+      <div class="bk-year">${R.Y}</div><h1 class="bk-h">Ton année en vol</h1>
+      <div class="bk-kicker">${esc(R.who)}</div></div></div>`;
+  const back = `<div class="bk-page bk-back"><div class="bk-in">
+      <svg class="bk-back-logo" viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg>
+      <div class="bk-back-name">Le Grand Cirque</div><div class="bk-kicker">${esc(R.who)} · ${R.Y}</div></div></div>`;
+  return { front, back };
+}
+
+async function recapMakeBook(opts = {}) {
+  if (!RC || RC.making) return null;
+  RC.making = true; RC.cancelMaking = false; RC.film = false;
+  clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
+  RC.audio?.pause(); RC.vid.pause();
+  const el = RC.el, R = RC.R;
+  el.insertAdjacentHTML('beforeend', `<div class="rc-making"><div class="rc-making-box"><b>Fabrication du livre</b>
+    <span class="rc-making-p">Préparation…</span><i class="rc-making-bar"><u></u></i>
+    <div class="rc-making-btns"><button type="button" data-mk="cancel">Annuler</button></div></div></div>`);
+  const ui = el.querySelector('.rc-making');
+  const say = (txt, frac) => { ui.querySelector('.rc-making-p').textContent = txt; if (frac != null) ui.querySelector('.rc-making-bar u').style.width = `${Math.round(frac * 100)}%`; };
+  ui.querySelector('[data-mk="cancel"]').onclick = e => { e.stopPropagation(); RC.cancelMaking = true; };
+  const check = () => { if (!RC || RC.cancelMaking) throw new Error('cancel'); };
+  const stage = document.createElement('div'); stage.className = 'bk-stage'; document.body.appendChild(stage);
+  let result = null;
+  try {
+    await Promise.all([needLib(HTML2IMG_URL, 'htmlToImage'), needLib(JSPDF_URL, 'jspdf')]);
+    await document.fonts.ready;
+    const fontEmbedCSS = await filmFonts();
+    const inner = await bookPages(R), cov = await bookCovers(R);
+    const all = [cov.front, ...inner, cov.back].slice(0, opts.limit || 1e9);
+    const sideMm = BOOK.mm + 2 * BOOK.bleed, sidePx = Math.round(sideMm / 25.4 * BOOK.dpi);
+    const pdf = new jspdf.jsPDF({ unit: 'mm', format: [sideMm, sideMm], orientation: 'portrait', compress: true });
+    for (let i = 0; i < all.length; i++) {
+      check();
+      say(`Page ${i + 1} sur ${all.length}`, i / all.length);
+      stage.innerHTML = all[i];
+      const pg = stage.firstElementChild;
+      await Promise.all([...pg.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+      bookPrep(pg);
+      const canvas = await htmlToImage.toCanvas(pg, { pixelRatio: sidePx / BOOK_SIDE, width: BOOK_SIDE, height: BOOK_SIDE, backgroundColor: '#F6F0E4', ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }) });
+      if (i) pdf.addPage([sideMm, sideMm], 'portrait');
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, sideMm, sideMm, undefined, 'FAST');
+      if (opts.thumbs) { const t = document.createElement('canvas'); t.width = t.height = 300; t.getContext('2d').drawImage(canvas, 0, 0, 300, 300); opts.thumbs.push(t.toDataURL('image/jpeg', 0.8)); }
+    }
+    say('Finition du fichier…', 1);
+    const blob = pdf.output('blob');
+    result = blob;
+    const name = `Le Grand Cirque - ${R.Y} - ${R.who} - livre 15x15.pdf`;
+    if (!opts.silent) {
+      const file = new File([blob], name, { type: 'application/pdf' });
+      const canShare = !!navigator.canShare?.({ files: [file] });
+      ui.querySelector('.rc-making-box b').textContent = '📖 Livre prêt';
+      say(`${all.length} pages (${all.length - 2} intérieures et la couverture) · ${(blob.size / 1048576).toFixed(1)} Mo`, 1);
+      ui.querySelector('.rc-making-btns').innerHTML = `<button type="button" data-mk="save">⬇ Enregistrer</button>${canShare ? '<button type="button" data-mk="share">↗ Partager</button>' : ''}<button type="button" data-mk="close">Fermer</button>`;
+      await new Promise(done => {
+        ui.querySelector('[data-mk="save"]').onclick = e => { e.stopPropagation(); download(blob, name); showToast('📖 Livre enregistré dans Téléchargements.'); };
+        const sh = ui.querySelector('[data-mk="share"]');
+        if (sh) sh.onclick = e => { e.stopPropagation(); navigator.share({ files: [file], title: `Mon année en vol ${R.Y}` }).catch(() => {}); };
+        ui.querySelector('[data-mk="close"]').onclick = e => { e.stopPropagation(); done(); };
+        const iv = setInterval(() => { if (!RC || RC.el !== el || !el.contains(ui)) { clearInterval(iv); done(); } }, 500);
+      });
+    }
+  } catch (e) {
+    if (e.message !== 'cancel') showToast(`Le livre n'a pas pu être fabriqué : ${e.message || e}`, true);
+    else showToast('Fabrication annulée.');
+  } finally {
+    stage.remove(); ui.remove();
+    if (RC && RC.el === el) { RC.making = false; RC.cancelMaking = false; recapGo(Math.max(0, RC.i)); }
+  }
+  return result;
+}
+// The SVG of a page, ready for its picture: the styles written on each element (as for the video)
+function bookPrep(root) {
+  root.querySelectorAll('svg').forEach(svg => {
+    const vb = svg.viewBox?.baseVal, k = vb && vb.width && svg.clientWidth ? vb.width / svg.clientWidth : 1;
+    svg.querySelectorAll('*').forEach(n => {
+      const cs = getComputedStyle(n);
+      ['fill', 'fill-opacity', 'stroke', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'stroke-dasharray', 'stroke-dashoffset'].forEach(p => n.style.setProperty(p, cs.getPropertyValue(p)));
+      if (cs.getPropertyValue('vector-effect') === 'non-scaling-stroke') { n.style.setProperty('stroke-width', String(parseFloat(cs.strokeWidth) * k)); n.style.setProperty('vector-effect', 'none'); }
+      else n.style.setProperty('stroke-width', cs.getPropertyValue('stroke-width'));
+    });
+  });
+}
+
 function closeRecap() {
   if (!RC) return;
   clearTimeout(RC.timer); cancelAnimationFrame(RC.raf);
