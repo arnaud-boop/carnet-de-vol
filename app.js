@@ -5012,17 +5012,7 @@ async function filmPrep(el) {
       else n.style.setProperty('stroke-width', cs.getPropertyValue('stroke-width'));
     });
   });
-  // A text on one line on screen stays on one line in the picture (the picture's text can come out a hair wider,
-  // and then breaks where the screen did not: « Distance : / Bronze »)
-  const range = document.createRange();
-  el.querySelectorAll('.rc-stage *').forEach(n => {
-    if (n.closest('svg')) return;
-    const texts = [...n.childNodes].filter(t => t.nodeType === 3 && t.textContent.trim());
-    if (!texts.length) return;
-    const tops = new Set();
-    texts.forEach(t => { range.selectNodeContents(t); [...range.getClientRects()].forEach(r => r.width && tops.add(Math.round(r.top / 4))); });
-    if (tops.size <= 1) n.style.whiteSpace = 'nowrap';
-  });
+  keepLines(el.querySelectorAll('.rc-stage *'));
   const bg = el.querySelector('.rc-bgimg');
   for (let k = 0; bg && k < 50 && !bg.classList.contains('ready'); k++) await new Promise(r => setTimeout(r, 100));
   el.getBoundingClientRect();   // the layout is ready (no animation frame: a hidden tab has none)
@@ -5048,6 +5038,19 @@ async function filmFonts() {
     filmFontCSS = out.join('\n');
   } catch (e) { filmFontCSS = ''; }
   return filmFontCSS;
+}
+// A text on one line on screen stays on one line in the picture (the picture's text can come out a hair wider,
+// and then breaks where the screen did not: « Distance : / Bronze »)
+function keepLines(nodes) {
+  const range = document.createRange();
+  nodes.forEach(n => {
+    if (n.closest('svg')) return;
+    const texts = [...n.childNodes].filter(t => t.nodeType === 3 && t.textContent.trim());
+    if (!texts.length) return;
+    const tops = new Set();
+    texts.forEach(t => { range.selectNodeContents(t); [...range.getClientRects()].forEach(r => r.width && tops.add(Math.round(r.top / 4))); });
+    if (tops.size <= 1) n.style.whiteSpace = 'nowrap';
+  });
 }
 async function filmShot(el, clear) {
   const rect = el.getBoundingClientRect();
@@ -5421,7 +5424,13 @@ async function bookCovers(R) {
       <div class="bk-brand"><svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg> Le Grand Cirque</div>
       <div class="bk-year">${R.Y}</div><h1 class="bk-h">Ton année en vol</h1>
       <div class="bk-kicker">${esc(R.who)}</div></div></div>`;
-  const back = `<div class="bk-page bk-back"><div class="bk-in">
+  // The back: the closing photo of the recap (or the last photo of the year), with only a small title at the bottom
+  const photos = R.chapters.flatMap(c => c.items).filter(x => x.kind === 'photo');
+  const bgBack = R.bgOutro && R.bgOutro !== bg ? R.bgOutro : [...photos].reverse().find(x => x !== bg);
+  const urlBack = bgBack ? await mediaURL(bgBack).catch(() => null) : null;
+  const back = urlBack ? `<div class="bk-page bk-back bk-back-photo"><img class="bk-cover-img" src="${urlBack}" alt=""><div class="bk-back-shade"></div>
+      <div class="bk-back-foot"><svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg> Le Grand Cirque · ${R.Y} · ${esc(R.who)}</div></div>`
+    : `<div class="bk-page bk-back"><div class="bk-in">
       <svg class="bk-back-logo" viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg>
       <div class="bk-back-name">Le Grand Cirque</div><div class="bk-kicker">${esc(R.who)} · ${R.Y}</div></div></div>`;
   return { front, back };
@@ -5457,10 +5466,10 @@ async function recapMakeBook(opts = {}) {
       const pg = stage.firstElementChild;
       await Promise.all([...pg.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
       bookPrep(pg);
-      const canvas = await htmlToImage.toCanvas(pg, { pixelRatio: sidePx / BOOK_SIDE, width: BOOK_SIDE, height: BOOK_SIDE, backgroundColor: '#F6F0E4', ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }) });
+      const canvas = await htmlToImage.toCanvas(pg, { pixelRatio: sidePx / BOOK_SIDE, width: BOOK_SIDE, height: BOOK_SIDE, ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }) });
       if (i) pdf.addPage([sideMm, sideMm], 'portrait');
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, sideMm, sideMm, undefined, 'FAST');
-      if (opts.thumbs) { const t = document.createElement('canvas'); t.width = t.height = 300; t.getContext('2d').drawImage(canvas, 0, 0, 300, 300); opts.thumbs.push(t.toDataURL('image/jpeg', 0.8)); }
+      if (opts.thumbs) { const t = document.createElement('canvas'), z = opts.thumbSize || 300; t.width = t.height = z; t.getContext('2d').drawImage(canvas, 0, 0, z, z); opts.thumbs.push(t.toDataURL('image/jpeg', 0.8)); }
     }
     say('Finition du fichier…', 1);
     const blob = pdf.output('blob');
@@ -5491,6 +5500,7 @@ async function recapMakeBook(opts = {}) {
 }
 // The SVG of a page, ready for its picture: the styles written on each element (as for the video)
 function bookPrep(root) {
+  keepLines(root.querySelectorAll('*'));
   root.querySelectorAll('svg').forEach(svg => {
     const vb = svg.viewBox?.baseVal, k = vb && vb.width && svg.clientWidth ? vb.width / svg.clientWidth : 1;
     svg.querySelectorAll('*').forEach(n => {
