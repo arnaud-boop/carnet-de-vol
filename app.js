@@ -20,6 +20,22 @@ const CARNETS = {
   arnaud: { label: 'Arnaud', of: 'd\'Arnaud', file: 'arnaud.json', cache: 'carnet_cache_arnaud', inOther: 'Papa' }
 };
 let carnet = 'liv';
+
+// ─── Demo mode (index.html?demo=1): the example logbooks of demo/, a fictional family (Thomas and his daughter Léa).
+// Nothing is saved: GitHub is never called (ghFetch reads demo/ and keeps changes in this page only), and the
+// browser's own memory is replaced by this page's for the site's keys, so the real logbooks of the device are never
+// read or touched. The mystery achievements stay hidden. ───
+const DEMO = /[?&]demo=1(&|$)/.test(location.search);
+const CARNET_SLUG = DEMO ? { liv: 'lea', arnaud: 'thomas' } : { liv: 'liv', arnaud: 'arnaud' };
+if (DEMO) {
+  Object.assign(CARNETS.liv, { label: 'Léa', of: 'de Léa', inOther: 'Léa' });
+  Object.assign(CARNETS.arnaud, { label: 'Thomas', of: 'de Thomas' });
+  const mem = new Map(), S = Storage.prototype, get = S.getItem, set = S.setItem, rem = S.removeItem;
+  const ours = (st, k) => st === window.localStorage && /^carnet_/.test(k) && k !== 'carnet_theme';
+  S.getItem = function (k) { return ours(this, k) ? (mem.has(k) ? mem.get(k) : null) : get.call(this, k); };
+  S.setItem = function (k, v) { if (ours(this, k)) mem.set(k, String(v)); else set.call(this, k, v); };
+  S.removeItem = function (k) { if (ours(this, k)) mem.delete(k); else rem.call(this, k); };
+}
 const dataFile = () => CARNETS[carnet].file;
 const otherCarnet = () => (carnet === 'liv' ? 'arnaud' : 'liv');
 
@@ -430,6 +446,7 @@ function ghUrl(path) {
 const refQuery = () => `?ref=${encodeURIComponent(cfg.branch)}`;
 
 async function ghFetch(url, opts = {}, raw = false) {
+  if (DEMO) return demoFetch(url, opts, raw);
   const headers = {
     'Authorization': `Bearer ${cfg.token}`,
     'Accept': raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
@@ -448,6 +465,33 @@ async function ghFetch(url, opts = {}, raw = false) {
     422: 'Les données ont changé sur un autre appareil.'
   }[r.status] || `GitHub a répondu avec une erreur (${r.status}).`;
   throw new StoreError(msg, r.status);
+}
+
+// The demo's GitHub: reads the files of demo/ on the site; a change (PUT, DELETE) stays in this page only
+const demoFiles = new Map();   // path -> base64 content, or null once deleted
+async function demoFetch(url, opts, raw) {
+  const m = url.match(/\/contents\/([^?]*)/), path = m ? decodeURIComponent(m[1]) : '';
+  const method = (opts.method || 'GET').toUpperCase();
+  const json = o => new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const missing = () => new StoreError('Dépôt ou fichier introuvable, ou clé sans accès à ce dépôt.', 404);
+  if (!m) return json({});   // the repository itself
+  if (method === 'PUT') { demoFiles.set(path, JSON.parse(opts.body).content); return json({ content: { sha: 'demo-' + Date.now(), path } }); }
+  if (method === 'DELETE') { demoFiles.set(path, null); return json({}); }
+  if (demoFiles.has(path)) {
+    const b64 = demoFiles.get(path);
+    if (b64 == null) throw missing();
+    if (raw) return new Response(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+    return json({ content: b64, encoding: 'base64', sha: 'demo', path });
+  }
+  const r = await fetch('demo/' + path, { cache: 'no-cache' }).catch(() => null);
+  if (!r || !r.ok) {
+    if (/^(photos|traces|videos|music|recaps)(\/|$)/.test(path) && !/\.[a-z0-9]+$/i.test(path)) return json([]);   // an empty folder
+    throw missing();
+  }
+  if (raw) return r;
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return json({ content: btoa(bin), encoding: 'base64', sha: 'demo', path });
 }
 
 // GitHub rejects parallel writes to one branch, so every read of the data
@@ -587,6 +631,7 @@ function readCache() {
   try { return JSON.parse(localStorage.getItem(CARNETS[carnet].cache) || 'null'); } catch (e) { return null; }
 }
 function readCfg() {
+  if (DEMO) return { owner: 'demo', repo: 'demo', token: 'demo', branch: 'main' };
   try {
     const c = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
     return (c && c.owner && c.repo && c.token) ? { branch: 'main', ...c } : null;
@@ -596,7 +641,7 @@ function readCfg() {
 function setStatus(kind, text) {
   const el = $('sync-status');
   el.className = kind;
-  const label = text || { ok: 'Synchronisé', busy: 'En cours…', error: 'Erreur' }[kind] || '';
+  const label = text || { ok: DEMO ? 'Démo, rien n\'est enregistré' : 'Synchronisé', busy: 'En cours…', error: 'Erreur' }[kind] || '';
   el.querySelector('span').textContent = kind === 'error' ? 'Non synchronisé' : label;
   el.title = label;
 }
@@ -747,11 +792,12 @@ const VIEW_SLUG = { passport: 'passeport', journal: 'journal', map: 'carte', fli
 const SLUG_VIEW = Object.fromEntries(Object.entries(VIEW_SLUG).map(([v, sl]) => [sl, v]));
 function hashRoute() {
   const [c, v] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('/');
-  return { carnet: CARNETS[c] ? c : null, view: SLUG_VIEW[v] || null };
+  const name = Object.keys(CARNET_SLUG).find(k => CARNET_SLUG[k] === c);
+  return { carnet: name || null, view: SLUG_VIEW[v] || null };
 }
 const currentView = () => (document.querySelector('.view.active')?.id || 'view-passport').slice(5);
 function setRoute(push) {
-  const h = `#${carnet}/${VIEW_SLUG[currentView()]}`;
+  const h = `#${CARNET_SLUG[carnet]}/${VIEW_SLUG[currentView()]}`;
   if (location.hash === h && !history.state?.layer) return;
   const url = location.pathname + location.search + h;
   try {
@@ -3503,7 +3549,7 @@ function progression() {
   steps.push({ kind: 'abc', icon: '🔤', title: 'Alphabet', text: `${letters.size} lettres sur 26${letters.size >= 20 && letters.size < 26 ? `, il manque : ${alphabet.filter(a => !a.done).map(a => a.L).join(', ')}` : ''}`, pct: letters.size / 26 });
   steps.sort((a, b) => b.pct - a.pct);
 
-  const mysteries = pgMysteries(ordered);
+  const mysteries = DEMO ? [] : pgMysteries(ordered);   // never shown in the demo, which anyone can open
   mysteries.filter(m => m.done).forEach(m => addBadge(m.f, { icon: m.icon, title: m.name, sub: m.rule, kind: 'mystery' }));
   return { tracks, locked, hist, value, fams, rose, points, fracPoints, rankIdx, coins, alphabet, letters: letters.size, ultimate, trophies, collections, steps, badges, nLoose, mysteries, ordered };
 }
@@ -4279,7 +4325,7 @@ function renderAlbum(Y) {
   body.innerHTML = `<div class="al">
     ${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
     ${early ? `<p class="al-early">🎁 Le récap ${Y} apparaîtra le 1er décembre. D'ici là, ajoute les photos de chaque voyage à ton retour : elles t'y attendront.</p>` : ''}
-    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. Celles d'un voyage fait ensemble vont aussi dans le récap ${carnet === 'liv' ? 'de Papa' : 'de Liv'}. Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
+    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. Celles d'un voyage fait ensemble vont aussi dans le récap ${carnet === 'liv' ? 'de Papa' : CARNETS.liv.of}. Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
     <div class="al-music">🎵 Musique du récap : <b>${esc(album.music?.[carnet]?.name || 'aucune')}</b>
       <label class="btn btn-ghost btn-sm al-add">${album.music?.[carnet] ? 'Changer' : 'Choisir un fichier'}<input type="file" accept="audio/*" hidden data-al-music></label>
@@ -5647,7 +5693,7 @@ async function recapFor(Y) {
 // After each loading: freeze the recaps whose 15 January has come (each logbook when it is opened)
 let freezing = false;
 async function recapFreezeDue() {
-  if (freezing || !cfg) return;
+  if (freezing || !cfg || DEMO) return;
   freezing = true;
   const who = carnet;
   try {
@@ -6044,7 +6090,7 @@ function openModal(id) {
   $('bp-wrap').hidden = !!f;
   $('also-other').checked = false;
   $('also-other-label').textContent = `Ajouter aussi au carnet ${CARNETS[otherCarnet()].of}`;
-  $('co-travelers').placeholder = carnet === 'liv' ? 'ex. Papa, Maman' : 'ex. Liv';
+  $('co-travelers').placeholder = carnet === 'liv' ? 'ex. Papa, Maman' : `ex. ${CARNETS.liv.label}`;
   $('flight-id').value = f ? f.id : '';
   if (f) {
     $('from-input').value = airportLabel(f.from); $('from-code').value = f.from;
@@ -7448,15 +7494,34 @@ document.addEventListener('click', e => {
 });
 window.addEventListener('hashchange', applyRoute);   // an address typed or pasted by hand
 
+// The demo's names in the page, its banner, and no "disconnect" in the menu
+function demoUI() {
+  document.body.classList.add('demo');
+  document.querySelectorAll('[data-carnet]').forEach(b => {
+    const c = CARNETS[b.dataset.carnet];
+    if (b.classList.contains('who-card')) {
+      b.querySelector('.who-initial').textContent = c.label[0];
+      b.querySelector('b').textContent = c.label;
+      b.querySelector('b + span').textContent = `Carnet ${c.of}`;
+    } else b.textContent = c.label;
+  });
+  $('also-other-label').textContent = `Ajouter aussi au carnet ${CARNETS[otherCarnet()].of}`;
+  const bar = document.createElement('div');
+  bar.id = 'demo-bar';
+  bar.innerHTML = '<span><b>Mode démo</b> · Les carnets d\'exemple de Thomas et Léa, une famille inventée. Rien n\'est enregistré : tout s\'efface en quittant la page.</span> <a href="./">Quitter la démo</a>';
+  document.body.prepend(bar);
+}
+
 async function init() {
   updateThemeButton();
-  carnet = hashCarnet() || storedCarnet() || 'liv';
+  carnet = hashCarnet() || storedCarnet() || (DEMO ? 'arnaud' : 'liv');
+  if (DEMO) demoUI();
   if (hashCarnet()) { try { localStorage.setItem(CARNET_KEY, carnet); } catch (e) {} }
   cfg = readCfg();
   if (!cfg) { showSetup(); return; }
   showApp();
   showView(hashRoute().view || 'passport', false);
-  if (!hashCarnet() && !storedCarnet()) openWhoModal();
+  if (!DEMO && !hashCarnet() && !storedCarnet()) openWhoModal();
   const cached = readCache();
   if (cached?.doc) {
     try { applyDoc(cached.doc); dataSha = cached.sha || null; renderAll(); } catch (e) {}

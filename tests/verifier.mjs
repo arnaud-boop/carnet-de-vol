@@ -52,6 +52,12 @@ console.log('Format des données');
   for (const e of errors) fail(e);
   if (!errors.length) ok(`format correct (${Object.entries(counts).map(([k, v]) => `${k} : ${v}`).join(', ')})`);
 }
+{
+  // The example logbooks of the demo mode (demo/), public: same format, and nothing private
+  const { errors, counts } = verifierDonnees(join(SITE, 'demo'));
+  for (const e of errors) fail('démo : ' + e);
+  if (!errors.length) ok(`carnets de la démo au bon format (${Object.entries(counts).map(([k, v]) => `${k} : ${v}`).join(', ')})`);
+}
 
 // 2. A copy of the data, the test server and a hidden Chrome
 const tmp = mkdtempSync(join(tmpdir(), 'carnet-test-'));

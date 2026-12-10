@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.11).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.13).
 
 ---
 
@@ -77,6 +77,7 @@ Rien à faire pour :
 | `icon.svg`, `icon-32.png`, `icon-192.png`, `apple-touch-icon.png` | Le Spitfire, pour l'onglet et l'écran d'accueil |
 | `manifest.webmanifest`, `sw.js` | L'application installable (Android) : sa description (nom, icônes, plein écran) et son démarrage hors ligne (section 7) |
 | `icon-512.png`, `icon-maskable-512.png`, `icon-maskable.svg` | Icônes de l'application ; la version « maskable » laisse une marge pour les formes d'icônes d'Android |
+| `demo/` | Le mode démo : les carnets d'exemple d'une famille inventée (Thomas et Léa), et `fabriquer.mjs` qui les fabrique (section 7) |
 | `lib/` | Copies locales des bibliothèques et des polices, avec leurs versions et licences (`lib/README.md`) |
 | `tests/verifier.mjs` | Test automatique (section 9) |
 | `tests/donnees.mjs` | Vérification du format des données, lancée par le test ou seule (section 9) |
@@ -214,6 +215,25 @@ publier, rien à payer, et les mises à jour arrivent seules, comme pour le site
   En dernier recours, sur le téléphone : désinstaller l'application, puis la
   réinstaller depuis Chrome.
 
+
+### Le mode démo (`?demo=1`)
+
+L'adresse du site suivie de `?demo=1` ouvre les carnets d'exemple d'une famille
+inventée, Thomas et sa fille Léa, sans clé. Tout marche (ajouter un vol, le récap,
+la vidéo, le livre), mais **rien n'est enregistré** :
+- `ghFetch` ne contacte jamais GitHub : il lit les fichiers de `demo/` sur le site,
+  et garde les modifications dans la page (`demoFetch`) ; elles disparaissent en
+  la quittant ;
+- la mémoire du navigateur est remplacée, pour les clés du site (`carnet_…`), par
+  celle de la page : la démo ne lit ni ne modifie jamais les vrais carnets, la clé
+  ou les réglages de l'appareil (sauf le thème clair ou sombre) ;
+- les succès mystères n'apparaissent pas, puisque n'importe qui peut ouvrir la démo ;
+- l'adresse montre `#thomas/…` et `#lea/…`, et le menu n'a pas « Déconnecter ».
+
+Pour changer les carnets d'exemple : modifier `demo/fabriquer.mjs` (vols, voyages,
+historique), puis `node demo/fabriquer.mjs`. Le test vérifie leur format. Tout y
+est inventé : n'y mettre aucune vraie donnée, le dépôt du site est peut-être public.
+
 ## 8. Architecture du code (`app.js`)
 
 Le fichier est découpé en sections, chacune annoncée par un grand bandeau de
@@ -344,6 +364,8 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : mode démo (`?demo=1`) avec les carnets d'une famille inventée ;
+  rien n'est enregistré, les vrais carnets de l'appareil ne sont jamais touchés.
 - 10/12/2026 : le site s'installe comme une application sur Android (Chrome,
   « Installer l'application ») et démarre hors ligne.
 - 10/12/2026 : l'album s'ouvre toute l'année sur l'année en cours ; le récap reste

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-10.12">
+  <meta name="app-version" content="2026-12-10.13">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -647,6 +647,11 @@
     .bk-back .bk-kicker{color:#E3C58C;opacity:.8;}
     /* Album */
     .al-intro{font-size:13px;margin:0 0 8px;}
+    /* Demo mode (?demo=1) */
+    #demo-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;padding:8px max(16px,env(safe-area-inset-left,0px));background:var(--passport);color:#FBEBD5;font-size:13px;text-align:center;}
+    #demo-bar b{color:var(--gold);}
+    #demo-bar a{color:#fff;font-weight:600;white-space:nowrap;}
+    body.demo .demo-hide{display:none;}
     .al-years{margin:0 0 10px;}
     .al-early{font-size:13px;margin:0 0 8px;padding:8px 10px;border-radius:10px;background:var(--accent-bg);}
     .al-roles{font-size:13px;margin-bottom:10px;}
@@ -1250,7 +1255,7 @@
       <button onclick="menuDo(exportData)">Exporter ce carnet en JSON</button>
       <button onclick="menuDo(pickImport)">Importer un fichier (JSON ou Excel)</button>
       <hr>
-      <button class="danger" onclick="menuDo(disconnect)">Déconnecter cet appareil</button>
+      <button class="danger demo-hide" onclick="menuDo(disconnect)">Déconnecter cet appareil</button>
     </div>
     <input type="file" id="import-file" accept=".json,.xlsx,.xls" hidden onchange="handleImport(this)">
   </div>
@@ -1569,8 +1574,9 @@
 // a new address is never in a cache (browser or GitHub servers), so the new page always arrives.
 (function () {
   var v = document.querySelector('meta[name="app-version"]').content;
+  var demo = /[?&]demo=1(&|$)/.test(location.search) ? 'demo=1' : '';
   if (/[?&]v=/.test(location.search)) {
-    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+    try { history.replaceState(null, '', location.pathname + (demo ? '?' + demo : '') + location.hash); } catch (e) {}
   }
   ['airports.js', 'world.js', 'app.js'].forEach(function (f) {
     var s = document.createElement('script');
@@ -1585,7 +1591,7 @@
       if (!t || t === v) return;
       var key = 'carnet_reload_' + t;
       try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch (e) { return; }
-      location.replace(location.pathname + '?v=' + encodeURIComponent(t) + location.hash);
+      location.replace(location.pathname + '?v=' + encodeURIComponent(t) + (demo ? '&' + demo : '') + location.hash);
     })
     .catch(function () {});
   // The installed app (Android): starts offline too (sw.js)
