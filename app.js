@@ -609,6 +609,7 @@ async function reloadData(silent) {
     $('banner').hidden = true;
     setStatus('ok');
     renderAll();
+    setTimeout(() => recapFreezeDue(), 1500);
     if (silent !== true) showToast('Données à jour.');
     return true;
   } catch (e) {
@@ -4454,8 +4455,7 @@ function recapData(Y) {
     airlines: count(yf, f => f.airline), types: count(yf, f => f.aircraftType), longest, night, people, trips, earned, profile,
     rank: P.ultimate ? 5 : P.rankIdx, rankName: RANK_NAMES()[P.ultimate ? 5 : P.rankIdx], who: CARNETS[carnet].label,
     // From the album: the chosen photos and videos of each trip, and the background photos of the first and last screens
-    chapters: yearTrips(Y).map(t => ({ title: t.title, start: t.start, end: t.end, countries: t.countries, items: tripItems(t).filter(isPicked) })).filter(c => c.items.length),
-    bgIntro: album.items.find(x => x.role?.[carnet] === 'intro'), bgOutro: album.items.find(x => x.role?.[carnet] === 'outro'),
+    ...recapAlbumPart(Y),
     compare: recapCompare(Y, yf.length, km, countries.length, visited),
     records: recapRecords(ys, yf, P),
     next: recapNext(+Y, P)
@@ -4765,9 +4765,9 @@ function recapSlides(R) {
 let RC = null;
 async function openRecap(Y = lastRecapYear()) {
   if (!albumLoaded) { try { await loadAlbum(); } catch (e) { /* the recap works without photos */ } }
-  const R = recapData(Y);
+  const R = await recapFor(Y);
   if (!R.n) { showToast(`Aucun vol en ${Y} pour l'instant.`); return; }
-  recapKeepRank(R);
+  if (!R.frozen) recapKeepRank(R);
   const slides = recapSlides(R);
   let el = $('recap');
   if (!el) {
@@ -5582,6 +5582,75 @@ document.addEventListener('keydown', e => {
 });
 
 // The way in: a banner on the passport, for the years that have a recap
+// The photos of a recap, from the album (they stay free to change, even in a frozen recap)
+function recapAlbumPart(Y) {
+  return {
+    chapters: yearTrips(Y).map(t => ({ title: t.title, start: t.start, end: t.end, countries: t.countries, items: tripItems(t).filter(isPicked) })).filter(c => c.items.length),
+    bgIntro: album.items.find(x => x.role?.[carnet] === 'intro'), bgOutro: album.items.find(x => x.role?.[carnet] === 'outro')
+  };
+}
+
+// ─── Frozen recaps: from 15 January, the recap of the year before is kept as it was ───
+// recaps/<year>-<logbook>.json in the data repository holds every figure and text of the recap (flights, map, comparison,
+// records, next year, rank). The recap, its video and its book are then made from it, whatever changes in the code or
+// the data later. Only the photos still come from the album. To make a frozen recap again: delete its file.
+const RECAP_FREEZE_DAY = '01-15';
+const recapFile = (Y, who = carnet) => `recaps/${Y}-${who}.json`;
+const frozenRecaps = {};   // 'logbook|year' -> the snapshot, or null when there is none
+// The snapshot of a recap: plain data only
+function recapSnapshot(R) {
+  const fl = f => ({ id: f.id, date: f.date, from: f.from, to: f.to, airline: f.airline || '', flightNumber: f.flightNumber || '', aircraftType: f.aircraftType || '',
+    departureTime: f.departureTime || '', arrivalTime: f.arrivalTime || '', schedDep: f.schedDep || '', distKm: f.distKm || getDistance(f.from, f.to), durationMin: durMinutes(f) });
+  return {
+    schema: 1, frozen: todayISO(), carnet, Y: R.Y, who: R.who, rank: R.rank, rankName: R.rankName,
+    n: R.n, km: R.km, mins: R.mins, home: R.home, countries: R.countries,
+    dests: R.dests, destCodes: Object.fromEntries(R.dests.map(([c]) => [c, R.destCode(c)])),
+    newCountries: R.newCountries, newAirports: R.newAirports, newAirlines: R.newAirlines, newTypes: R.newTypes,
+    airlines: R.airlines, types: R.types, people: R.people, trips: R.trips, profile: R.profile,
+    earned: R.earned.map(b => ({ icon: b.icon, title: b.title, date: b.f?.date || '' })),
+    compare: R.compare, records: R.records, next: R.next,
+    flights: R.flights.map(fl), longest: fl(R.longest)
+  };
+}
+function recapFromSnapshot(snap) {
+  return { ...snap, destCode: c => snap.destCodes?.[c], ...recapAlbumPart(snap.Y) };
+}
+// The frozen recap of a year: the snapshot, null when there is none, undefined when it could not be read
+async function frozenRecap(Y) {
+  if (Y >= +todayISO().slice(0, 4)) return null;
+  const k = `${carnet}|${Y}`;
+  if (!(k in frozenRecaps)) {
+    try { frozenRecaps[k] = (await readDataFile(recapFile(Y))).doc || null; } catch (e) { return undefined; }
+  }
+  return frozenRecaps[k];
+}
+async function recapFor(Y) {
+  const snap = await frozenRecap(Y);
+  return snap ? recapFromSnapshot(snap) : recapData(Y);
+}
+// After each loading: freeze the recaps whose 15 January has come (each logbook when it is opened)
+let freezing = false;
+async function recapFreezeDue() {
+  if (freezing || !cfg) return;
+  freezing = true;
+  const who = carnet;
+  try {
+    const t = todayISO(), y = +t.slice(0, 4);
+    for (const Y of recapYears()) {
+      if (Y >= y || t < `${Y + 1}-${RECAP_FREEZE_DAY}` || !flights.some(f => f.date.startsWith(String(Y)))) continue;
+      if ((await frozenRecap(Y)) !== null) continue;   // already frozen, or not readable now: next time
+      if (!albumLoaded) await loadAlbum();
+      if (carnet !== who) return;
+      const R = recapData(Y);
+      const kept = album.ranks?.[String(Y)]?.[carnet];
+      if (kept != null) { R.rank = kept; R.rankName = RANK_NAMES()[kept]; }
+      const snap = recapSnapshot(R);
+      await queue(() => putFile(recapFile(Y, who), utf8ToB64(JSON.stringify(snap, null, 2) + '\n'), `Récap ${Y} figé (${CARNETS[who].label})`));
+      frozenRecaps[`${who}|${Y}`] = snap;
+    }
+  } catch (e) { /* tried again at the next opening */ } finally { freezing = false; }
+}
+
 // The rank shown in a recap is the one at the end of its year: kept in album.json while the year runs,
 // so a later rank does not change an old recap
 function recapKeepRank(R) {
@@ -7096,14 +7165,14 @@ async function exportBackup() {
         else if (x.type === 'dir') await listDir(x.path);
       }
     };
-    for (const dir of ['photos', 'traces', 'videos', 'music']) await listDir(dir);
+    for (const dir of ['photos', 'traces', 'videos', 'music', 'recaps']) await listDir(dir);
     for (let i = 0; i < files.length; i++) {
       setStatus('busy', `Sauvegarde : fichier ${i + 1} sur ${files.length}…`);
       const r = await ghFetch(ghUrl(files[i].path) + refQuery(), {}, true);
       repo.file(files[i].path, await r.arrayBuffer());
     }
     const nOf = re => files.filter(x => re.test(x.path)).length;
-    const nPhotos = nOf(/^photos\/(?!album\/)/), nAlbum = nOf(/^photos\/album\//), nTraces = nOf(/^traces\//), nVideos = nOf(/^videos\//), nMusic = nOf(/^music\//);
+    const nPhotos = nOf(/^photos\/(?!album\/)/), nAlbum = nOf(/^photos\/album\//), nTraces = nOf(/^traces\//), nVideos = nOf(/^videos\//), nMusic = nOf(/^music\//), nRecaps = nOf(/^recaps\//);
     setStatus('busy', 'Sauvegarde : fichier Excel…');
     const wb = XLSX.utils.book_new();
     for (const [name, doc] of Object.entries(docs)) addSheets(wb, withDoc(name, doc, logbookSheets), CARNETS[name].label + ' - ');
@@ -7122,6 +7191,7 @@ async function exportBackup() {
       `- photos : ${nPhotos} photo(s) des vols et des avions`,
       `- traces : ${nTraces} trajet(s) réel(s) Flightradar24`,
       `- album.json, photos/album, videos, music : l'album des récaps, ${nAlbum} photo(s), ${nVideos} vidéo(s), ${nMusic} musique(s)`,
+      `- recaps : ${nRecaps} récap(s) figé(s) le 15 janvier de l'année suivante`,
       '',
       'Pour tout restaurer : copier le contenu du dossier depot-de-donnees dans un dépôt GitHub privé,',
       'puis connecter le site à ce dépôt. Pour un seul carnet : menu ☰, « Importer un fichier », avec le fichier JSON.',

@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.8).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.9).
 
 ---
 
@@ -36,6 +36,11 @@ Rien à faire pour :
 - **le passage d'une année à l'autre** :
   - le récap de l'année en cours apparaît le 1er décembre (`recapYears()`) ;
   - les récaps des années passées restent accessibles sous « Récaps précédents » ;
+  - **à partir du 15 janvier**, le récap de l'année écoulée est figé : à la première
+    ouverture de chaque carnet après cette date, le site enregistre tous ses chiffres
+    et textes dans `recaps/<année>-<carnet>.json`. Ensuite ce récap, sa vidéo et son
+    livre ne changent plus, quoi qu'il arrive au code ou aux données ; seules les
+    photos viennent encore de l'album ;
   - les « années de suite », les décennies, les dates estimées des rangs et
     « Et en 2027 ? » avancent avec la date du jour ;
 - la mise à jour des téléphones : à chaque visite, la page compare sa version à
@@ -47,7 +52,8 @@ Rien à faire pour :
 |---|---|---|
 | À chaque nouvelle version du code | Changer le numéro de version aux deux endroits (`index.html`, balise `app-version`, et `version.txt`), lancer le test (section 9), puis pousser | Sinon les téléphones gardent l'ancienne version |
 | En décembre, chaque année | Ouvrir le récap de l'année dans les deux carnets | Le rang affiché dans un récap est enregistré quand on l'ouvre pendant l'année (`album.ranks`). Sans cela, un vieux récap montrera le rang du moment |
-| En janvier, chaque année | Exporter la vidéo (« Créer la vidéo ») et le livre (« Créer le livre ») de l'année écoulée, et les ranger avec les sauvegardes | Un MP4 et un PDF se liront encore dans 20 ans, quoi qu'il arrive au site |
+| Après le 15 janvier, chaque année | Ouvrir une fois chaque carnet (Liv et Arnaud) : le récap de l'année écoulée se fige. Puis exporter la vidéo (« Créer la vidéo ») et le livre (« Créer le livre ») et les ranger avec les sauvegardes | Le récap ne bougera plus ; un MP4 et un PDF se liront encore dans 20 ans |
+| Pour refaire un récap figé (après la correction d'un vieux vol, par exemple) | Supprimer son fichier `recaps/<année>-<carnet>.json` dans le dépôt de données, puis rouvrir le carnet | Le récap se recalcule et se fige de nouveau |
 | Chaque mois | Faire « Pull » sur `carnet-de-vol-data` dans GitHub Desktop | La copie du Mac est une sauvegarde complète ; elle doit être à jour |
 | Chaque année, ou quand l'actualité aérienne change | Relire les listes de référence (section 6) | Elles sont écrites dans le code et vieillissent |
 | Si un appareil est perdu | Supprimer la clé d'accès sur GitHub (Settings > Developer settings > Personal access tokens), en créer une nouvelle, la coller sur les autres appareils | La clé n'expire pas |
@@ -80,6 +86,7 @@ Rien à faire pour :
 | `photos/` | Photos des vols et des avions ; `photos/album/` : photos des récaps |
 | `videos/`, `music/` | Vidéos courtes et musiques des récaps |
 | `traces/` | Trajets réels des vols (Flightradar24) |
+| `recaps/` | Récaps figés le 15 janvier de l'année suivante (`2026-arnaud.json`, `2026-liv.json`…) |
 | `outils/` | Scripts Python d'import (voir `outils/README.md`) et `fake_github.py`, le serveur de test |
 | `outils/presentation/` | Fabrication de la vidéo de présentation du site (voir son README) |
 
@@ -129,6 +136,15 @@ Les fichiers sont du JSON lisible. Le code qui les lit est dans `app.js`, sectio
 - `trip.keys` : les vols du voyage (`date|de|à`) ; une photo apparaît dans l'autre carnet quand il a un de ces vols ;
 - `pick` : `false` si l'élément est retiré du récap de ce carnet ; `role` : `intro` ou `outro` (fond de l'écran d'ouverture ou de fin) ;
 - `music` : `{ path, name, type }` par carnet ; `ranks` : le rang de fin d'année gardé pour chaque récap.
+
+### Un récap figé (`recaps/<année>-<carnet>.json`)
+
+Toutes les valeurs du récap, en données simples : `frozen` (date), `Y`, `carnet`,
+`who`, `rank`, `rankName`, `n`, `km`, `mins`, `home`, `countries`, `dests`,
+`destCodes`, `newCountries`, `newAirports`, `newAirlines`, `newTypes`, `airlines`,
+`types`, `people`, `trips`, `profile`, `earned`, `compare`, `records`, `next`,
+`flights` (les vols de l'année, réduits aux champs utiles, avec leur durée) et
+`longest`. Code : `recapSnapshot()`, `recapFromSnapshot()`, `recapFreezeDue()`.
 
 ### Dans le navigateur (`localStorage`)
 
@@ -268,7 +284,6 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 | Point | Piste |
 |---|---|
 | La sauvegarde mensuelle dépend de l'app Claude | Une tâche planifiée de macOS (launchd) qui fait le même ZIP |
-| Un ancien récap se recalcule avec les données et le code du moment | Figer chaque récap en janvier (chiffres, rang, textes) dans le dépôt de données |
 | Le format des données n'est vérifié que par le code qui le lit | Ajouter une vérification du format au test automatique |
 | La recherche de vols et d'avions dépend de services gratuits | Rien d'obligatoire : la saisie manuelle marche toujours |
 
@@ -282,5 +297,7 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : chaque récap est figé le 15 janvier de l'année suivante (`recaps/`),
+  les photos restent modifiables.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).
