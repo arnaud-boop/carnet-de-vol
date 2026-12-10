@@ -54,7 +54,8 @@ Rien à faire pour :
 | En décembre, chaque année | Ouvrir le récap de l'année dans les deux carnets | Le rang affiché dans un récap est enregistré quand on l'ouvre pendant l'année (`album.ranks`). Sans cela, un vieux récap montrera le rang du moment |
 | Après le 15 janvier, chaque année | Ouvrir une fois chaque carnet (Liv et Arnaud) : le récap de l'année écoulée se fige. Puis exporter la vidéo (« Créer la vidéo ») et le livre (« Créer le livre ») et les ranger avec les sauvegardes | Le récap ne bougera plus ; un MP4 et un PDF se liront encore dans 20 ans |
 | Pour refaire un récap figé (après la correction d'un vieux vol, par exemple) | Supprimer son fichier `recaps/<année>-<carnet>.json` dans le dépôt de données, puis rouvrir le carnet | Le récap se recalcule et se fige de nouveau |
-| Chaque mois | Faire « Pull » sur `carnet-de-vol-data` dans GitHub Desktop | La copie du Mac est une sauvegarde complète ; elle doit être à jour |
+| Chaque mois | Rien : la sauvegarde se fait seule (section 11). Une notification du Mac la confirme ; en cas d'échec, elle dit pourquoi | Une sauvegarde par mois dans Google Drive, sans Claude |
+| Chaque mois (conseillé) | Faire « Pull » sur `carnet-de-vol-data` dans GitHub Desktop | La copie du Mac est une deuxième sauvegarde complète |
 | Chaque année, ou quand l'actualité aérienne change | Relire les listes de référence (section 6) | Elles sont écrites dans le code et vieillissent |
 | Si un appareil est perdu | Supprimer la clé d'accès sur GitHub (Settings > Developer settings > Personal access tokens), en créer une nouvelle, la coller sur les autres appareils | La clé n'expire pas |
 
@@ -254,9 +255,16 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 
 - **Copie complète** : la copie du dépôt de données sur le Mac (après un Pull),
   ou sur GitHub, « Code » puis « Download ZIP » sur la page du dépôt privé.
-- **Sauvegarde mensuelle** : une tâche planifiée de l'app Claude dépose un ZIP
-  du dépôt de données dans le Google Drive personnel (`Sauvegardes/Carnet de vol`).
-  Elle dépend de l'app Claude (voir section 13).
+- **Sauvegarde mensuelle, automatique** : le Mac télécharge le dépôt de données
+  depuis GitHub et le range en ZIP dans le Google Drive personnel, dossier
+  `Le Grand Cirque/Sauvegardes/`. Une fois par mois, le premier jour où le Mac est
+  allumé. Il garde les 6 dernières, plus celle de janvier de chaque année. Elle
+  passe par macOS (launchd), pas par Claude. Elle utilise sa propre clé GitHub,
+  en lecture seule, rangée dans le trousseau du Mac (« Le Grand Cirque - GitHub »).
+  Installation, journal et arrêt : `outils/sauvegarde/README.md` dans le dépôt de
+  données. Sur un nouveau Mac : refaire l'installation décrite dans ce README.
+- **Le même dossier Google Drive** range aussi les vidéos et les livres des récaps
+  (`Le Grand Cirque/Récaps/`) et la vidéo de présentation (`Le Grand Cirque/Présentation/`).
 - **Depuis le site** : menu, « Sauvegarde complète (ZIP) » : les carnets, l'album
   des récaps (`album.json`), toutes les photos (y compris `photos/album/`), les
   vidéos, les musiques, les trajets, et une copie lisible en Excel.
@@ -283,7 +291,6 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 
 | Point | Piste |
 |---|---|
-| La sauvegarde mensuelle dépend de l'app Claude | Une tâche planifiée de macOS (launchd) qui fait le même ZIP |
 | Le format des données n'est vérifié que par le code qui le lit | Ajouter une vérification du format au test automatique |
 | La recherche de vols et d'avions dépend de services gratuits | Rien d'obligatoire : la saisie manuelle marche toujours |
 
@@ -297,6 +304,8 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : sauvegarde mensuelle faite par macOS (launchd) et non plus par
+  l'app Claude ; Google Drive rangé sous `Le Grand Cirque/`.
 - 10/12/2026 : chaque récap est figé le 15 janvier de l'année suivante (`recaps/`),
   les photos restent modifiables.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
