@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.6).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.7).
 
 ---
 
@@ -64,6 +64,7 @@ Rien à faire pour :
 | `world.js` | Contours des pays (Natural Earth, domaine public), pour les petites cartes |
 | `version.txt` | Numéro de version, identique à celui d'`index.html` |
 | `icon.svg`, `icon-32.png`, `icon-192.png`, `apple-touch-icon.png` | Le Spitfire, pour l'onglet et l'écran d'accueil |
+| `lib/` | Copies locales des bibliothèques et des polices, avec leurs versions et licences (`lib/README.md`) |
 | `tests/verifier.mjs` | Test automatique (section 9) |
 | `README.md` | Présentation courte |
 | `MAINTENANCE.md` | Ce guide |
@@ -157,18 +158,16 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | Service | Sert à | Si ça casse | Remplacement |
 |---|---|---|---|
 | **GitHub** (API et Pages) | Héberger le site, stocker les données | Le site ne marche plus | Le site est statique : n'importe quel hébergeur de pages (Netlify, Cloudflare Pages, un serveur web). Les données sont des fichiers : il faudrait adapter les fonctions `ghFetch`, `readDataFile`, `putFile` (section « GITHUB STORE ») à un autre stockage |
-| MapLibre (cdnjs) | La carte interactive | Onglet Carte vide | Copier le fichier dans le dépôt (prévu), ou une autre version |
-| Chart.js (cdnjs) | Graphiques des statistiques | Graphiques absents | Idem |
-| Google Fonts | Polices (Fraunces, Inter, IBM Plex Mono) | Polices de remplacement du système | Copier les polices dans le dépôt (prévu) |
-| html-to-image, mp4-muxer (jsDelivr), jsPDF (cdnjs) | Vidéo et livre du récap | « Créer la vidéo » / « Créer le livre » échouent | Copier dans le dépôt (prévu) |
-| SheetJS, JSZip (cdnjs), ZXing (jsDelivr) | Import et export Excel, sauvegarde ZIP, lecture des cartes d'embarquement | Ces fonctions seules | Copier dans le dépôt (prévu) |
+| Bibliothèques : MapLibre (carte), Chart.js (graphiques), SheetJS (Excel), JSZip (ZIP), ZXing (cartes d'embarquement), html-to-image, mp4-muxer, jsPDF (vidéo et livre), et les polices | **Copiées dans `lib/`** : le site ne les cherche plus sur Internet | Rien ne casse si leurs serveurs disparaissent | Pour une nouvelle version : remplacer le fichier dans `lib/` et lancer le test |
 | adsbdb.com | Trajet depuis un numéro de vol ; type d'avion depuis l'immatriculation | Saisie manuelle | Un autre service de données de vol, ou rien |
 | Planespotters, Wikimedia Commons, Wikidata | Photos d'avions dans la fiche d'un vol | Pas de photo, ou la tienne | Rien d'obligatoire |
 | timeapi.io | Fuseau horaire d'un aéroport inconnu | Durée à saisir à la main | Un autre service, ou le fuseau saisi dans `airports` |
 | OurAirports (GitHub) | Liste mondiale des aéroports, pour un aéroport absent | Aéroport à ajouter à la main | Copie locale du fichier CSV |
 
-Toutes les bibliothèques sont chargées avec un numéro de version précis : une
-nouvelle version ne peut pas casser le site sans qu'on l'ait choisie.
+Les bibliothèques sont à une version précise, copiées dans `lib/` : une nouvelle
+version ne peut pas casser le site sans qu'on l'ait choisie. Les seuls services
+indispensables sont GitHub et la clé d'accès ; les autres de ce tableau sont
+du confort.
 
 ## 8. Architecture du code (`app.js`)
 
@@ -204,6 +203,13 @@ de trois pages du livre. Il échoue à la moindre erreur JavaScript.
 
 ```bash
 node tests/verifier.mjs
+```
+
+Pour vérifier que le site ne dépend d'aucun serveur public de bibliothèques ou
+de polices, le même test avec ces serveurs bloqués :
+
+```bash
+SANS_CDN=1 node tests/verifier.mjs
 ```
 
 Il faut Node 22 ou plus récent, Google Chrome, Python 3, et le dépôt de données
@@ -262,7 +268,6 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 
 | Point | Piste |
 |---|---|
-| Les bibliothèques et les polices viennent d'Internet à chaque visite | Les copier dans le dépôt du site (prévu) |
 | La sauvegarde mensuelle dépend de l'app Claude | Une tâche planifiée de macOS (launchd) qui fait le même ZIP |
 | Le ZIP du site n'inclut pas l'album des récaps | Ajouter `album.json`, `photos/album/`, `videos/`, `music/` |
 | Un ancien récap se recalcule avec les données et le code du moment | Figer chaque récap en janvier (chiffres, rang, textes) dans le dépôt de données |

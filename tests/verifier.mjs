@@ -35,7 +35,9 @@ const copy = join(tmp, 'data');
 for (const f of ['arnaud.json', 'flights.json', 'album.json']) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
 const server = spawn('python3', ['-I', join(DATA, 'outils', 'fake_github.py'), SITE, copy, String(PORT)], { stdio: 'ignore' });
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${join(tmp, 'chrome')}`,
-  '--no-first-run', '--no-default-browser-check', '--window-size=1100,900', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
+  '--no-first-run', '--no-default-browser-check',
+  // SANS_CDN=1 : les serveurs publics de bibliothèques et de polices sont bloqués, pour prouver que le site n'en dépend pas
+  ...(process.env.SANS_CDN ? ['--host-resolver-rules=MAP cdnjs.cloudflare.com 127.0.0.1, MAP cdn.jsdelivr.net 127.0.0.1, MAP fonts.googleapis.com 127.0.0.1, MAP fonts.gstatic.com 127.0.0.1, MAP unpkg.com 127.0.0.1'] : []), '--window-size=1100,900', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
 const stop = () => { try { chrome.kill(); } catch (e) {} try { server.kill(); } catch (e) {} try { rmSync(tmp, { recursive: true, force: true }); } catch (e) {} };
 
 let ws, seq = 0;

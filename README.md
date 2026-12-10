@@ -38,6 +38,7 @@ directement un carnet.
 - `index.html` : structure et mise en page
 - `app.js` : logique de la page et lien avec GitHub
 - `airports.js` : liste integree de 184 aeroports
+- `lib/` : copies locales des bibliotheques et des polices (versions et licences dans `lib/README.md`)
 
 ## Publier une mise a jour
 

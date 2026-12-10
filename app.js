@@ -171,7 +171,7 @@ function loadScript(src) {
 }
 async function needXLSX() {
   if (typeof XLSX !== 'undefined') return true;
-  try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'); return typeof XLSX !== 'undefined'; }
+  try { await loadScript('lib/xlsx.full.min.js'); return typeof XLSX !== 'undefined'; }
   catch (e) { showToast('Le module Excel ne se charge pas. Vérifie la connexion internet.', true); return false; }
 }
 
@@ -4990,8 +4990,8 @@ function recapFilm() {
 // 30 images per second, encoded in H.264 (WebCodecs). The sound (music, clips, fades) is mixed in advance
 // (OfflineAudioContext) and encoded in AAC. Both go into a standard MP4 (mp4-muxer). No screen capture, so nothing
 // can freeze, and it works on a phone as well as on a computer.
-const MP4_MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';
-const HTML2IMG_URL = 'https://cdn.jsdelivr.net/npm/html-to-image@1.11.13/dist/html-to-image.js';
+const MP4_MUXER_URL = 'lib/mp4-muxer.js';
+const HTML2IMG_URL = 'lib/html-to-image.js';
 const RECAP_CAN_MAKE = !!(window.VideoEncoder && window.AudioEncoder && window.VideoFrame && window.AudioData && window.OfflineAudioContext);
 const FILM_W = 1080, FILM_H = 1920, FILM_FPS = 30, FILM_FADE = 0.35;
 async function needLib(url, name) {
@@ -5029,14 +5029,14 @@ async function filmFonts() {
   if (filmFontCSS != null) return filmFontCSS;
   filmFontCSS = '';
   try {
-    const href = document.querySelector('link[href*="fonts.googleapis.com/css"]')?.href;
+    const href = document.querySelector('link[href*="fonts.css"]')?.href;
     if (!href) return '';
     const css = await (await fetch(href)).text();
     const blocks = css.split(/(?=\/\* )/).filter(b => /\/\* (latin|latin-ext) \*\//.test(b));
     const out = await Promise.all(blocks.map(async b => {
-      const m = b.match(/url\((https:[^)]+)\)/);
+      const m = b.match(/url\(([^)]+)\)/);
       if (!m) return '';
-      const blob = await (await fetch(m[1])).blob();
+      const blob = await (await fetch(new URL(m[1], href))).blob();
       const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
       return b.replace(m[1], data);
     }));
@@ -5284,7 +5284,7 @@ async function recapMakeFilm(opts = {}) {
 // (jsPDF): 15 cm pages plus a bleed on each side (cut away by the printer), at 300 dots per inch.
 // Inner pages: at least 26, then by 4 (CEWE's rule); pages for notes fill what is missing.
 const BOOK = { mm: 150, bleed: 3, px: 4, dpi: 300, minPages: 26, step: 4 };
-const JSPDF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+const JSPDF_URL = 'lib/jspdf.umd.min.js';
 const BOOK_SIDE = (BOOK.mm + 2 * BOOK.bleed) * BOOK.px;   // a page, bleed included, in CSS pixels
 const spitPaths = () => document.querySelector('.logo-mark svg')?.innerHTML || '';   // the Spitfire of the header
 
@@ -6359,7 +6359,7 @@ function aircraftName(v) {
 // Everything happens on this device. The passenger name and the booking reference are not kept.
 async function needZXing() {
   if (typeof ZXing !== 'undefined') return true;
-  try { await loadScript('https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'); return typeof ZXing !== 'undefined'; }
+  try { await loadScript('lib/zxing.min.js'); return typeof ZXing !== 'undefined'; }
   catch (e) { return false; }
 }
 
@@ -7063,7 +7063,7 @@ async function exportExcel() {
 // ─── Full backup: both logbooks as saved on GitHub, every photo, and a readable Excel copy, in one ZIP file ───
 async function needJSZip() {
   if (typeof JSZip !== 'undefined') return true;
-  try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'); return typeof JSZip !== 'undefined'; }
+  try { await loadScript('lib/jszip.min.js'); return typeof JSZip !== 'undefined'; }
   catch (e) { showToast('Le module ZIP ne se charge pas. Vérifie la connexion internet.', true); return false; }
 }
 
