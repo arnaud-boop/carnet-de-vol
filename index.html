@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-10.16">
+  <meta name="app-version" content="2026-12-10.17">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -109,6 +109,17 @@
     .who.who-many{max-width:min(46vw,420px);overflow-x:auto;scrollbar-width:none;}   /* three travelers or more */
     .who.who-many::-webkit-scrollbar{display:none;}
     .who-modal{max-width:440px;text-align:center;}
+    .tv-modal{max-width:520px;}
+    .tv-modal h2{font-family:var(--serif);font-size:26px;margin-bottom:6px;}
+    .tv-count{display:flex;align-items:center;gap:10px;margin:16px 0 10px;font-weight:500;}
+    .tv-count span{margin-right:auto;}
+    .tv-count b{min-width:24px;text-align:center;font:600 20px var(--serif);}
+    .tv-row{display:grid;grid-template-columns:1fr 104px;gap:8px;margin-bottom:8px;}
+    .tv-row .tv-aka{grid-column:1 / -1;font-size:13px;}
+    .tv-row + .tv-row{padding-top:8px;border-top:1px solid var(--border);}
+    .tv-row .form-group{margin:0;}
+    #tv-add{margin-top:4px;}
+    #tv-error{color:var(--red);font-size:13px;margin:10px 0;min-height:18px;}
     .who-modal h2{font-family:var(--serif);font-size:26px;margin-bottom:6px;}
     .who-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px;}
     .who-card{display:flex;flex-direction:column;align-items:center;gap:4px;padding:20px 12px;border-radius:var(--radius);border:1px solid var(--border);background:var(--card);color:var(--text);font-family:inherit;cursor:pointer;transition:border-color .15s,transform .15s;}
@@ -1516,6 +1527,7 @@
       <button onclick="menuDo(exportExcel)">Exporter ce carnet en Excel</button>
       <button onclick="menuDo(exportData)">Exporter ce carnet en JSON</button>
       <button onclick="menuDo(pickImport)">Importer un fichier (JSON ou Excel)</button>
+      <button class="demo-hide" onclick="menuDo(() => openTravelers(false))">Voyageurs…</button>
       <hr>
       <button onclick="menuDo(() => { location.hash = 'accueil'; })">Découvrir Le Grand Cirque</button>
       <button class="danger demo-hide" onclick="menuDo(disconnect)">Déconnecter cet appareil</button>
@@ -1814,6 +1826,25 @@
     <button class="modal-close" onclick="closeModal('stat-popup-modal')" aria-label="Fermer">✕</button>
     <h2 id="stat-popup-title"></h2>
     <div id="stat-popup-body"></div>
+  </div>
+</div>
+
+<!-- The travelers: asked at the first launch (empty data repository), and from the menu to add or rename one -->
+<div class="modal-overlay" id="travelers-modal">
+  <div class="modal tv-modal">
+    <button class="modal-close" id="tv-close" onclick="closeModal('travelers-modal')" aria-label="Fermer">✕</button>
+    <h2 id="tv-title">Qui voyage ?</h2>
+    <p class="muted" id="tv-intro"></p>
+    <div class="tv-count" id="tv-count">
+      <span>Nombre de voyageurs</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="tvCount(-1)" aria-label="Un voyageur de moins">−</button>
+      <b id="tv-n">1</b>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="tvCount(1)" aria-label="Un voyageur de plus">+</button>
+    </div>
+    <div id="tv-rows"></div>
+    <button type="button" class="btn btn-ghost btn-sm" id="tv-add" onclick="tvCount(1)">+ Ajouter un voyageur</button>
+    <div id="tv-error"></div>
+    <div class="form-actions"><button type="button" class="btn btn-primary" id="tv-save" onclick="tvSave()">Enregistrer</button></div>
   </div>
 </div>
 

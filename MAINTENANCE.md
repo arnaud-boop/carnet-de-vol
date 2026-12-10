@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.16).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.17).
 
 ---
 
@@ -123,9 +123,15 @@ l'ordre du bouton du haut (le premier s'ouvre par défaut).
 | `gender` | `f` ou `m` : accorde les rangs et le profil du récap (Passagère, Voyageuse…) |
 | `aka` | Comment les autres le nomment dans leurs compagnons de voyage (« Papa ») ; le prénom par défaut |
 
-Ajouter un voyageur : une ligne dans `travelers`, et un fichier de carnet vide
-(`{ "schema": 1, "airports": {}, "flights": [] }`). Le site le montre à la
-prochaine ouverture. Code : `setTravelers()`, `loadTravelers()`, `renderWho()`.
+**Premier lancement** : si le dépôt de données n'a pas encore de `config.json`, le
+site demande « Qui voyage ? » (nombre de voyageurs, prénoms, il ou elle, nom dans
+les carnets des autres), puis crée `config.json` et un carnet vide par personne
+(`elodie.json`…). **Plus tard** : menu ☰, « Voyageurs… », pour changer un prénom
+ou ajouter un voyageur. Le site ne retire ni n'efface jamais un carnet : pour
+retirer quelqu'un, modifier `config.json` à la main.
+
+Code : `setTravelers()`, `loadTravelers()`, `renderWho()`, `openTravelers()`,
+`tvSave()`, `firstLaunch()`.
 
 ### Un carnet (`arnaud.json`, `flights.json`)
 
@@ -407,6 +413,8 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : premier lancement « Qui voyage ? » sur un dépôt de données vide,
+  et menu « Voyageurs… » pour ajouter ou renommer.
 - 10/12/2026 : un carnet par voyageur, en nombre libre, listés dans
   `config.json` ; plus aucun prénom dans le code (préparation d'un modèle à
   partager). « Ajouter aussi au carnet de » propose chaque autre voyageur.

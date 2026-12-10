@@ -19,10 +19,12 @@ const GH_API = 'https://api.github.com';
 // file: the traveler's logbook file. gender: for the French agreements (Passagère, Voyageuse…).
 // aka: how the others name this person in their companions (e.g. "Papa"); the name by default.
 let CARNETS = {};
+let travelersDoc = null;   // config.json as read
 const TRAVELERS_KEY = 'carnet_travelers';   // copy of config.json on this device, for an immediate and offline start
 const ofName = n => (/^[aeiouyàâäéèêëîïôöùûüœh]/i.test(n) ? `d'${n}` : `de ${n}`);
 function setTravelers(doc) {
   const list = Array.isArray(doc?.travelers) ? doc.travelers.filter(t => t && /^[a-z0-9-]{1,30}$/.test(t.id) && t.name && t.file) : [];
+  if (list.length) travelersDoc = doc;
   CARNETS = Object.fromEntries(list.map(t => [t.id, {
     label: String(t.name), of: ofName(String(t.name)), file: String(t.file), cache: `carnet_cache_${t.id}`,
     inOther: String(t.aka || t.name), fem: t.gender === 'f'
@@ -803,7 +805,13 @@ async function connect(e) {
   $('setup-error').textContent = '';
   cfg = { owner: m[1], repo: m[2], branch: 'main', token };
   try {
-    if (!(await loadTravelers())) throw new Error(NO_TRAVELERS);
+    if (!(await loadTravelers())) {
+      // A new, empty data repository: keep the key, then ask who travels
+      localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+      $('cfg-token').value = '';
+      firstLaunch();
+      return;
+    }
     renderWho(); pickCarnet();
     await queue(loadRemote);
     localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
@@ -872,6 +880,100 @@ async function switchCarnet(name, push = true) {
   renderAll();
   window.scrollTo(0, 0);
   await reloadData(true);
+}
+
+// ─── The travelers' form: at the first launch (empty data repository), and from the menu (add or rename) ───
+let tvFirst = false, tvKnown = 0;
+const TV_MAX = 12;
+function tvRowHTML(t = {}) {
+  return `<div class="tv-row" data-id="${esc(t.id || '')}">
+    <div class="form-group"><input type="text" class="tv-name" placeholder="Prénom" maxlength="30" autocomplete="off" value="${esc(t.name || '')}"></div>
+    <div class="form-group"><select class="tv-gender" aria-label="Accord des mots (il ou elle)"><option value="m"${t.gender === 'f' ? '' : ' selected'}>Il</option><option value="f"${t.gender === 'f' ? ' selected' : ''}>Elle</option></select></div>
+    <div class="form-group tv-aka"><input type="text" class="tv-aka-in" placeholder="Nom dans les carnets des autres, ex. Papa (facultatif)" maxlength="30" autocomplete="off" value="${esc(t.aka && t.aka !== t.name ? t.aka : '')}"></div>
+  </div>`;
+}
+const tvRead = () => [...document.querySelectorAll('#tv-rows .tv-row')].map(r => ({ id: r.dataset.id, name: r.querySelector('.tv-name').value.trim(), gender: r.querySelector('.tv-gender').value, aka: r.querySelector('.tv-aka-in').value.trim() }));
+function tvRender(rows) { $('tv-rows').innerHTML = rows.map(tvRowHTML).join(''); $('tv-n').textContent = rows.length; }
+function tvCount(d) {
+  const rows = tvRead();
+  if (d > 0 && rows.length < TV_MAX) rows.push({});
+  if (d < 0 && rows.length > Math.max(1, tvKnown)) rows.pop();
+  tvRender(rows);
+  if (d > 0) [...document.querySelectorAll('#tv-rows .tv-name')].pop()?.focus();
+}
+function openTravelers(first) {
+  tvFirst = first;
+  const known = first ? [] : (travelersDoc?.travelers || []).filter(t => CARNETS[t.id]);
+  tvKnown = known.length;
+  $('tv-title').textContent = first ? 'Qui voyage ?' : 'Voyageurs';
+  $('tv-intro').textContent = first
+    ? 'Combien de personnes auront un carnet ? Donne le prénom de chacune : chacun aura son carnet, son passeport et son récap. « Il » ou « elle » sert à accorder les mots (Voyageur, Voyageuse). Tu pourras en ajouter plus tard, dans le menu ☰.'
+    : 'Change un prénom, ou ajoute un voyageur. Le site n\'efface jamais un carnet : pour retirer quelqu\'un, il faut modifier config.json dans le dépôt de données.';
+  $('tv-count').hidden = !first; $('tv-add').hidden = first; $('tv-close').hidden = first;
+  $('tv-error').textContent = '';
+  tvRender(first ? [{}] : known);
+  $('travelers-modal').classList.add('open');
+  if (first) document.querySelector('#tv-rows .tv-name')?.focus();
+}
+// A short key from a first name (Léa -> lea), not taken yet
+function tvId(name, taken) {
+  const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'voyageur';
+  let id = base, k = 2;
+  while (taken.has(id) || ['accueil', 'config', 'album'].includes(id)) id = `${base}-${k++}`;
+  taken.add(id);
+  return id;
+}
+async function tvSave() {
+  const rows = tvRead().filter(r => r.name || r.id);
+  if (!rows.length || rows.some(r => !r.name)) { $('tv-error').textContent = 'Il manque un prénom.'; return; }
+  const btn = $('tv-save');
+  btn.disabled = true; btn.textContent = 'Enregistrement…';
+  $('tv-error').textContent = '';
+  try {
+    const { doc, sha } = await queue(() => readDataFile('config.json'));
+    const old = Array.isArray(doc?.travelers) ? doc.travelers : [];
+    const taken = new Set(old.map(t => t.id)), files = new Set(old.map(t => t.file));
+    const list = [];
+    for (const r of rows) {
+      const was = old.find(t => t.id === r.id);
+      const aka = r.aka && r.aka !== r.name ? r.aka : undefined;
+      if (was) { list.push({ ...was, name: r.name, gender: r.gender, ...(aka ? { aka } : { aka: undefined }) }); continue; }
+      // A new traveler: a key, and an empty logbook file (never one that already exists)
+      let id = tvId(r.name, taken), file = `${id}.json`;
+      while (files.has(file) || (await queue(() => readDataFile(file))).doc) { id = tvId(r.name, taken); file = `${id}.json`; }
+      files.add(file);
+      await queue(() => putFile(file, utf8ToB64(JSON.stringify({ schema: 1, airports: {}, flights: [] }, null, 2) + '\n'), `Nouveau carnet : ${r.name}`));
+      list.push({ id, name: r.name, file, gender: r.gender, ...(aka ? { aka } : {}) });
+    }
+    // Travelers left out of the form (none today) keep their place
+    old.filter(t => !list.some(x => x.id === t.id)).forEach(t => list.push(t));
+    const next = { ...(doc || {}), schema: 1, travelers: JSON.parse(JSON.stringify(list)) };
+    await queue(() => putFile('config.json', utf8ToB64(JSON.stringify(next, null, 2) + '\n'), old.length ? 'Voyageurs modifiés' : 'Voyageurs du carnet de vol', sha));
+    setTravelers(next);
+    try { localStorage.setItem(TRAVELERS_KEY, JSON.stringify(next)); } catch (e) {}
+    const first = tvFirst;
+    tvFirst = false; closeModal('travelers-modal');
+    renderWho();
+    if (first) {
+      pickCarnet();
+      await queue(loadRemote);
+      showApp(); setStatus('ok'); showView('passport'); renderAll();
+      showToast(list.length > 1 ? `✅ ${list.length} carnets créés. Ajoute ton premier vol !` : '✅ Carnet créé. Ajoute ton premier vol !');
+    } else {
+      showApp(); updateCarnetUI(); renderAll();
+      showToast('✅ Voyageurs enregistrés.');
+    }
+  } catch (e) {
+    $('tv-error').textContent = `Non enregistré. ${e.message || ''}`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Enregistrer';
+  }
+}
+// The first launch: the connection works but the data repository has no travelers yet
+function firstLaunch() {
+  hideLanding();
+  $('setup').hidden = true; $('app').hidden = true; $('banner').hidden = true; $('nav').hidden = true; $('who').hidden = true; $('header-actions').hidden = true;
+  openTravelers(true);
 }
 
 // ─── Menu ───
@@ -6275,7 +6377,7 @@ function openReturnFlight(id) {
   setTimeout(() => $('flight-date').focus(), 50);
 }
 
-function closeModal(id) { $(id).classList.remove('open'); if (id === 'detail-modal') detailId = null; }
+function closeModal(id) { if (id === 'travelers-modal' && tvFirst) return; $(id).classList.remove('open'); if (id === 'detail-modal') detailId = null; }
 function closeModalOnOverlay(e, id) { if (e.target === $(id)) closeModal(id); }
 
 function onDurationTyped() {
@@ -7637,7 +7739,6 @@ function pickCarnet() {
   carnet = hashCarnet() || storedCarnet() || travelerIds()[0] || '';
   if (hashCarnet()) { try { localStorage.setItem(CARNET_KEY, carnet); } catch (e) {} }
 }
-const NO_TRAVELERS = 'Les voyageurs ne sont pas encore réglés : le fichier config.json manque dans le dépôt de données.';
 
 async function init() {
   updateThemeButton();
@@ -7647,7 +7748,7 @@ async function init() {
   // The travelers: this device's copy at once (offline too), else the data repository before anything else
   try { setTravelers(JSON.parse(localStorage.getItem(TRAVELERS_KEY) || 'null')); } catch (e) {}
   if (!travelerIds().length) {
-    try { if (!(await loadTravelers())) { showSetup(NO_TRAVELERS); return; } }
+    try { if (!(await loadTravelers())) { firstLaunch(); return; } }
     catch (e) { showSetup(e.message); return; }
   } else {
     // A change made elsewhere (a traveler added or renamed) shows at the next opening, or now
