@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.13).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.14).
 
 ---
 
@@ -77,6 +77,7 @@ Rien à faire pour :
 | `icon.svg`, `icon-32.png`, `icon-192.png`, `apple-touch-icon.png` | Le Spitfire, pour l'onglet et l'écran d'accueil |
 | `manifest.webmanifest`, `sw.js` | L'application installable (Android) : sa description (nom, icônes, plein écran) et son démarrage hors ligne (section 7) |
 | `icon-512.png`, `icon-maskable-512.png`, `icon-maskable.svg` | Icônes de l'application ; la version « maskable » laisse une marge pour les formes d'icônes d'Android |
+| `img/accueil/` | Les images de la page d'accueil, faites depuis la démo par `demo/captures.mjs` |
 | `demo/` | Le mode démo : les carnets d'exemple d'une famille inventée (Thomas et Léa), et `fabriquer.mjs` qui les fabrique (section 7) |
 | `lib/` | Copies locales des bibliothèques et des polices, avec leurs versions et licences (`lib/README.md`) |
 | `tests/verifier.mjs` | Test automatique (section 9) |
@@ -215,6 +216,18 @@ publier, rien à payer, et les mises à jour arrivent seules, comme pour le site
   En dernier recours, sur le téléphone : désinstaller l'application, puis la
   réinstaller depuis Chrome.
 
+
+### La page d'accueil
+
+Toute personne qui ouvre le site sans être connectée arrive sur une page de
+présentation (`#landing` dans `index.html`, au vouvoiement), avec « Essayer la
+démo » et « Se connecter ». Un appareil connecté va directement dans ses carnets ;
+la page reste accessible par le menu, « Découvrir Le Grand Cirque ». Code :
+`showLanding()`, `hideLanding()`, `lpConnect()`.
+
+Ses images viennent uniquement de la démo (jamais de vrais carnets) : après un
+changement visible du site, les refaire avec `node demo/captures.mjs` (il faut
+Chrome et Python 3).
 
 ### Le mode démo (`?demo=1`)
 
@@ -364,6 +377,8 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : page d'accueil pour les visiteurs (« vous »), avec des images de
+  la démo ; une fois connecté, on reste au « tu ».
 - 10/12/2026 : mode démo (`?demo=1`) avec les carnets d'une famille inventée ;
   rien n'est enregistré, les vrais carnets de l'appareil ne sont jamais touchés.
 - 10/12/2026 : le site s'installe comme une application sur Android (Chrome,

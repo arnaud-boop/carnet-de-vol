@@ -670,7 +670,28 @@ async function reloadData(silent) {
 }
 
 // ─── First use on a device ───
+// ─── Home page (#landing): for anyone not connected, and from the menu ───
+function showLanding() {
+  document.body.classList.add('lp-on');
+  $('landing').hidden = false;
+  document.querySelectorAll('[data-lp-connect]').forEach(b => { b.textContent = cfg ? 'Ouvrir mes carnets' : 'Se connecter'; });
+  document.title = 'Le Grand Cirque · carnet de vol';
+  window.scrollTo(0, 0);
+}
+function hideLanding() {
+  document.body.classList.remove('lp-on');
+  $('landing').hidden = true;
+}
+// "Se connecter" (no key yet: the connection screen) or "Ouvrir mes carnets" (already connected)
+function lpConnect(e) {
+  e?.preventDefault();
+  if (cfg) { showApp(); updateCarnetUI(); showView('passport'); }
+  else showSetup();
+  window.scrollTo(0, 0);
+}
+
 function showSetup(message) {
+  hideLanding();
   $('app').hidden = true; $('header-actions').hidden = true; $('banner').hidden = true; $('nav').hidden = true; $('who').hidden = true;
   $('setup').hidden = false;
   $('setup-error').textContent = message || '';
@@ -680,6 +701,7 @@ function showSetup(message) {
   }
 }
 function showApp() {
+  hideLanding();
   $('setup').hidden = true; $('app').hidden = false; $('header-actions').hidden = false; $('nav').hidden = false; $('who').hidden = false;
 }
 
@@ -717,7 +739,7 @@ function disconnect() {
   cfg = null; flights = []; routes = []; dataSha = null;
   photoCache.forEach(u => { if (u.startsWith('blob:')) URL.revokeObjectURL(u); });
   photoCache.clear();
-  showSetup();
+  showLanding();
 }
 
 // ─── Which logbook: Liv or Arnaud. Each device remembers the last one; #liv or #arnaud in the address wins. ───
@@ -7518,7 +7540,7 @@ async function init() {
   if (DEMO) demoUI();
   if (hashCarnet()) { try { localStorage.setItem(CARNET_KEY, carnet); } catch (e) {} }
   cfg = readCfg();
-  if (!cfg) { showSetup(); return; }
+  if (!cfg) { showLanding(); return; }
   showApp();
   showView(hashRoute().view || 'passport', false);
   if (!DEMO && !hashCarnet() && !storedCarnet()) openWhoModal();

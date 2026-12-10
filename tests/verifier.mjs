@@ -44,6 +44,14 @@ try {
   lost.length ? fail(`sw.js : fichiers gardés hors ligne introuvables (${lost.join(', ')})`) : ok(`sw.js sans erreur, ${shell.length} fichiers gardés pour le hors ligne`);
 } catch (e) { fail(`application installable : ${String(e.stderr || e.message).split('\n')[0]}`); }
 
+// The home page: every image it shows is in the site
+{
+  const html = readFileSync(join(SITE, 'index.html'), 'utf8');
+  const imgs = [...html.matchAll(/src="(img\/[^"]+)"/g)].map(m => m[1]);
+  const lost = imgs.filter(f => !existsSync(join(SITE, f)));
+  lost.length ? fail(`page d'accueil : images introuvables (${lost.join(', ')})`) : ok(`page d'accueil : ${imgs.length} images présentes`);
+}
+
 // 1b. The format of the data (MAINTENANCE.md, section 5)
 console.log('Format des données');
 {
