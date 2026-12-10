@@ -4455,8 +4455,53 @@ function recapData(Y) {
     chapters: yearTrips(Y).map(t => ({ title: t.title, start: t.start, end: t.end, countries: t.countries, items: tripItems(t).filter(isPicked) })).filter(c => c.items.length),
     bgIntro: album.items.find(x => x.role?.[carnet] === 'intro'), bgOutro: album.items.find(x => x.role?.[carnet] === 'outro'),
     compare: recapCompare(Y, yf.length, km, countries.length, visited),
-    records: recapRecords(ys, yf, P)
+    records: recapRecords(ys, yf, P),
+    next: recapNext(+Y, P)
   };
+}
+// What may come next year, at the pace of the last five years: the levels of the families, the next rank,
+// and the milestones that have a pace (flights, distance, airports). The mystery achievements never show.
+function recapNext(Y, P) {
+  const O = rankOutlook(P), end = Y + 2, out = [];
+  const when = eta => { const y = Math.floor(eta), f = eta - y; return y < Y + 1 ? `d'ici fin ${Y}` : `${f < 0.34 ? 'début' : f < 0.67 ? 'mi-' : 'fin'}${f >= 0.34 && f < 0.67 ? '' : ' '}${y}`; };
+  const seen = new Set();
+  O.future.forEach(x => {
+    if (x.eta == null || x.eta >= end || x.eta < O.now) return;
+    seen.add(`${x.F.k}|${x.s}`);
+    out.push({ eta: x.eta, icon: MEDALS[x.i].icon, title: `${x.F.name} : ${MEDALS[x.i].name}`, sub: `${x.F.fmt(x.s)} · ${stepInWords(x)}`, when: when(x.eta) });
+  });
+  const nextRank = O.ranks.find(r => !r.reached);
+  if (nextRank?.eta != null && nextRank.eta < end) out.push({ eta: nextRank.eta + 0.001, icon: '🏅', title: `Rang ${RANK_NAMES()[nextRank.r]}`, sub: `${plural(nextRank.need, 'niveau', 'niveaux')} de plus`, when: when(nextRank.eta) });
+  P.tracks.forEach(T => {
+    if (!T.pace) return;
+    const x = T.tiers.find(t => !t.done && t.n != null);
+    if (!x) return;
+    const have = T.pace === 'km' ? P.value.km : T.pace === 'flights' ? P.value.flights : P.value.airports;
+    const rate = O.measured[T.pace], left = x.n - have;
+    if (!(rate > 0) || left <= 0) return;
+    const eta = O.now + left / rate;
+    const famK = { km: 'km', flights: 'flights', airports: 'airports' }[T.pace];
+    if (eta >= end || seen.has(`${famK}|${x.n}`)) return;
+    out.push({ eta, icon: T.icon, title: `${T.name} : ${x.label}`, sub: `encore ${T.pace === 'km' ? `${fmtInt(left)} km` : T.pace === 'flights' ? plural(left, 'vol', 'vols') : plural(left, 'aéroport', 'aéroports')}`, when: when(eta) });
+  });
+  // Within reach, without a pace: one or two more (flights, airports, airlines, capitals...), or the one month still missing
+  const MONTH_FULL = { janv: 'janvier', 'févr': 'février', mars: 'mars', avr: 'avril', mai: 'mai', juin: 'juin', juil: 'juillet', 'août': 'août', sept: 'septembre', oct: 'octobre', nov: 'novembre', 'déc': 'décembre' };
+  const near = [];
+  P.tracks.forEach(T => {
+    const x = T.tiers.find(t => !t.done);
+    if (!x) return;
+    const dated = out.some(o => o.title === `${T.name} : ${x.label}`) || (T.pace && seen.has(`${T.pace}|${x.n}`));
+    if (dated) return;
+    const m = String(x.sub || '').match(/^encore ([\d,]+)(?: ([a-zéè]+))?$/);
+    const left = m ? Number(m[1].replace(/,/g, '')) : null;
+    const unit = T.group === 'Navettes' || T.name === 'Nombre de vols' ? ['vol', 'vols'] : T.name === 'Vols de nuit' ? ['vol de nuit', 'vols de nuit']
+      : T.name === 'Compagnies nationales' ? ['pays', 'pays'] : T.group === 'Compagnies' ? ['compagnie', 'compagnies'] : T.name === 'Capitales' ? ['capitale', 'capitales']
+      : T.name === 'Constructeurs' ? ['constructeur', 'constructeurs'] : T.name === 'Mon aéroport' ? ['passage', 'passages'] : T.name === 'Aéroports' ? ['aéroport', 'aéroports'] : null;
+    if (m && left <= 2 && !/^(km|m)$/.test(m[2] || '')) near.push({ left, icon: T.icon, title: `${T.name} : ${x.label}`, sub: unit ? `encore ${plural(left, unit[0], unit[1])}` : x.sub, when: 'à portée' });
+    else if (T.name === 'Douze mois' && T.tiers.filter(t => !t.done).length === 1) near.push({ left: 1, icon: T.icon, title: 'Douze mois', sub: `il ne manque que ${MONTH_FULL[x.label] || x.label}`, when: 'à portée' });
+  });
+  near.sort((a, b) => a.left - b.left);
+  return [...out.sort((a, b) => a.eta - b.eta), ...near].slice(0, 5);
 }
 // The year against the other years. Totals per year as in Statistics: dated flights, and flights of the history
 // whose year is remembered; the recap's own year keeps the recap's figures
@@ -4683,6 +4728,10 @@ function recapSlides(R) {
     <div class="rc-big rc-big2">${R.earned.length}</div><div class="rc-unit">${R.earned.length > 1 ? 'succès déverrouillés' : 'succès déverrouillé'}</div>
     <ul class="rc-badges">${R.earned.slice(0, 6).map(b => `<li>${b.icon} ${esc(b.title)}</li>`).join('')}</ul>
     ${R.earned.length > 6 ? `<p class="rc-p">et ${R.earned.length - 6} autres</p>` : ''}` });
+  if (R.next.length) S.push({ kind: 'static', bg: 'rc-bg-6', html: `
+    <div class="rc-kicker">Et en ${R.Y + 1} ?</div>
+    <p class="rc-p">Les prochains succès à ta portée :</p>
+    <ul class="rc-recs rc-next">${R.next.map((x, i) => `<li style="animation-delay:${(0.3 + i * 0.3).toFixed(2)}s"><span class="rc-rec-i">${x.icon}</span><span><small>${esc(x.when)}</small><b>${esc(x.title)}</b><i>${esc(x.sub)}</i></span></li>`).join('')}</ul>` });
   S.push({ kind: 'static', bg: 'rc-bg-10', html: `
     <div class="rc-kicker">Cette année, tu étais</div>
     <h1 class="rc-h rc-hbig">${esc(R.profile.name)}</h1>
