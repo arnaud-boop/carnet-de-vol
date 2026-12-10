@@ -30,6 +30,20 @@ for (const f of ['app.js', 'airports.js', 'world.js']) {
   catch (e) { fail(`${f} : ${String(e.stderr).split('\n').slice(0, 4).join(' ')}`); }
 }
 
+// The installed app (Android): its description file and icons
+try {
+  const m = JSON.parse(readFileSync(join(SITE, 'manifest.webmanifest'), 'utf8'));
+  const missing = (m.icons || []).map(i => i.src).filter(f => !existsSync(join(SITE, f)));
+  const sizes = (m.icons || []).map(i => i.sizes);
+  if (missing.length) fail(`manifest.webmanifest : icônes absentes (${missing.join(', ')})`);
+  else if (!m.name || !m.start_url || m.display !== 'standalone' || !sizes.includes('192x192') || !sizes.includes('512x512')) fail('manifest.webmanifest incomplet (nom, start_url, display standalone, icônes 192 et 512)');
+  else ok('application installable : manifest.webmanifest et icônes');
+  execFileSync(process.execPath, ['--check', join(SITE, 'sw.js')], { stdio: 'pipe' });
+  const shell = readFileSync(join(SITE, 'sw.js'), 'utf8').match(/const SHELL = \[([\s\S]*?)\];/)[1].match(/'([^']+)'/g).map(x => x.slice(1, -1)).filter(f => f !== './');
+  const lost = shell.filter(f => !existsSync(join(SITE, f)));
+  lost.length ? fail(`sw.js : fichiers gardés hors ligne introuvables (${lost.join(', ')})`) : ok(`sw.js sans erreur, ${shell.length} fichiers gardés pour le hors ligne`);
+} catch (e) { fail(`application installable : ${String(e.stderr || e.message).split('\n')[0]}`); }
+
 // 1b. The format of the data (MAINTENANCE.md, section 5)
 console.log('Format des données');
 {

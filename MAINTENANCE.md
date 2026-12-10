@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.10).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.11).
 
 ---
 
@@ -75,6 +75,8 @@ Rien à faire pour :
 | `world.js` | Contours des pays (Natural Earth, domaine public), pour les petites cartes |
 | `version.txt` | Numéro de version, identique à celui d'`index.html` |
 | `icon.svg`, `icon-32.png`, `icon-192.png`, `apple-touch-icon.png` | Le Spitfire, pour l'onglet et l'écran d'accueil |
+| `manifest.webmanifest`, `sw.js` | L'application installable (Android) : sa description (nom, icônes, plein écran) et son démarrage hors ligne (section 7) |
+| `icon-512.png`, `icon-maskable-512.png`, `icon-maskable.svg` | Icônes de l'application ; la version « maskable » laisse une marge pour les formes d'icônes d'Android |
 | `lib/` | Copies locales des bibliothèques et des polices, avec leurs versions et licences (`lib/README.md`) |
 | `tests/verifier.mjs` | Test automatique (section 9) |
 | `tests/donnees.mjs` | Vérification du format des données, lancée par le test ou seule (section 9) |
@@ -191,6 +193,26 @@ Les bibliothèques sont à une version précise, copiées dans `lib/` : une nouv
 version ne peut pas casser le site sans qu'on l'ait choisie. Les seuls services
 indispensables sont GitHub et la clé d'accès ; les autres de ce tableau sont
 du confort.
+
+
+### L'application installée (Android)
+
+Le site s'installe comme une application : sur Android, dans Chrome, ouvrir le
+site, puis menu ⋮ et « Installer l'application » (ou « Ajouter à l'écran
+d'accueil »). Il a alors son icône, s'ouvre en plein écran et apparaît dans la
+liste des applications. Ce n'est pas une application du Play Store : rien à
+publier, rien à payer, et les mises à jour arrivent seules, comme pour le site.
+
+- `manifest.webmanifest` : nom, icônes, couleurs, plein écran.
+- `sw.js` : le démarrage hors ligne. Il prend toujours le réseau d'abord (le code
+  à jour arrive comme avant) ; sans réseau, ou après 8 secondes sans réponse, il
+  sert la dernière copie des fichiers du site. Les carnets, eux, viennent de la
+  copie que le site garde déjà dans le navigateur. Il ne garde rien de GitHub ni
+  des autres services.
+- Si l'application installée se comporte mal : changer le nom `CACHE` dans
+  `sw.js` (par exemple `grand-cirque-2`) efface sa copie au prochain lancement.
+  En dernier recours, sur le téléphone : désinstaller l'application, puis la
+  réinstaller depuis Chrome.
 
 ## 8. Architecture du code (`app.js`)
 
@@ -322,6 +344,8 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : le site s'installe comme une application sur Android (Chrome,
+  « Installer l'application ») et démarre hors ligne.
 - 10/12/2026 : l'album s'ouvre toute l'année sur l'année en cours ; le récap reste
   caché jusqu'au 1er décembre.
 - 10/12/2026 : le test vérifie le format des données (`tests/donnees.mjs`).

@@ -5,19 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-10.10">
+  <meta name="app-version" content="2026-12-10.11">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
   <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#F6EFE2">
   <meta name="apple-mobile-web-app-title" content="Le Grand Cirque">
   <meta name="application-name" content="Le Grand Cirque">
   <link rel="stylesheet" href="lib/maplibre-gl.css">
   <script src="lib/maplibre-gl.js"></script>
   <script src="lib/chart.umd.min.js"></script>
   <link href="lib/fonts/fonts.css" rel="stylesheet">
-  <script>try { document.documentElement.dataset.theme = localStorage.getItem('carnet_theme') || 'light'; } catch (e) { document.documentElement.dataset.theme = 'light'; }</script>
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('carnet_theme') || 'light'; } catch (e) { document.documentElement.dataset.theme = 'light'; }
+    if (document.documentElement.dataset.theme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#17130F';</script>
   <style>
     /* Palette "carnet de voyage": paper background, burgundy passport, coral accent.
        Light by default; dark only when chosen in the menu (or "automatique" on a dark device). */
@@ -1583,6 +1586,10 @@
       location.replace(location.pathname + '?v=' + encodeURIComponent(t) + location.hash);
     })
     .catch(function () {});
+  // The installed app (Android): starts offline too (sw.js)
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
 })();
 </script>
 </body>

@@ -1204,6 +1204,7 @@ function updateThemeButton() { if ($('theme-btn')) $('theme-btn').textContent = 
 function cycleTheme() {
   const next = THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length];
   document.documentElement.dataset.theme = next;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'dark' ? '#17130F' : '#F6EFE2');
   try { localStorage.setItem('carnet_theme', next); } catch (e) {}
   updateThemeButton();
   renderAll();
