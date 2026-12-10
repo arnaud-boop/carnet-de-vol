@@ -208,7 +208,7 @@ export function verifierDonnees(dir) {
   // Frozen recaps
   const rdir = join(dir, 'recaps');
   for (const f of existsSync(rdir) ? readdirSync(rdir).filter(n => n.endsWith('.json')) : []) {
-    const w = `recaps/${f}`, m = f.match(/^(\d{4})-([a-z]+)\.json$/);
+    const w = `recaps/${f}`, m = f.match(/^(\d{4})-([a-z0-9-]+)\.json$/);
     if (!m || !CARNETS[m[2]]) { err(w, 'nom attendu : <année>-<carnet>.json'); continue; }
     const s = read(`recaps/${f}`);
     if (!s) continue;
