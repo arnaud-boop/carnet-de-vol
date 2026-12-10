@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.15).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.16).
 
 ---
 
@@ -21,8 +21,10 @@ Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.15).
   GitHub **privé**, `carnet-de-vol-data`. La page les lit et les écrit avec une
   clé d'accès GitHub (fine-grained personal access token), collée une fois sur
   chaque appareil. La clé actuelle, « Carnet de vol », n'a pas de date d'expiration.
-- **Deux carnets** dans le même dépôt : Liv (`flights.json`) et Arnaud
-  (`arnaud.json`). Le bouton Liv / Arnaud en haut change de carnet.
+- **Un carnet par voyageur** dans le même dépôt. La liste des voyageurs est dans
+  `config.json` (section 5) : ici Liv (`flights.json`) et Arnaud (`arnaud.json`).
+  Aucun prénom n'est écrit dans le code. Le bouton en haut change de carnet ; il
+  disparaît quand il n'y a qu'un voyageur.
 - **Le site est la référence** : on ajoute et on corrige depuis le site. Les
   scripts Python du dépôt de données (`outils/`) ne servent qu'aux imports
   ponctuels.
@@ -56,7 +58,7 @@ Rien à faire pour :
 |---|---|---|
 | À chaque nouvelle version du code | Changer le numéro de version aux deux endroits (`index.html`, balise `app-version`, et `version.txt`), lancer le test (section 9), puis pousser | Sinon les téléphones gardent l'ancienne version |
 | En décembre, chaque année | Ouvrir le récap de l'année dans les deux carnets | Le rang affiché dans un récap est enregistré quand on l'ouvre pendant l'année (`album.ranks`). Sans cela, un vieux récap montrera le rang du moment |
-| Après le 15 janvier, chaque année | Ouvrir une fois chaque carnet (Liv et Arnaud) : le récap de l'année écoulée se fige. Puis exporter la vidéo (« Créer la vidéo ») et le livre (« Créer le livre ») et les ranger avec les sauvegardes | Le récap ne bougera plus ; un MP4 et un PDF se liront encore dans 20 ans |
+| Après le 15 janvier, chaque année | Ouvrir une fois chaque carnet : le récap de l'année écoulée se fige. Puis exporter la vidéo (« Créer la vidéo ») et le livre (« Créer le livre ») et les ranger avec les sauvegardes | Le récap ne bougera plus ; un MP4 et un PDF se liront encore dans 20 ans |
 | Pour refaire un récap figé (après la correction d'un vieux vol, par exemple) | Supprimer son fichier `recaps/<année>-<carnet>.json` dans le dépôt de données, puis rouvrir le carnet | Le récap se recalcule et se fige de nouveau |
 | Chaque mois | Rien : la sauvegarde se fait seule (section 11). Une notification du Mac la confirme ; en cas d'échec, elle dit pourquoi | Une sauvegarde par mois dans Google Drive, sans Claude |
 | Chaque mois (conseillé) | Faire « Pull » sur `carnet-de-vol-data` dans GitHub Desktop | La copie du Mac est une deuxième sauvegarde complète |
@@ -78,7 +80,8 @@ Rien à faire pour :
 | `manifest.webmanifest`, `sw.js` | L'application installable (Android) : sa description (nom, icônes, plein écran) et son démarrage hors ligne (section 7) |
 | `icon-512.png`, `icon-maskable-512.png`, `icon-maskable.svg` | Icônes de l'application ; la version « maskable » laisse une marge pour les formes d'icônes d'Android |
 | `img/accueil/` | Les vidéos de la page d'accueil : l'en-tête (`entete.mp4`, plans Pexels, voir `demo/entete/README.md`) et les films de la démo (`demo/clips.mjs`), chacun avec son image fixe |
-| `demo/` | Le mode démo : les carnets d'exemple d'une famille inventée (Thomas et Léa), et `fabriquer.mjs` qui les fabrique (section 7) |
+| `demo/` | Le mode démo : les carnets d'exemple d'une famille inventée (`config.json`, `thomas.json`, `lea.json`), et `fabriquer.mjs` qui les fabrique (section 7) |
+| `tests/fake_github.py` | Le serveur de test : sert le site et imite GitHub avec un dossier de données |
 | `lib/` | Copies locales des bibliothèques et des polices, avec leurs versions et licences (`lib/README.md`) |
 | `tests/verifier.mjs` | Test automatique (section 9) |
 | `tests/donnees.mjs` | Vérification du format des données, lancée par le test ou seule (section 9) |
@@ -91,7 +94,8 @@ Rien à faire pour :
 
 | Chemin | Contenu |
 |---|---|
-| `arnaud.json`, `flights.json` | Les deux carnets (format en section 5) |
+| `config.json` | La liste des voyageurs : identifiant, prénom, fichier, genre (section 5) |
+| `arnaud.json`, `flights.json` | Les carnets de Liv et d'Arnaud (format en section 5) |
 | `album.json` | Photos, vidéos et musique des récaps, communs aux deux carnets |
 | `photos/` | Photos des vols et des avions ; `photos/album/` : photos des récaps |
 | `videos/`, `music/` | Vidéos courtes et musiques des récaps |
@@ -105,6 +109,23 @@ Rien à faire pour :
 Les fichiers sont du JSON lisible. Le code qui les lit est dans `app.js`, section
 « DATA FORMAT » (`normalizeFlight`, `applyDoc`) ; celui qui les écrit est
 `buildDoc()`. Un champ inconnu est ignoré à la lecture.
+
+### Les voyageurs (`config.json`)
+
+`{ "schema": 1, "travelers": [ { "id", "name", "file", "gender", "aka" } ] }`, dans
+l'ordre du bouton du haut (le premier s'ouvre par défaut).
+
+| Clé | Contenu |
+|---|---|
+| `id` | Identifiant court (minuscules, chiffres, tirets) : dans l'adresse (`#liv/passeport`), l'album (`carnet`, `pick`, `role`, `music`, `ranks`) et les récaps figés (`2026-liv.json`). **Ne jamais le changer** une fois des données saisies |
+| `name` | Le prénom affiché |
+| `file` | Le fichier du carnet (`flights.json`, `arnaud.json`…) |
+| `gender` | `f` ou `m` : accorde les rangs et le profil du récap (Passagère, Voyageuse…) |
+| `aka` | Comment les autres le nomment dans leurs compagnons de voyage (« Papa ») ; le prénom par défaut |
+
+Ajouter un voyageur : une ligne dans `travelers`, et un fichier de carnet vide
+(`{ "schema": 1, "airports": {}, "flights": [] }`). Le site le montre à la
+prochaine ouverture. Code : `setTravelers()`, `loadTravelers()`, `renderWho()`.
 
 ### Un carnet (`arnaud.json`, `flights.json`)
 
@@ -160,8 +181,8 @@ Toutes les valeurs du récap, en données simples : `frozen` (date), `Y`, `carne
 ### Dans le navigateur (`localStorage`)
 
 `carnet_config` (dépôt et clé de cet appareil), `carnet_current` (dernier carnet
-ouvert), `carnet_cache`, `carnet_cache_arnaud` (copie des carnets pour un
-affichage immédiat et hors ligne), `carnet_theme`, `carnet_mystery_reveal`,
+ouvert), `carnet_travelers` (copie de `config.json`), `carnet_cache_<id>` (copie
+de chaque carnet pour un affichage immédiat et hors ligne), `carnet_theme`, `carnet_mystery_reveal`,
 `carnet_mystery_seen`. Rien d'irremplaçable : tout se reconstruit depuis GitHub.
 
 ## 6. Listes de référence écrites dans le code
@@ -318,7 +339,7 @@ Il faut Node 22 ou plus récent, Google Chrome, Python 3, et le dépôt de donn�
 Pour essayer le site à la main avec une copie des données :
 
 ```bash
-python3 ../carnet-de-vol-data/outils/fake_github.py . /chemin/vers/une/copie/des/donnees 8765
+python3 tests/fake_github.py . /chemin/vers/une/copie/des/donnees 8765
 ```
 
 puis ouvrir http://localhost:8765, et dans la console du navigateur, enregistrer
@@ -386,6 +407,9 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : un carnet par voyageur, en nombre libre, listés dans
+  `config.json` ; plus aucun prénom dans le code (préparation d'un modèle à
+  partager). « Ajouter aussi au carnet de » propose chaque autre voyageur.
 - 10/12/2026 : page d'accueil animée : vidéo de voyage en en-tête (Pexels) avec
   les notifications du Grand Cirque, films de la démo, adresse `#accueil`.
 - 10/12/2026 : page d'accueil pour les visiteurs (« vous »), avec des images de

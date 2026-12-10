@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "travelers": [
+    {
+      "id": "thomas",
+      "name": "Thomas",
+      "file": "thomas.json",
+      "gender": "m",
+      "aka": "Papa"
+    },
+    {
+      "id": "lea",
+      "name": "Léa",
+      "file": "lea.json",
+      "gender": "f",
+      "aka": "Léa"
+    }
+  ]
+}

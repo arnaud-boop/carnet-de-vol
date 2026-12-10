@@ -70,8 +70,10 @@ console.log('Format des données');
 // 2. A copy of the data, the test server and a hidden Chrome
 const tmp = mkdtempSync(join(tmpdir(), 'carnet-test-'));
 const copy = join(tmp, 'data');
-for (const f of ['arnaud.json', 'flights.json', 'album.json']) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
-const server = spawn('python3', ['-I', join(DATA, 'outils', 'fake_github.py'), SITE, copy, String(PORT)], { stdio: 'ignore' });
+// The travelers of the data folder (config.json), and their files
+const TRAVELERS = existsSync(join(DATA, 'config.json')) ? JSON.parse(readFileSync(join(DATA, 'config.json'), 'utf8')).travelers || [] : [];
+for (const f of ['config.json', 'album.json', ...TRAVELERS.map(t => t.file)]) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
+const server = spawn('python3', ['-I', join(SITE, 'tests', 'fake_github.py'), SITE, copy, String(PORT)], { stdio: 'ignore' });
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${join(tmp, 'chrome')}`,
   '--no-first-run', '--no-default-browser-check',
   // SANS_CDN=1 : les serveurs publics de bibliothèques et de polices sont bloqués, pour prouver que le site n'en dépend pas
@@ -113,7 +115,7 @@ try {
     localStorage.setItem('carnet_config', JSON.stringify({ branch: 'main', owner: 'test', repo: 'data', token: 'test-token' }));
     const _f = window.fetch; window.fetch = (u, o) => _f(typeof u === 'string' && u.startsWith('https://api.github.com') ? u.replace('https://api.github.com', '/__gh') : u, o);` });
 
-  for (const book of ['arnaud', 'liv']) {
+  for (const book of TRAVELERS.map(t => t.id)) {
     console.log(`Carnet ${book}`);
     const before = errors.length;
     await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/#${book}/passport` });

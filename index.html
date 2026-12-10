@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-10.15">
+  <meta name="app-version" content="2026-12-10.16">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -106,6 +106,8 @@
     .who button{border:none;background:none;border-radius:999px;padding:5px 13px;font:600 13px var(--sans);color:var(--text2);cursor:pointer;transition:background .15s,color .15s;}
     .who button:hover:not(.on){color:var(--text);}
     .who button.on{background:var(--passport);color:var(--passport-hi);box-shadow:0 1px 3px rgba(0,0,0,.18);}
+    .who.who-many{max-width:min(46vw,420px);overflow-x:auto;scrollbar-width:none;}   /* three travelers or more */
+    .who.who-many::-webkit-scrollbar{display:none;}
     .who-modal{max-width:440px;text-align:center;}
     .who-modal h2{font-family:var(--serif);font-size:26px;margin-bottom:6px;}
     .who-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px;}
@@ -114,8 +116,10 @@
     .who-card b{font-family:var(--serif);font-size:20px;}
     .who-card span:last-child{font-size:12px;color:var(--text3);}
     .who-initial{width:52px;height:52px;border-radius:50%;background:var(--passport);color:var(--passport-hi);display:grid;place-items:center;font:600 24px var(--serif);margin-bottom:4px;}
-    .also-other{display:flex;gap:10px;align-items:flex-start;background:var(--bg3);border-radius:10px;padding:10px 12px;margin:2px 0 14px;cursor:pointer;font-size:14px;}
-    .also-other input{margin-top:3px;accent-color:var(--accent);width:16px;height:16px;flex-shrink:0;}
+    .also-other{display:flex;gap:10px;align-items:flex-start;background:var(--bg3);border-radius:10px;padding:10px 12px;margin:2px 0 14px;font-size:14px;}
+    .also-other-list{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0 2px;}
+    .also-other-list label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:500;}
+    .also-other input{accent-color:var(--accent);width:16px;height:16px;flex-shrink:0;}
     .also-other small{display:block;font-size:12px;color:var(--text3);}
 
     /* Sync status */
@@ -1499,8 +1503,6 @@
 <header>
   <a class="logo" id="logo-home" href="./" title="Retour au passeport"><span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64" fill="currentColor"><rect x="23.6" y="9.6" width="16.8" height="1" rx=".5" opacity=".5"/><path d="M3.00 24.60 L3.06 24.35 L3.25 24.11 L3.56 23.86 L3.99 23.62 L4.54 23.38 L5.21 23.15 L5.99 22.93 L6.89 22.71 L7.89 22.50 L8.99 22.30 L10.20 22.11 L11.49 21.93 L12.88 21.76 L14.35 21.60 L15.89 21.46 L17.50 21.33 L19.17 21.21 L20.90 21.11 L22.68 21.02 L24.49 20.95 L26.34 20.89 L28.21 20.85 L30.10 20.83 L32.00 20.82 L33.90 20.83 L35.79 20.85 L37.66 20.89 L39.51 20.95 L41.32 21.02 L43.10 21.11 L44.83 21.21 L46.50 21.33 L48.11 21.46 L49.65 21.60 L51.12 21.76 L52.51 21.93 L53.80 22.11 L55.01 22.30 L56.11 22.50 L57.11 22.71 L58.01 22.93 L58.79 23.15 L59.46 23.38 L60.01 23.62 L60.44 23.86 L60.75 24.11 L60.94 24.35 L61.00 24.60 L61.00 24.60 L60.94 25.18 L60.75 25.75 L60.44 26.32 L60.01 26.88 L59.46 27.44 L58.79 27.98 L58.01 28.50 L57.11 29.01 L56.11 29.50 L55.01 29.97 L53.80 30.42 L52.51 30.84 L51.12 31.23 L49.65 31.60 L48.11 31.93 L46.50 32.24 L44.83 32.51 L43.10 32.75 L41.32 32.95 L39.51 33.12 L37.66 33.25 L35.79 33.34 L33.90 33.40 L32.00 33.42 L30.10 33.40 L28.21 33.34 L26.34 33.25 L24.49 33.12 L22.68 32.95 L20.90 32.75 L19.17 32.51 L17.50 32.24 L15.89 31.93 L14.35 31.60 L12.88 31.23 L11.49 30.84 L10.20 30.42 L8.99 29.97 L7.89 29.50 L6.89 29.01 L5.99 28.50 L5.21 27.98 L4.54 27.44 L3.99 26.88 L3.56 26.32 L3.25 25.75 L3.06 25.18 L3.00 24.60 Z"/><path d="M23.20 50.60 L23.28 50.38 L23.50 50.17 L23.87 49.96 L24.38 49.76 L25.02 49.58 L25.78 49.41 L26.64 49.27 L27.60 49.15 L28.63 49.05 L29.72 48.98 L30.85 48.93 L32.00 48.92 L33.15 48.93 L34.28 48.98 L35.37 49.05 L36.40 49.15 L37.36 49.27 L38.22 49.41 L38.98 49.58 L39.62 49.76 L40.13 49.96 L40.50 50.17 L40.72 50.38 L40.80 50.60 L40.80 50.60 L40.72 51.01 L40.50 51.41 L40.13 51.79 L39.62 52.16 L38.98 52.50 L38.22 52.81 L37.36 53.08 L36.40 53.30 L35.37 53.48 L34.28 53.61 L33.15 53.69 L32.00 53.72 L30.85 53.69 L29.72 53.61 L28.63 53.48 L27.60 53.30 L26.64 53.08 L25.78 52.81 L25.02 52.50 L24.38 52.16 L23.87 51.79 L23.50 51.41 L23.28 51.01 L23.20 50.60 Z"/><path d="M32.00 9.00 L32.90 9.40 L33.50 10.40 L33.90 12.50 L34.30 16.00 L34.60 20.00 L34.70 26.00 L34.50 32.00 L34.00 38.00 L33.50 44.00 L33.10 50.00 L32.80 54.50 L32.00 55.60 L32.00 55.60 L31.20 54.50 L30.90 50.00 L30.50 44.00 L30.00 38.00 L29.50 32.00 L29.30 26.00 L29.40 20.00 L29.70 16.00 L30.10 12.50 L30.50 10.40 L31.10 9.40 Z"/></svg></span> <span class="logo-text">Le Grand Cirque</span></a>
   <div class="who" id="who" role="group" aria-label="Carnet affiché" hidden>
-    <button type="button" data-carnet="liv">Liv</button>
-    <button type="button" data-carnet="arnaud">Arnaud</button>
   </div>
   <div class="header-actions" id="header-actions" hidden>
     <div id="sync-status" title=""><span></span></div>
@@ -1777,10 +1779,9 @@
         <textarea id="notes" placeholder="Souvenirs de ce vol…"></textarea>
       </div>
 
-      <label class="also-other" id="also-other-wrap">
-        <input type="checkbox" id="also-other">
-        <span><span id="also-other-label">Ajouter aussi au carnet de Liv</span><small>Pour un vol fait ensemble. Le siège et la photo restent dans ce carnet.</small></span>
-      </label>
+      <div class="also-other" id="also-other-wrap">
+        <span><span>Ajouter aussi au carnet de :</span><span class="also-other-list" id="also-other-list"></span><small>Pour un vol fait ensemble. Le siège et la photo restent dans ce carnet.</small></span>
+      </div>
 
       <input type="hidden" id="remove-photo" value="0">
       <div class="form-group">
@@ -1822,8 +1823,6 @@
     <h2>Quel carnet ouvrir ?</h2>
     <p class="muted">Cet appareil s'en souviendra. Le bouton en haut de la page permet de changer à tout moment.</p>
     <div class="who-cards">
-      <button type="button" class="who-card" data-carnet="liv"><span class="who-initial">L</span><b>Liv</b><span>Carnet de Liv</span></button>
-      <button type="button" class="who-card" data-carnet="arnaud"><span class="who-initial">A</span><b>Arnaud</b><span>Carnet d'Arnaud</span></button>
     </div>
   </div>
 </div>

@@ -7,7 +7,6 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CARNETS = { arnaud: 'arnaud.json', liv: 'flights.json' };
 const CODE = /^[A-Z0-9]{3,4}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -42,6 +41,23 @@ export function verifierDonnees(dir) {
     else if (typeof v === 'string' && TICKET_NUMBER.test(v)) err(where, `${path} ressemble à un numéro de billet`);
   };
 
+  // The travelers: config.json lists each logbook ({ schema, travelers: [{ id, name, file, gender, aka }] })
+  const CARNETS = {};
+  const conf = read('config.json');
+  if (conf) {
+    if (conf.schema !== 1) err('config.json', `schema = ${JSON.stringify(conf.schema)}, attendu 1`);
+    if (!Array.isArray(conf.travelers) || !conf.travelers.length) err('config.json', 'travelers doit être une liste d\'au moins un voyageur');
+    for (const [i, t] of (conf.travelers || []).entries()) {
+      const w = `config.json, voyageur n° ${i + 1}`;
+      if (!/^[a-z0-9-]{1,30}$/.test(t?.id || '')) err(w, `identifiant « ${t?.id} » invalide (lettres minuscules, chiffres, tirets)`);
+      else if (CARNETS[t.id]) err(w, `identifiant ${t.id} en double`);
+      if (typeof t?.name !== 'string' || !t.name.trim()) err(w, 'prénom manquant');
+      if (typeof t?.file !== 'string' || !/^[A-Za-z0-9_.-]+\.json$/.test(t.file) || ['config.json', 'album.json'].includes(t.file)) err(w, `fichier « ${t?.file} » invalide`);
+      if (t?.gender != null && !['f', 'm', ''].includes(t.gender)) err(w, `genre « ${t.gender} » : f ou m attendu`);
+      if (t?.id && t?.file) CARNETS[t.id] = t.file;
+    }
+    counts.voyageurs = Object.keys(CARNETS).length;
+  }
   const flightKeys = {};   // carnet -> Set of 'date|from|to'
   for (const [carnet, file] of Object.entries(CARNETS)) {
     const d = read(file);

@@ -1,5 +1,5 @@
 // Makes the example logbooks of the demo mode (index.html?demo=1): a fictional family from Lyon,
-// Thomas (in the place of the father's logbook, arnaud.json) and his daughter Léa (in the place of flights.json).
+// Thomas (thomas.json) and his daughter Léa (lea.json), listed in config.json like any data repository.
 // Every name, flight, seat and note is invented. Run again after a change:  node demo/fabriquer.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -139,7 +139,11 @@ const thomasDoc = {
 };
 const leaDoc = { schema: 1, airports: used(lea), flights: lea, countryStatus: {} };
 const write = (f, d) => writeFileSync(join(HERE, f), JSON.stringify(d, null, 2) + '\n');
-write('arnaud.json', thomasDoc);
-write('flights.json', leaDoc);
+write('thomas.json', thomasDoc);
+write('lea.json', leaDoc);
+write('config.json', { schema: 1, travelers: [
+  { id: 'thomas', name: 'Thomas', file: 'thomas.json', gender: 'm', aka: 'Papa' },
+  { id: 'lea', name: 'Léa', file: 'lea.json', gender: 'f', aka: 'Léa' }
+] });
 write('album.json', { items: [], music: {}, ranks: {} });
 console.log(`Thomas : ${thomas.length} vols datés, ${routes.reduce((s, r) => s + r.count, 0)} vols d'historique ; Léa : ${lea.length} vols`);

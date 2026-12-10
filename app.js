@@ -13,23 +13,31 @@ const CFG_KEY = 'carnet_config';     // { owner, repo, branch, token } for this 
 const CARNET_KEY = 'carnet_current'; // logbook last opened on this device
 const GH_API = 'https://api.github.com';
 
-// Two logbooks in the same repository. "inOther" is how this person is named
-// in the companions of the other logbook (used when a flight is copied there).
-const CARNETS = {
-  liv: { label: 'Liv', of: 'de Liv', file: 'flights.json', cache: 'carnet_cache', inOther: 'Liv' },
-  arnaud: { label: 'Arnaud', of: 'd\'Arnaud', file: 'arnaud.json', cache: 'carnet_cache_arnaud', inOther: 'Papa' }
-};
-let carnet = 'liv';
+// The travelers: one logbook each, listed in config.json in the data repository (no name is written in the code):
+//   { schema: 1, travelers: [{ id, name, file, gender ('f' or 'm'), aka }] }
+// id: short key (letters, digits, -), used in the address (#id/passeport), the album and the recaps.
+// file: the traveler's logbook file. gender: for the French agreements (Passagère, Voyageuse…).
+// aka: how the others name this person in their companions (e.g. "Papa"); the name by default.
+let CARNETS = {};
+const TRAVELERS_KEY = 'carnet_travelers';   // copy of config.json on this device, for an immediate and offline start
+const ofName = n => (/^[aeiouyàâäéèêëîïôöùûüœh]/i.test(n) ? `d'${n}` : `de ${n}`);
+function setTravelers(doc) {
+  const list = Array.isArray(doc?.travelers) ? doc.travelers.filter(t => t && /^[a-z0-9-]{1,30}$/.test(t.id) && t.name && t.file) : [];
+  CARNETS = Object.fromEntries(list.map(t => [t.id, {
+    label: String(t.name), of: ofName(String(t.name)), file: String(t.file), cache: `carnet_cache_${t.id}`,
+    inOther: String(t.aka || t.name), fem: t.gender === 'f'
+  }]));
+  return list.length;
+}
+const travelerIds = () => Object.keys(CARNETS);
+let carnet = '';
 
 // ─── Demo mode (index.html?demo=1): the example logbooks of demo/, a fictional family (Thomas and his daughter Léa).
 // Nothing is saved: GitHub is never called (ghFetch reads demo/ and keeps changes in this page only), and the
 // browser's own memory is replaced by this page's for the site's keys, so the real logbooks of the device are never
 // read or touched. The mystery achievements stay hidden. ───
 const DEMO = /[?&]demo=1(&|$)/.test(location.search);
-const CARNET_SLUG = DEMO ? { liv: 'lea', arnaud: 'thomas' } : { liv: 'liv', arnaud: 'arnaud' };
 if (DEMO) {
-  Object.assign(CARNETS.liv, { label: 'Léa', of: 'de Léa', inOther: 'Léa' });
-  Object.assign(CARNETS.arnaud, { label: 'Thomas', of: 'de Thomas' });
   const mem = new Map(), S = Storage.prototype, get = S.getItem, set = S.setItem, rem = S.removeItem;
   const ours = (st, k) => st === window.localStorage && /^carnet_/.test(k) && k !== 'carnet_theme';
   S.getItem = function (k) { return ours(this, k) ? (mem.has(k) ? mem.get(k) : null) : get.call(this, k); };
@@ -37,7 +45,7 @@ if (DEMO) {
   S.removeItem = function (k) { if (ours(this, k)) mem.delete(k); else rem.call(this, k); };
 }
 const dataFile = () => CARNETS[carnet].file;
-const otherCarnet = () => (carnet === 'liv' ? 'arnaud' : 'liv');
+const otherCarnets = () => travelerIds().filter(id => id !== carnet);
 
 let cfg = null;
 let flights = [];
@@ -547,10 +555,10 @@ function persist(message) {
   });
 }
 
-// Adds a copy of a flight to the other logbook (a flight taken together).
+// Adds a copy of a flight to another traveler's logbook (a flight taken together).
 // The seat and the photo stay in this logbook only; companions are swapped.
-function copyToOtherCarnet(f) {
-  const to = otherCarnet(), from = carnet;
+function copyToOtherCarnet(f, to) {
+  const from = carnet;
   const people = (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && norm(p) !== norm(CARNETS[to].inOther));
   if (!people.some(p => norm(p) === norm(CARNETS[from].inOther))) people.unshift(CARNETS[from].inOther);
   // The track file stays with the original flight; the real times and figures are copied
@@ -781,7 +789,7 @@ function showSetup(message) {
 }
 function showApp() {
   hideLanding();
-  $('setup').hidden = true; $('app').hidden = false; $('header-actions').hidden = false; $('nav').hidden = false; $('who').hidden = false;
+  $('setup').hidden = true; $('app').hidden = false; $('header-actions').hidden = false; $('nav').hidden = false; $('who').hidden = travelerIds().length < 2;
 }
 
 async function connect(e) {
@@ -795,12 +803,14 @@ async function connect(e) {
   $('setup-error').textContent = '';
   cfg = { owner: m[1], repo: m[2], branch: 'main', token };
   try {
+    if (!(await loadTravelers())) throw new Error(NO_TRAVELERS);
+    renderWho(); pickCarnet();
     await queue(loadRemote);
     localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
     $('cfg-token').value = '';
     showApp(); setStatus('ok'); renderAll();
     showToast('Appareil connecté.');
-    if (!storedCarnet()) openWhoModal();
+    if (!storedCarnet() && travelerIds().length > 1) openWhoModal();
   } catch (err) {
     cfg = null;
     $('setup-error').textContent = err.message || 'Connexion impossible.';
@@ -813,7 +823,7 @@ function disconnect() {
   if (!confirm('Supprimer la clé d\'accès et la copie locale de cet appareil ?\n\nLes vols restent enregistrés sur GitHub.')) return;
   try {
     localStorage.removeItem(CFG_KEY); localStorage.removeItem(CARNET_KEY);
-    Object.values(CARNETS).forEach(c => localStorage.removeItem(c.cache));
+    Object.values(CARNETS).forEach(c => localStorage.removeItem(c.cache)); localStorage.removeItem(TRAVELERS_KEY);
   } catch (e) {}
   cfg = null; flights = []; routes = []; dataSha = null;
   photoCache.forEach(u => { if (u.startsWith('blob:')) URL.revokeObjectURL(u); });
@@ -826,6 +836,13 @@ function storedCarnet() {
   try { const v = localStorage.getItem(CARNET_KEY); return CARNETS[v] ? v : null; } catch (e) { return null; }
 }
 function hashCarnet() { return hashRoute().carnet; }
+// The switcher at the top and the first "which logbook" question, from the travelers' list (hidden for one traveler)
+function renderWho() {
+  const ids = travelerIds();
+  $('who').innerHTML = ids.map(id => `<button type="button" data-carnet="${esc(id)}">${esc(CARNETS[id].label)}</button>`).join('');
+  document.querySelector('#who-modal .who-cards').innerHTML = ids.map(id => `<button type="button" class="who-card" data-carnet="${esc(id)}"><span class="who-initial">${esc(CARNETS[id].label.slice(0, 1).toUpperCase())}</span><b>${esc(CARNETS[id].label)}</b><span>Carnet ${esc(CARNETS[id].of)}</span></button>`).join('');
+  $('who').classList.toggle('who-many', ids.length > 2);
+}
 function updateCarnetUI() {
   document.querySelectorAll('[data-carnet]').forEach(b => {
     const on = b.dataset.carnet === carnet;
@@ -893,12 +910,11 @@ const VIEW_SLUG = { passport: 'passeport', journal: 'journal', map: 'carte', fli
 const SLUG_VIEW = Object.fromEntries(Object.entries(VIEW_SLUG).map(([v, sl]) => [sl, v]));
 function hashRoute() {
   const [c, v] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('/');
-  const name = Object.keys(CARNET_SLUG).find(k => CARNET_SLUG[k] === c);
-  return { carnet: name || null, view: SLUG_VIEW[v] || null };
+  return { carnet: CARNETS[c] ? c : null, view: SLUG_VIEW[v] || null };
 }
 const currentView = () => (document.querySelector('.view.active')?.id || 'view-passport').slice(5);
 function setRoute(push) {
-  const h = `#${CARNET_SLUG[carnet]}/${VIEW_SLUG[currentView()]}`;
+  const h = `#${carnet}/${VIEW_SLUG[currentView()]}`;
   if (location.hash === h && !history.state?.layer) return;
   const url = location.pathname + location.search + h;
   try {
@@ -3840,7 +3856,7 @@ function rankEmblemSVG(i, cls = 'rk-emb') {
   return `<svg class="${cls}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${parts[i] || parts[0]}</svg>`;
 }
 // The rank names; Liv's logbook takes the feminine
-const RANK_NAMES = () => (carnet === 'liv' ? ['Passagère', 'Voyageuse', 'Globe-trotteuse', 'Grande voyageuse', 'Légende', PG_ULTIMATE]
+const RANK_NAMES = () => (CARNETS[carnet]?.fem ? ['Passagère', 'Voyageuse', 'Globe-trotteuse', 'Grande voyageuse', 'Légende', PG_ULTIMATE]
   : [...PG_RANKS.map(([, n]) => n), PG_ULTIMATE]);
 const yearFrac = d => { const t = Date.parse(d + 'T12:00:00Z'); return 1970 + t / (365.25 * 864e5); };
 const aboutYear = y => (y == null ? 'pas au rythme actuel' : y <= new Date().getFullYear() + 0.5 ? 'cette année'
@@ -4428,7 +4444,7 @@ function renderAlbum(Y) {
   body.innerHTML = `<div class="al">
     ${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
     ${early ? `<p class="al-early">🎁 Le récap ${Y} apparaîtra le 1er décembre. D'ici là, ajoute les photos de chaque voyage à ton retour : elles t'y attendront.</p>` : ''}
-    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. Celles d'un voyage fait ensemble vont aussi dans le récap ${carnet === 'liv' ? 'de Papa' : CARNETS.liv.of}. Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
+    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. ${otherCarnets().length ? 'Celles d\'un voyage fait ensemble vont aussi dans le récap des autres voyageurs du voyage.' : ''} Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
     <div class="al-music">🎵 Musique du récap : <b>${esc(album.music?.[carnet]?.name || 'aucune')}</b>
       <label class="btn btn-ghost btn-sm al-add">${album.music?.[carnet] ? 'Changer' : 'Choisir un fichier'}<input type="file" accept="audio/*" hidden data-al-music></label>
@@ -4607,8 +4623,8 @@ function recapData(Y) {
   const pairs = count(yf, f => [city(f.from), city(f.to)].sort().join(' ↔ '));
   const longHaul = yf.filter(f => (f.distKm || 0) >= LONG_HAUL_KM).length;
   const nNewC = newOf(firstC).length;
-  // Liv's recap speaks to a girl: the names take the feminine
-  const g = (m, f) => (carnet === 'liv' ? f : m);
+  // The recap speaks to the traveler: the names agree with the traveler's gender (config.json)
+  const g = (m, f) => (CARNETS[carnet]?.fem ? f : m);
   const profile = pairs[0] && pairs[0][1] / yf.length >= 0.4 ? { name: g('Navetteur', 'Navetteuse'), line: `${pairs[0][0]} : ${plural(pairs[0][1], 'vol', 'vols')} sur ${yf.length}. Tu connais le chemin par cœur.` }
     : longHaul >= 2 && nNewC >= 2 ? { name: g('Explorateur au long cours', 'Exploratrice au long cours'), line: `${plural(longHaul, 'long-courrier', 'long-courriers')} et ${plural(nNewC, 'nouveau pays', 'nouveaux pays')}.` }
     : nNewC >= 3 ? { name: g('Explorateur', 'Exploratrice'), line: `${plural(nNewC, 'nouveau pays', 'nouveaux pays')} cette année.` }
@@ -6191,9 +6207,10 @@ function openModal(id) {
   // A new flight can also go to the other logbook (a flight taken together)
   $('also-other-wrap').hidden = !!f;
   $('bp-wrap').hidden = !!f;
-  $('also-other').checked = false;
-  $('also-other-label').textContent = `Ajouter aussi au carnet ${CARNETS[otherCarnet()].of}`;
-  $('co-travelers').placeholder = carnet === 'liv' ? 'ex. Papa, Maman' : `ex. ${CARNETS.liv.label}`;
+  const others = otherCarnets();
+  if (!others.length) $('also-other-wrap').hidden = true;
+  $('also-other-list').innerHTML = others.map(id => `<label><input type="checkbox" value="${esc(id)}"> ${esc(CARNETS[id].label)}</label>`).join('');
+  $('co-travelers').placeholder = others.length ? `ex. ${others.slice(0, 2).map(id => CARNETS[id].inOther).join(', ')}` : 'ex. Marie, Paul';
   $('flight-id').value = f ? f.id : '';
   if (f) {
     $('from-input').value = airportLabel(f.from); $('from-code').value = f.from;
@@ -6376,16 +6393,16 @@ async function saveFlight(e) {
     pendingTrack = null;
 
     if (existing?.photo && existing.photo !== flight.photo) deletePhoto(existing.photo, `Retrait de l'ancienne photo du vol ${label}`);
-    const alsoOther = !existing && $('also-other').checked;
+    const alsoTo = existing ? [] : [...document.querySelectorAll('#also-other-list input:checked')].map(i => i.value).filter(id => CARNETS[id] && id !== carnet);
     closeModal('flight-modal');
     showToast(existing ? '✅ Vol modifié et enregistré.' : '✅ Vol ajouté et enregistré.');
     pgQuiet = true;
     try { renderAll(); } finally { pgQuiet = false; }
     celebrateNew(pgBefore);
-    if (alsoOther) {
-      const other = CARNETS[otherCarnet()];
+    for (const id of alsoTo) {
+      const other = CARNETS[id];
       setStatus('busy', `Ajout au carnet ${other.of}…`);
-      copyToOtherCarnet(flight)
+      copyToOtherCarnet(flight, id)
         .then(r => { setStatus('ok'); showToast(r === 'exists' ? `Ce vol est déjà dans le carnet ${other.of}.` : `✅ Ajouté aussi au carnet ${other.of}.`); })
         .catch(err => { setStatus('error', err.message); showToast(`Non ajouté au carnet ${other.of}. ${err.message || ''}`, true); });
     }
@@ -7316,6 +7333,8 @@ async function exportBackup() {
       repo.file(CARNETS[name].file, JSON.stringify(doc, null, 2) + '\n');
     }
     // The recap album (photos, videos and music of the recaps, for both logbooks)
+    const { doc: travelersDoc } = await queue(() => readDataFile('config.json'));
+    if (travelersDoc) repo.file('config.json', JSON.stringify(travelersDoc, null, 2) + '\n');
     const { doc: albumDoc } = await queue(() => readDataFile(ALBUM_FILE));
     if (albumDoc) repo.file(ALBUM_FILE, JSON.stringify(albumDoc, null, 2) + '\n');
     // Every file of the photos, traces, videos and music folders and of their subfolders (photos/album: the recaps),
@@ -7600,33 +7619,53 @@ window.addEventListener('hashchange', applyRoute);   // an address typed or past
 // The demo's names in the page, its banner, and no "disconnect" in the menu
 function demoUI() {
   document.body.classList.add('demo');
-  document.querySelectorAll('[data-carnet]').forEach(b => {
-    const c = CARNETS[b.dataset.carnet];
-    if (b.classList.contains('who-card')) {
-      b.querySelector('.who-initial').textContent = c.label[0];
-      b.querySelector('b').textContent = c.label;
-      b.querySelector('b + span').textContent = `Carnet ${c.of}`;
-    } else b.textContent = c.label;
-  });
-  $('also-other-label').textContent = `Ajouter aussi au carnet ${CARNETS[otherCarnet()].of}`;
   const bar = document.createElement('div');
   bar.id = 'demo-bar';
   bar.innerHTML = '<span><b>Mode démo</b> · Les carnets d\'exemple de Thomas et Léa, une famille inventée. Rien n\'est enregistré : tout s\'efface en quittant la page.</span> <a href="./">Quitter la démo</a>';
   document.body.prepend(bar);
 }
 
+// The travelers' list (config.json): returns false when the data repository has none yet
+async function loadTravelers() {
+  const { doc } = await queue(() => readDataFile('config.json'));
+  if (!doc || !setTravelers(doc)) return false;
+  try { localStorage.setItem(TRAVELERS_KEY, JSON.stringify(doc)); } catch (e) {}
+  return true;
+}
+// The logbook to open: the one in the address, else the last one on this device, else the first traveler
+function pickCarnet() {
+  carnet = hashCarnet() || storedCarnet() || travelerIds()[0] || '';
+  if (hashCarnet()) { try { localStorage.setItem(CARNET_KEY, carnet); } catch (e) {} }
+}
+const NO_TRAVELERS = 'Les voyageurs ne sont pas encore réglés : le fichier config.json manque dans le dépôt de données.';
+
 async function init() {
   updateThemeButton();
-  carnet = hashCarnet() || storedCarnet() || (DEMO ? 'arnaud' : 'liv');
   if (DEMO) demoUI();
-  if (hashCarnet()) { try { localStorage.setItem(CARNET_KEY, carnet); } catch (e) {} }
   cfg = readCfg();
   if (!cfg) { showLanding(); return; }
+  // The travelers: this device's copy at once (offline too), else the data repository before anything else
+  try { setTravelers(JSON.parse(localStorage.getItem(TRAVELERS_KEY) || 'null')); } catch (e) {}
+  if (!travelerIds().length) {
+    try { if (!(await loadTravelers())) { showSetup(NO_TRAVELERS); return; } }
+    catch (e) { showSetup(e.message); return; }
+  } else {
+    // A change made elsewhere (a traveler added or renamed) shows at the next opening, or now
+    const before = JSON.stringify(CARNETS);
+    loadTravelers().then(ok => {
+      if (!ok || JSON.stringify(CARNETS) === before) return;
+      renderWho(); showApp();
+      if (!CARNETS[carnet]) switchCarnet(travelerIds()[0]); else updateCarnetUI();
+    }).catch(() => {});
+  }
+  renderWho();
+  pickCarnet();
+  const askWho = !hashCarnet() && !storedCarnet() && travelerIds().length > 1;   // a new device: which logbook?
   const home = location.hash === '#accueil';   // the home page's own address, also for a connected device
   showApp();
   showView(hashRoute().view || 'passport', false);
   if (home) { try { history.replaceState(null, '', location.pathname + location.search + '#accueil'); } catch (e) {} showLanding(); }
-  else if (!DEMO && !hashCarnet() && !storedCarnet()) openWhoModal();
+  else if (!DEMO && askWho) openWhoModal();
   const cached = readCache();
   if (cached?.doc) {
     try { applyDoc(cached.doc); dataSha = cached.sha || null; renderAll(); } catch (e) {}

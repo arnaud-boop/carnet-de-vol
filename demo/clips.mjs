@@ -56,11 +56,11 @@ const SCENES = {
     prep: `(async () => { await openRecap(2026); await new Promise(r => setTimeout(r, 2500)); })()`,
     play: `(async () => { recapFilm(); await __sl(14000); })()` },
   carnets: { size: PHONE, route: 'thomas/passeport', wait: 1500,
-    prep: `(async () => { await switchCarnet('liv'); await new Promise(r => setTimeout(r, 1200)); await switchCarnet('arnaud'); await new Promise(r => setTimeout(r, 1200)); renderAll(); showView('passport'); window.scrollTo(0, 0); await new Promise(r => setTimeout(r, 800)); })()`,
+    prep: `(async () => { await switchCarnet('lea'); await new Promise(r => setTimeout(r, 1200)); await switchCarnet('thomas'); await new Promise(r => setTimeout(r, 1200)); renderAll(); showView('passport'); window.scrollTo(0, 0); await new Promise(r => setTimeout(r, 800)); })()`,
     play: `(async () => {
-    await __sl(1300); document.querySelector('#who [data-carnet="liv"]').click(); await __sl(2200);
+    await __sl(1300); document.querySelector('#who [data-carnet="lea"]').click(); await __sl(2200);
     await __scroll(520, 1500); await __sl(900); await __scroll(0, 900);
-    document.querySelector('#who [data-carnet="arnaud"]').click(); await __sl(1800);
+    document.querySelector('#who [data-carnet="thomas"]').click(); await __sl(1800);
   })()` },
   succes: { size: DESK, route: 'thomas/succes', wait: 1800, play: `(async () => {
     await __sl(800); await __scroll(900, 3500); await __sl(900); await __scroll(1700, 2600); await __sl(900);
