@@ -7326,6 +7326,15 @@ document.addEventListener('click', e => {
     else if (item.dataset.more) loadExtAirDb();
   });
 });
+// The logo and the name, top left: back to the home page (the passport), from anywhere
+$('logo-home').addEventListener('click', e => {
+  e.preventDefault();
+  if (!cfg) return;
+  document.querySelectorAll('.modal-overlay.open').forEach(m => closeModal(m.id));
+  closeMapPanel();
+  showView('passport');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   const open = document.querySelectorAll('.modal-overlay.open');
