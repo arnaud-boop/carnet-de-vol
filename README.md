@@ -1,5 +1,8 @@
 # Le Grand Cirque (carnet-de-vol)
 
+Pour faire vivre le site (structure, format des données, tâches régulières, que faire
+quand un service externe casse) : lire [MAINTENANCE.md](MAINTENANCE.md) en premier.
+
 Carnet de vol personnel (SkyLog). Page statique publiee avec GitHub Pages.
 
 Ce depot ne contient aucune donnee de vol. Les vols et les photos sont dans un
