@@ -4453,8 +4453,52 @@ function recapData(Y) {
     rank: P.ultimate ? 5 : P.rankIdx, rankName: RANK_NAMES()[P.ultimate ? 5 : P.rankIdx], who: CARNETS[carnet].label,
     // From the album: the chosen photos and videos of each trip, and the background photos of the first and last screens
     chapters: yearTrips(Y).map(t => ({ title: t.title, start: t.start, end: t.end, countries: t.countries, items: tripItems(t).filter(isPicked) })).filter(c => c.items.length),
-    bgIntro: album.items.find(x => x.role?.[carnet] === 'intro'), bgOutro: album.items.find(x => x.role?.[carnet] === 'outro')
+    bgIntro: album.items.find(x => x.role?.[carnet] === 'intro'), bgOutro: album.items.find(x => x.role?.[carnet] === 'outro'),
+    compare: recapCompare(Y, yf.length, km, countries.length, visited),
+    records: recapRecords(ys, yf, P)
   };
+}
+// The year against the other years. Totals per year as in Statistics: dated flights, and flights of the history
+// whose year is remembered; the recap's own year keeps the recap's figures
+function recapCompare(Y, n, km, nCountries, visited) {
+  const by = {};
+  const add = (y, k, d) => { const o = by[y] = by[y] || { n: 0, km: 0 }; o.n += k; o.km += d; };
+  flights.forEach(f => add(+f.date.slice(0, 4), 1, f.distKm || 0));
+  routes.forEach(r => (r.known || []).forEach(k => { if (k.year) add(+k.year, k.n, k.n * r.distKm); }));
+  by[Y] = { n, km };
+  const years = Object.keys(by).map(Number).filter(y => y <= Y && by[y].n > 0).sort((a, b) => a - b);
+  if (years.length < 2) return null;
+  const cOf = y => new Set(flights.filter(f => f.date.startsWith(String(y))).flatMap(f => [f.from, f.to]).map(c => AIRPORTS[c]?.country).filter(cc => cc && visited.has(cc))).size;
+  const prev = by[Y - 1] || { n: 0, km: 0 };
+  const rank = years.slice().sort((a, b) => by[b].km - by[a].km).indexOf(Y) + 1;
+  const bars = [];
+  for (let y = years[0]; y <= Y; y++) bars.push({ y, km: by[y]?.km || 0 });
+  return { bars, rank, count: years.length, lastBigger: years.filter(y => y < Y && by[y].km > km).pop(), prev: { y: Y - 1, n: prev.n, km: prev.km, countries: cOf(Y - 1) }, now: { n, km, countries: nCountries } };
+}
+// Records beaten this year, against everything before it (dated flights, remembered flights, the undated history)
+function recapRecords(ys, yf, P) {
+  const before = [...P.ordered.filter(f => { const y = String(f.date || f.year || '').slice(0, 4); return y && y < ys; }), ...routes];
+  if (!before.length) return [];
+  const el = c => AIRPORTS[c]?.elev, lat = c => AIRPORTS[c]?.lat;
+  const dist = f => f.distKm || getDistance(f.from, f.to);
+  const best = (list, val, cmp) => list.reduce((b, f) => { const v = val(f); return Number.isFinite(v) && (b == null || cmp(v, b.v)) ? { v, f } : b; }, null);
+  const pick = (f, pickFn) => [f.from, f.to].filter(c => AIRPORTS[c]).reduce((a, c) => (a == null || pickFn(c, a) ? c : a), null);
+  const out = [];
+  // a record counts when it beats the old one by a real margin (not 0.1° further north)
+  const test = (icon, title, val, higher, show, margin) => {
+    const cmp = higher ? (a, b) => a > b : (a, b) => a < b;
+    const now = best(yf, val, cmp), was = best(before, val, cmp);
+    if (now && was && Math.abs(now.v - was.v) >= margin && cmp(now.v, was.v)) out.push({ icon, title, ...show(now, was) });
+  };
+  test('📏', 'Ton plus long vol', dist, true, (a, b) => ({ what: `${city(a.f.from)} → ${city(a.f.to)}`, value: `${fmtInt(a.v)} km`, old: `${city(b.f.from)} → ${city(b.f.to)}, ${fmtInt(b.v)} km` }), 50);
+  const north = f => Math.max(...[f.from, f.to].map(lat).filter(Number.isFinite)), south = f => Math.min(...[f.from, f.to].map(lat).filter(Number.isFinite));
+  const deg = v => `${Math.abs(v).toFixed(1)}° ${v < 0 ? 'S' : 'N'}`;
+  test('⬆️', 'Le plus au nord', north, true, (a, b) => ({ what: city(pick(a.f, (c, x) => lat(c) > lat(x))), value: deg(a.v), old: `${city(pick(b.f, (c, x) => lat(c) > lat(x)))}, ${deg(b.v)}` }), 0.5);
+  test('⬇️', 'Le plus au sud', south, false, (a, b) => ({ what: city(pick(a.f, (c, x) => lat(c) < lat(x))), value: deg(a.v), old: `${city(pick(b.f, (c, x) => lat(c) < lat(x)))}, ${deg(b.v)}` }), 0.5);
+  const high = f => Math.max(...[f.from, f.to].map(el).filter(Number.isFinite)), low = f => Math.min(...[f.from, f.to].map(el).filter(Number.isFinite));
+  test('🏔', "L'aéroport le plus haut", high, true, (a, b) => ({ what: city(pick(a.f, (c, x) => (el(c) ?? -1e9) > (el(x) ?? -1e9))), value: `${fmtInt(a.v)} m`, old: `${city(pick(b.f, (c, x) => (el(c) ?? -1e9) > (el(x) ?? -1e9)))}, ${fmtInt(b.v)} m` }), 50);
+  test('🏖', "L'aéroport le plus bas", low, false, (a, b) => ({ what: city(pick(a.f, (c, x) => (el(c) ?? 1e9) < (el(x) ?? 1e9))), value: `${fmtInt(a.v)} m`, old: `${city(pick(b.f, (c, x) => (el(c) ?? 1e9) < (el(x) ?? 1e9)))}, ${fmtInt(b.v)} m` }), 50);
+  return out;
 }
 
 // The map of the year: the world cropped to the year's flights, each flight drawn in turn (CSS, so a pause stops it)
@@ -4560,6 +4604,30 @@ function recapSlides(R) {
     <div class="rc-row rc-late1"><b data-count="${Math.round(R.km)}" data-fmt="1">0</b> km</div>
     <div class="rc-row rc-late2"><b data-count="${Math.round(R.mins / 60)}">0</b> heures dans les airs</div>
     <p class="rc-p rc-late3">soit ${earth >= 1 ? `${earth.toFixed(1)} fois le` : `${Math.round(earth * 100)} % du`} tour de la Terre</p>` });
+  if (R.compare) {
+    const C = R.compare, max = Math.max(...C.bars.map(b => b.km)) || 1, nb = C.bars.length, bw = 300 / nb;
+    const bars = C.bars.map((b, i) => {
+      const h = Math.max(1.5, b.km / max * 108), on = b.y === R.Y;
+      return `<rect class="rc-bar" x="${(10 + i * bw + bw * 0.14).toFixed(1)}" y="${(118 - h).toFixed(1)}" width="${(bw * 0.72).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(2, bw * 0.2).toFixed(1)}" fill="${on ? '#ffd27a' : 'rgba(255,255,255,.32)'}" style="animation-delay:${(0.2 + i * Math.min(0.08, 1.6 / nb)).toFixed(2)}s"/>`;
+    }).join('');
+    const sign = (d, u = '') => d > 0 ? `+${fmtInt(d)}${u}` : d < 0 ? `−${fmtInt(-d)}${u}` : 'autant';
+    const cell = (now, label, prev, delta) => `<div><b>${now}</b><span>${label}</span>${delta ? `<i class="${delta.startsWith('+') ? 'up' : delta.startsWith('−') ? 'down' : ''}">${delta}</i>` : ''}<small>en ${C.prev.y} : ${prev}</small></div>`;
+    const pct = C.prev.km ? Math.round((C.now.km - C.prev.km) / C.prev.km * 100) : null;
+    const line = C.rank === 1 ? 'Ta plus grosse année en kilomètres.'
+      : C.lastBigger && C.lastBigger < R.Y - 1 ? `Ta plus grosse année depuis ${C.lastBigger}.`
+      : `Ta ${C.rank}e année en kilomètres, sur ${C.count} années de vol.`;
+    S.push({ kind: 'anim', dur: 7, bg: 'rc-bg-4', html: `
+      <div class="rc-kicker">Ton année face aux autres</div>
+      <svg class="rc-years" viewBox="0 0 320 136" aria-hidden="true">${bars}
+        <text x="10" y="132" font-size="9" fill="rgba(255,255,255,.7)" font-family="Inter, sans-serif">${C.bars[0].y}</text>
+        <text x="310" y="132" font-size="9" fill="#ffd27a" font-weight="700" text-anchor="end" font-family="Inter, sans-serif">${R.Y}</text></svg>
+      <p class="rc-p rc-late1"><b>${esc(line)}</b>${C.prev.n && C.now.km < C.prev.km && C.now.n < C.prev.n ? ` Une année plus calme que ${C.prev.y}.` : ''}</p>
+      ${C.prev.n ? `<div class="rc-cmp rc-late2">
+        ${cell(R.n, 'vols', C.prev.n, sign(C.now.n - C.prev.n))}
+        ${cell(fmtInt(C.now.km), 'km', fmtInt(C.prev.km), pct == null ? '' : sign(pct, ' %'))}
+        ${cell(C.now.countries, 'pays', C.prev.countries, sign(C.now.countries - C.prev.countries))}
+      </div>` : ''}` });
+  }
   const step = Math.min(0.7, 5 / R.n);
   S.push({ kind: 'anim', dur: Math.min(14, 2.2 + R.n * step + 3), bg: 'rc-bg-3', html: `
     <div class="rc-kicker">Ton année, vol après vol</div>
@@ -4595,6 +4663,9 @@ function recapSlides(R) {
     <p class="rc-p">${esc(city(L.from))} → ${esc(city(L.to))}, le ${esc(formatDate(L.date))}</p>
     <div class="rc-big rc-big2">${fmtInt(L.distKm)}<small> km</small></div>
     <p class="rc-p">${durMinutes(L) ? `${Math.floor(durMinutes(L) / 60)} h ${String(durMinutes(L) % 60).padStart(2, '0')} de vol` : ''}${L.airline ? ` avec ${esc(L.airline)}` : ''}</p>` });
+  if (R.records.length) S.push({ kind: 'static', bg: 'rc-bg-5', html: `
+    <div class="rc-kicker">${R.records.length > 1 ? 'Records battus' : 'Record battu'} en ${R.Y}</div>
+    <ul class="rc-recs">${R.records.map((r, i) => `<li style="animation-delay:${(0.3 + i * 0.35).toFixed(2)}s"><span class="rc-rec-i">${r.icon}</span><span><small>${esc(r.title)}</small><b>${esc(r.what)}</b><em>${esc(r.value)}</em><i>Ancien record : ${esc(r.old)}</i></span></li>`).join('')}</ul>` });
   if (R.trips.length) S.push({ kind: 'static', bg: 'rc-bg-8', html: `
     <div class="rc-kicker">Tes voyages</div>
     <ol class="rc-trips">${R.trips.map(t => `<li><span>${esc(formatDate(t.start).slice(0, 5))}</span><b>${esc(t.title)}</b><small>${t.countries.map(cc => countryFlag(cc)).join(' ')} · ${plural(t.n, 'vol', 'vols')}</small></li>`).join('')}</ol>
