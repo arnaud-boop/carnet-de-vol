@@ -21,7 +21,8 @@ const keyOf = req => { const u = new URL(req.url); u.search = ''; u.hash = ''; r
 
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('/version.txt') || url.pathname.includes('/__gh')) return;
+  // Videos (home page) go straight to the network: too big to keep, and read in pieces
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('/version.txt') || url.pathname.endsWith('.mp4') || url.pathname.includes('/__gh')) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE), key = keyOf(req);
     const net = fetch(req).then(r => {

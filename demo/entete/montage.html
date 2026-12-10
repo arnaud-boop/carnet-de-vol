@@ -1,0 +1,55 @@
+<!DOCTYPE html><html><body style="margin:0"><canvas id="c" width="1280" height="720"></canvas>
+<script src="mp4-muxer.js"></script><script>
+// Header video of the home page: 11 plans of S seconds, F seconds of cross-fade, a seamless loop
+const PLANS = [['7429835-hd_1280_720_25fps.mp4', 4.0], ['4407726-hd_1280_720_30fps.mp4', 9.0], ['4105308-hd_1280_720_30fps.mp4', 4.0],
+  ['4396425-hd_1280_720_60fps.mp4', 34.0], ['3740022-hd_1280_720_24fps.mp4', 6.0], ['6472910-hd_1280_720_24fps.mp4', 12.0],
+  ['3119876-hd_1280_720_25fps.mp4', 6.0], ['4873823-hd_1280_720_25fps.mp4', 3.0], ['4274798-hd_1280_720_25fps.mp4', 4.0],
+  ['8970054-hd_1280_720_25fps.mp4', 2.0], ['10302167-hd_1366_720_25fps.mp4', 12.0]];
+const S = 2.2, F = 0.5, FPS = 25, W = 1280, H = 720, T = PLANS.length * S;
+const seekTo = (v, t) => new Promise(r => { if (Math.abs(v.currentTime - t) < 1e-4) return r(); v.onseeked = () => r(); v.currentTime = t; });
+function cover(g, v, a) { const s = Math.max(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * s, h = v.videoHeight * s; g.globalAlpha = a; g.drawImage(v, (W - w) / 2, (H - h) / 2, w, h); g.globalAlpha = 1; }
+async function make(bitrate) {
+  // One video element, plan after plan; the last frames of each plan are kept for the cross-fade into the next one
+  const v = document.createElement('video'); v.muted = true; v.preload = 'auto';
+  const load = f => new Promise((r, j) => { v.onloadeddata = () => r(); v.onerror = j; v.src = '../clips/' + f; });
+  const c = document.getElementById('c'), g = c.getContext('2d', { willReadFrequently: true });   // a canvas in memory: what is read back is what was drawn
+  const grab = async t => { await seekTo(v, t); await new Promise(r => requestAnimationFrame(() => r())); cover(g, v, 1); return createImageBitmap(g.getImageData(0, 0, W, H)); };
+  const NF = Math.round(F * FPS), NS = Math.round(S * FPS);
+  const target = new Mp4Muxer.ArrayBufferTarget();
+  const muxer = new Mp4Muxer.Muxer({ target, fastStart: 'in-memory', video: { codec: 'avc', width: W, height: H, frameRate: FPS } });
+  let err = null;
+  const enc = new VideoEncoder({ output: (ch, m) => muxer.addVideoChunk(ch, m), error: e => { err = e; } });
+  let cfg = null;
+  for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028']) { const cc = { codec, width: W, height: H, bitrate, framerate: FPS, bitrateMode: 'variable', avc: { format: 'avc' } }; if ((await VideoEncoder.isConfigSupported(cc)).supported) { cfg = cc; break; } }
+  enc.configure(cfg);
+  const tailOf = async i => { const out = []; for (let j = 0; j < NF; j++) out.push(await grab(PLANS[i][1] + S + j / FPS)); return out; };
+  const last = PLANS.length - 1;
+  await load(PLANS[last][0]); let prevTail = await tailOf(last);   // the loop: the last plan fades into the first
+  let k = 0, poster = null;
+  for (let i = 0; i < PLANS.length; i++) {
+    await load(PLANS[i][0]);
+    for (let j = 0; j < NS; j++, k++) {
+      await seekTo(v, PLANS[i][1] + j / FPS); await new Promise(r => requestAnimationFrame(() => r()));
+      cover(g, v, 1);
+      if (j < NF) { g.globalAlpha = 1 - j / NF; g.drawImage(prevTail[j], 0, 0); g.globalAlpha = 1; }
+      if (k === Math.round(0.9 * FPS)) poster = c.toDataURL('image/jpeg', 0.72);
+      const px = g.getImageData(0, 0, W, H);
+      const fr = new VideoFrame(px.data, { format: 'RGBA', codedWidth: W, codedHeight: H, timestamp: Math.round(k / FPS * 1e6), duration: Math.round(1e6 / FPS) });
+      enc.encode(fr, { keyFrame: k % (FPS * 2) === 0 }); fr.close();
+      if (enc.encodeQueueSize > 10) await new Promise(r => setTimeout(r, 5));
+    }
+    prevTail.forEach(b => b.close());
+    if (i < last) prevTail = await tailOf(i);
+  }
+  await enc.flush(); muxer.finalize(); if (err) throw err;
+  // read the result back at a few instants
+  const blobUrl = URL.createObjectURL(new Blob([target.buffer], { type: 'video/mp4' }));
+  const w = document.createElement('video'); w.muted = true; w.src = blobUrl; await new Promise(r => { w.onloadeddata = r; });
+  const sheet = document.createElement('canvas'); sheet.width = 1280; sheet.height = 240; const sg = sheet.getContext('2d');
+  const ts = [0.9, 3.3, 5.5, 7.7, 9.9, 12.1, 14.3, 16.5, 18.7, 20.9, 23.1, 24.1];
+  for (const [i, t] of ts.entries()) { await seekTo(w, t); await new Promise(r => requestAnimationFrame(() => r())); sg.drawImage(w, (i % 6) * 213, Math.floor(i / 6) * 120, 213, 120); }
+  window.__sheet = sheet.toDataURL('image/jpeg', 0.8);
+  const buf = new Uint8Array(target.buffer); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { codec: cfg.codec, frames: k, mp4: btoa(bin), poster, sheet: window.__sheet };
+}
+</script></body></html>

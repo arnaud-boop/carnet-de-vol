@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-10.14">
+  <meta name="app-version" content="2026-12-10.15">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -649,74 +649,138 @@
     .al-intro{font-size:13px;margin:0 0 8px;}
     /* Page d'accueil (#landing) */
     body.lp-on .top, body.lp-on #banner, body.lp-on #setup, body.lp-on #app, body.lp-on #demo-bar{display:none!important;}
-    #landing{font-size:16px;line-height:1.55;}
-    .lp-wrap{max-width:1080px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));}
-    .lp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:16px;}
-    .lp-logo{font:600 22px var(--serif);letter-spacing:-.3px;display:flex;align-items:center;gap:8px;color:var(--text);text-decoration:none;white-space:nowrap;}
-    .lp-logo svg{width:30px;height:30px;color:var(--accent);}
-    .lp-btn{display:inline-flex;align-items:center;padding:11px 20px;border-radius:999px;font:500 15px var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s;}
-    .lp-dark{background:var(--ink);color:var(--on-ink);}
+    #landing{font-size:16px;line-height:1.55;overflow-x:clip;}
+    .lp-wrap{max-width:1120px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));}
+    .lp-btn{display:inline-flex;align-items:center;padding:12px 22px;border-radius:999px;font:500 15px var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap;transition:background .2s,border-color .2s,transform .2s;}
+    .lp-btn:hover{transform:translateY(-1px);}
     .lp-accent{background:var(--accent);color:#fff;}.lp-accent:hover{background:var(--accent2);}
-    .lp-ghost{color:var(--text);border:1px solid var(--border);}.lp-ghost:hover{border-color:var(--accent);}
+    .lp-light{background:#FFFDF8;color:#2A241D;}
+    .lp-glass{color:#fff;border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.08);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}
+    .lp-glass:hover{background:rgba(255,255,255,.18);}
     .lp-sm{padding:8px 16px;font-size:14px;}
     .lp-cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center;}
-    .lp-cta small{width:100%;color:var(--text3);font-size:13px;}
-    .lp-hero{display:grid;grid-template-columns:1fr 1.1fr;gap:48px;align-items:center;padding-block:40px 80px;}
     .lp-eyebrow{font:500 12px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent2);margin-bottom:14px;}
-    .lp-h1{font:600 clamp(42px,6vw,66px)/1.02 var(--serif);letter-spacing:-1.5px;text-wrap:balance;}
-    .lp-lead{font-size:19px;color:var(--text2);margin:20px 0 28px;max-width:34em;}
-    .lp-shot{margin:0;border-radius:14px;border:1px solid var(--border);background:var(--card);box-shadow:0 18px 40px rgba(60,40,20,.16);overflow:hidden;}
-    .lp-shot img{display:block;width:100%;height:auto;}
-    .lp-shot-form{max-width:420px;justify-self:center;}
-    .lp-phone{margin:0;width:100%;max-width:250px;border-radius:30px;border:7px solid #1E1A16;background:#1E1A16;box-shadow:0 20px 44px rgba(40,25,10,.28);overflow:hidden;}
-    .lp-phone img{display:block;width:100%;height:auto;border-radius:22px;}
-    .lp-hero-vis{position:relative;padding-bottom:40px;}
-    .lp-phone-hero{position:absolute;right:-10px;bottom:0;width:31%;border-width:5px;border-radius:22px;}
-    .lp-phone-hero img{border-radius:16px;}
-    .lp-phones{display:flex;justify-content:center;}
-    .lp-sec{padding-block:72px;border-top:1px solid var(--border);}
-    .lp-h2{font:600 clamp(30px,4vw,42px)/1.1 var(--serif);letter-spacing:-.8px;text-wrap:balance;max-width:20em;}
-    .lp-sub{color:var(--text2);margin-top:10px;max-width:40em;}
-    .lp-feat{display:grid;grid-template-columns:1fr 1.15fr;gap:56px;align-items:center;margin-top:64px;}
-    .lp-feat.lp-first{margin-top:0;}
-    .lp-feat.lp-rev{grid-template-columns:1.15fr 1fr;}
-    .lp-feat.lp-rev .lp-ftext{order:2;}
-    .lp-ftext{min-width:0;}
-    .lp-ftext h3{font:600 26px/1.15 var(--serif);letter-spacing:-.4px;margin-bottom:10px;text-wrap:balance;}
-    .lp-ftext .lp-h3-big{font-size:34px;}
-    .lp-ftext p{color:var(--text2);}
-    .lp-ftext ul{margin-top:12px;padding:0;list-style:none;color:var(--text2);}
-    .lp-ftext li{padding-left:20px;position:relative;margin:4px 0;}
-    .lp-ftext li::before{content:"";position:absolute;left:2px;top:.6em;width:8px;height:8px;border-radius:50%;background:var(--accent);}
-    .lp-grid3,.lp-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:56px;}
-    .lp-steps{counter-reset:lps;margin-top:40px;}
-    .lp-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px;}
-    .lp-card .lp-ic{font-size:26px;margin-bottom:10px;}
-    .lp-card h3{font:600 19px var(--serif);margin-bottom:6px;}
-    .lp-card p{color:var(--text2);font-size:15px;}
-    .lp-steps .lp-card::before{counter-increment:lps;content:counter(lps);display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--on-ink);font:600 15px var(--sans);margin-bottom:12px;}
-    .lp-band{background:var(--passport);color:#FBEBD5;border-radius:24px;padding:48px;display:grid;grid-template-columns:1.2fr 1fr;gap:40px;align-items:center;}
+    .lp-h2{font:600 clamp(30px,4.2vw,46px)/1.08 var(--serif);letter-spacing:-.8px;text-wrap:balance;}
+    /* Hero: the travel video, the Grand Cirque's notifications over it */
+    .lp-hero{position:relative;min-height:100svh;color:#fff;display:flex;flex-direction:column;overflow:hidden;background:#1B1410;}
+    .lp-hero-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+    .lp-hero-veil{position:absolute;inset:0;background:linear-gradient(90deg,rgba(20,14,10,.78) 0%,rgba(20,14,10,.45) 48%,rgba(20,14,10,.15) 100%),linear-gradient(0deg,rgba(20,14,10,.55),transparent 40%);}
+    .lp-hero-in{position:relative;flex:1;display:flex;flex-direction:column;width:100%;padding-top:env(safe-area-inset-top,0px);}
+    .lp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:18px;}
+    .lp-logo{font:600 22px var(--serif);letter-spacing:-.3px;display:flex;align-items:center;gap:8px;color:#fff;text-decoration:none;white-space:nowrap;}
+    .lp-logo svg{width:30px;height:30px;color:#F4C46A;}
+    .lp-hero-main{flex:1;display:grid;grid-template-columns:1.15fr 1fr;gap:40px;align-items:center;padding-block:20px 90px;}
+    .lp-phases{display:flex;flex-wrap:wrap;gap:6px 18px;font:500 12px var(--mono);letter-spacing:.14em;text-transform:uppercase;margin-bottom:18px;}
+    .lp-phases span{opacity:.45;transition:opacity .4s,color .4s;position:relative;padding-bottom:6px;}
+    .lp-phases span::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:0;background:#F4C46A;transition:width .5s;}
+    .lp-phases span.on{opacity:1;color:#F4C46A;}
+    .lp-phases span.on::after{width:100%;}
+    .lp-h1{font:600 clamp(44px,6.6vw,80px)/1 var(--serif);letter-spacing:-1.8px;text-wrap:balance;text-shadow:0 2px 24px rgba(0,0,0,.25);}
+    .lp-lead{font-size:19px;color:rgba(255,255,255,.88);margin:22px 0 30px;max-width:32em;}
+    .lp-note{display:block;margin-top:14px;color:rgba(255,255,255,.7);font-size:13px;}
+    .lp-notifs{position:relative;height:300px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:12px;}
+    .lp-notif{display:flex;align-items:center;gap:12px;width:min(340px,100%);padding:12px 14px;border-radius:16px;background:rgba(255,253,248,.94);color:#2A241D;box-shadow:0 14px 34px rgba(0,0,0,.28);
+      animation:lpIn .55s cubic-bezier(.2,.8,.2,1) both;transition:opacity .5s,transform .5s;}
+    .lp-notif .ic{flex:none;width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:20px;background:#F6EFE2;}
+    .lp-notif b{display:block;font:600 14px var(--sans);}
+    .lp-notif span{display:block;font-size:13px;color:#685D50;}
+    .lp-notif small{display:block;font:500 10px var(--mono);letter-spacing:.08em;color:#B5432A;text-transform:uppercase;white-space:nowrap;margin-bottom:2px;}
+    .lp-notif.old{opacity:.55;transform:scale(.96);}
+    .lp-notif.gone{opacity:0;transform:translateY(-14px) scale(.94);}
+    @keyframes lpIn{from{opacity:0;transform:translateY(22px) scale(.96);}to{opacity:1;transform:none;}}
+    .lp-scroll{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:26px;height:42px;border:2px solid rgba(255,255,255,.6);border-radius:14px;}
+    .lp-scroll span{position:absolute;left:50%;top:8px;width:4px;height:8px;margin-left:-2px;border-radius:2px;background:#fff;animation:lpWheel 1.8s infinite;}
+    @keyframes lpWheel{0%{opacity:0;transform:translateY(0);}30%{opacity:1;}100%{opacity:0;transform:translateY(14px);}}
+    /* Sections */
+    .lp-sec{padding-block:96px;}
+    .lp-rv{opacity:0;transform:translateY(28px);transition:opacity .8s ease,transform .8s cubic-bezier(.2,.8,.2,1);}
+    .lp-rv.in{opacity:1;transform:none;}
+    /* The features: text on the left, a screen that stays in place on the right and plays the matching film */
+    .lp-story{display:grid;grid-template-columns:1fr 1.25fr;gap:64px;margin-top:40px;}
+    .lp-step{min-height:72vh;display:flex;flex-direction:column;justify-content:center;opacity:.32;transition:opacity .5s;}
+    .lp-step.on{opacity:1;}
+    .lp-num{font:600 14px var(--mono);color:var(--accent);margin-bottom:10px;}
+    .lp-step h3{font:600 30px/1.12 var(--serif);letter-spacing:-.5px;margin-bottom:12px;text-wrap:balance;}
+    .lp-step p{color:var(--text2);font-size:17px;}
+    .lp-step ul,.lp-recap-text ul{margin-top:14px;padding:0;list-style:none;color:var(--text2);}
+    .lp-step li,.lp-recap-text li{padding-left:22px;position:relative;margin:6px 0;}
+    .lp-step li::before,.lp-recap-text li::before{content:"";position:absolute;left:2px;top:.6em;width:8px;height:8px;border-radius:50%;background:var(--accent);}
+    .lp-inline{display:none;margin:22px 0 0;}
+    .lp-stage{position:sticky;top:12vh;height:76vh;display:grid;place-items:center;}
+    .lp-device{grid-area:1/1;transition:opacity .6s,transform .6s cubic-bezier(.2,.8,.2,1);}
+    .lp-device.off{opacity:0;transform:translateY(24px) scale(.97);pointer-events:none;}
+    .lp-browser{width:100%;border-radius:14px;border:1px solid var(--border);background:var(--card);box-shadow:0 30px 70px rgba(60,40,20,.22);overflow:hidden;position:relative;aspect-ratio:1280/832;}
+    .lp-bar{height:32px;display:flex;gap:7px;align-items:center;padding:0 14px;background:var(--bg3);}
+    .lp-bar i{width:11px;height:11px;border-radius:50%;background:var(--border);}
+    .lp-browser video{position:absolute;left:0;right:0;bottom:0;top:32px;width:100%;height:calc(100% - 32px);object-fit:cover;opacity:0;transition:opacity .5s;}
+    .lp-browser video.on{opacity:1;}
+    .lp-handset{width:min(300px,70%);aspect-ratio:586/1266;border-radius:38px;border:9px solid #1E1A16;background:#1E1A16;box-shadow:0 30px 70px rgba(40,25,10,.35);overflow:hidden;margin:0;}
+    .lp-handset video{width:100%;height:100%;object-fit:cover;display:block;border-radius:29px;}
+    .lp-desk video{width:100%;display:block;border-radius:12px;border:1px solid var(--border);box-shadow:0 18px 40px rgba(60,40,20,.16);}
+    .lp-inline.lp-phone video{width:min(260px,70%);display:block;margin:0 auto;border-radius:26px;border:7px solid #1E1A16;}
+    /* The recap: a dark band in the recap's colors */
+    .lp-recap{background:radial-gradient(120% 90% at 80% 20%,#6A2A5E 0%,#2B1B4A 55%,#160F26 100%);color:#fff;padding-block:100px;overflow:hidden;}
+    .lp-recap-in{display:grid;grid-template-columns:1.2fr 1fr;gap:56px;align-items:center;}
+    .lp-recap .lp-eyebrow{color:#F4C46A;}
+    .lp-recap p{color:rgba(255,255,255,.85);margin-top:14px;font-size:17px;}
+    .lp-recap-text ul{color:rgba(255,255,255,.85);}
+    .lp-recap-text li::before{background:#F4C46A;}
+    .lp-counters{display:flex;flex-wrap:wrap;gap:28px 40px;margin:28px 0 8px;}
+    .lp-counters b{display:block;font:600 46px/1 var(--serif);color:#F4C46A;font-variant-numeric:tabular-nums;}
+    .lp-counters span{font-size:14px;color:rgba(255,255,255,.75);}
+    .lp-recap-phone{justify-self:center;transform:rotate(-3deg);}
+    .lp-recap-phone.in{transform:rotate(-3deg);}
+    /* Data, how it works, the end */
+    .lp-band{background:var(--passport);color:#FBEBD5;border-radius:26px;padding:52px;display:grid;grid-template-columns:1.2fr 1fr;gap:40px;align-items:center;}
     .lp-band .lp-h2{color:var(--gold);}
     .lp-band p{color:#F0DCC2;margin-top:12px;}
     .lp-facts{display:grid;gap:12px;}
     .lp-facts div{background:rgba(255,255,255,.07);border:1px solid rgba(227,197,140,.25);border-radius:14px;padding:14px 16px;}
     .lp-facts b{color:var(--gold);display:block;font-weight:600;}
-    .lp-final{text-align:center;}
-    .lp-final .lp-h2{margin:0 auto;}
-    .lp-final .lp-cta{justify-content:center;margin-top:24px;}
-    .lp-foot{padding-block:28px 44px;color:var(--text3);font-size:13px;border-top:1px solid var(--border);}
+    .lp-route{position:relative;margin-top:48px;}
+    .lp-route-line{position:absolute;left:0;right:0;top:-6px;width:100%;height:60px;overflow:visible;}
+    .lp-route-line path{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:2 9;stroke-linecap:round;vector-effect:non-scaling-stroke;}
+    .lp-route-plane{position:absolute;top:0;left:0;width:30px;height:30px;color:var(--accent);offset-path:path("M20 40 C 250 -10, 400 70, 500 30 S 800 -5, 980 30");offset-rotate:auto 90deg;offset-distance:0%;transition:offset-distance .1s linear;}
+    .lp-route-plane svg{width:30px;height:30px;}
+    .lp-howto{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;padding-top:80px;}
+    .lp-card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:24px;}
+    .lp-card h3{font:600 20px var(--serif);margin:12px 0 6px;}
+    .lp-card p{color:var(--text2);font-size:15px;}
+    .lp-dot{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--on-ink);font:600 15px var(--sans);}
+    .lp-howto .lp-card:nth-child(2){transition-delay:.12s;}.lp-howto .lp-card:nth-child(3){transition-delay:.24s;}
+    .lp-final{position:relative;color:#fff;text-align:center;padding-block:130px;overflow:hidden;background:#1B1410;}
+    .lp-final-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+    .lp-final-veil{position:absolute;inset:0;background:rgba(20,14,10,.62);}
+    .lp-final-in{position:relative;}
+    .lp-final .lp-h2{margin:0 auto;max-width:16em;}
+    .lp-final p{color:rgba(255,255,255,.85);margin:14px 0 26px;font-size:18px;}
+    .lp-final .lp-cta{justify-content:center;}
+    .lp-foot{padding-block:28px 44px;color:var(--text3);font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;}
     .setup-back{display:inline-block;margin-bottom:12px;color:var(--text2);font-size:14px;text-decoration:none;}
-    @media(max-width:820px){
-      .lp-hero,.lp-feat,.lp-feat.lp-rev,.lp-band{grid-template-columns:1fr;gap:28px;}
-      .lp-feat.lp-rev .lp-ftext{order:0;}
-      .lp-grid3,.lp-steps{grid-template-columns:1fr;}
-      .lp-hero{padding-block:20px 56px;}
+    @media(max-width:900px){
+      .lp-hero-main{grid-template-columns:1fr;align-content:end;gap:22px;padding-block:10px 80px;}
+      .lp-hero-veil{background:linear-gradient(0deg,rgba(20,14,10,.85) 0%,rgba(20,14,10,.55) 55%,rgba(20,14,10,.3) 100%);}
+      .lp-notifs{height:150px;align-items:stretch;order:-1;}
+      .lp-notif{width:100%;}
       .lp-lead{font-size:17px;}
-      .lp-sec{padding-block:52px;}
-      .lp-band{padding:28px;}
+      .lp-phases{gap:6px 12px;font-size:10px;letter-spacing:.1em;}
       .lp-hide-s{display:none;}
-      .lp-phone-hero{right:-4px;width:30%;}
-      .lp-phone{max-width:230px;}
+      .lp-story{grid-template-columns:1fr;}
+      .lp-stage{display:none;}
+      .lp-step{min-height:0;opacity:1;margin-bottom:56px;}
+      .lp-inline{display:block;}
+      .lp-recap-in,.lp-band{grid-template-columns:1fr;}
+      .lp-band{padding:30px;}
+      .lp-howto{grid-template-columns:1fr;padding-top:24px;}
+      .lp-route-line,.lp-route-plane{display:none;}
+      .lp-sec{padding-block:64px;}
+      .lp-recap{padding-block:64px;}
+    }
+    @media(prefers-reduced-motion:reduce){
+      .lp-rv{opacity:1;transform:none;transition:none;}
+      .lp-notif{animation:none;}
+      .lp-scroll span{animation:none;}
+      .lp-step{opacity:1;}
     }
     /* Demo mode (?demo=1) */
     #demo-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;padding:8px max(16px,env(safe-area-inset-left,0px));background:var(--passport);color:#FBEBD5;font-size:13px;text-align:center;}
@@ -1305,70 +1369,99 @@
   </style>
 </head>
 <body>
-<!-- Page d'accueil (vouvoiement) : pour toute personne non connectée, et depuis le menu. Images : carnets d'exemple (demo/captures.mjs) -->
+<!-- Page d'accueil (vouvoiement) : pour toute personne non connectée, depuis le menu, et à l'adresse #accueil.
+     Vidéo d'en-tête : demo/entete (plans Pexels) ; vidéos des fonctions : demo/clips.mjs (carnets d'exemple uniquement) -->
 <div id="landing" hidden>
-  <div class="lp-wrap">
-    <div class="lp-top">
-      <a class="lp-logo" href="./" aria-label="Le Grand Cirque"><svg aria-hidden="true" viewBox="0 0 64 64" fill="currentColor"><rect x="23.6" y="9.6" width="16.8" height="1" rx=".5" opacity=".5"/><path d="M3.00 24.60 L3.06 24.35 L3.25 24.11 L3.56 23.86 L3.99 23.62 L4.54 23.38 L5.21 23.15 L5.99 22.93 L6.89 22.71 L7.89 22.50 L8.99 22.30 L10.20 22.11 L11.49 21.93 L12.88 21.76 L14.35 21.60 L15.89 21.46 L17.50 21.33 L19.17 21.21 L20.90 21.11 L22.68 21.02 L24.49 20.95 L26.34 20.89 L28.21 20.85 L30.10 20.83 L32.00 20.82 L33.90 20.83 L35.79 20.85 L37.66 20.89 L39.51 20.95 L41.32 21.02 L43.10 21.11 L44.83 21.21 L46.50 21.33 L48.11 21.46 L49.65 21.60 L51.12 21.76 L52.51 21.93 L53.80 22.11 L55.01 22.30 L56.11 22.50 L57.11 22.71 L58.01 22.93 L58.79 23.15 L59.46 23.38 L60.01 23.62 L60.44 23.86 L60.75 24.11 L60.94 24.35 L61.00 24.60 L61.00 24.60 L60.94 25.18 L60.75 25.75 L60.44 26.32 L60.01 26.88 L59.46 27.44 L58.79 27.98 L58.01 28.50 L57.11 29.01 L56.11 29.50 L55.01 29.97 L53.80 30.42 L52.51 30.84 L51.12 31.23 L49.65 31.60 L48.11 31.93 L46.50 32.24 L44.83 32.51 L43.10 32.75 L41.32 32.95 L39.51 33.12 L37.66 33.25 L35.79 33.34 L33.90 33.40 L32.00 33.42 L30.10 33.40 L28.21 33.34 L26.34 33.25 L24.49 33.12 L22.68 32.95 L20.90 32.75 L19.17 32.51 L17.50 32.24 L15.89 31.93 L14.35 31.60 L12.88 31.23 L11.49 30.84 L10.20 30.42 L8.99 29.97 L7.89 29.50 L6.89 29.01 L5.99 28.50 L5.21 27.98 L4.54 27.44 L3.99 26.88 L3.56 26.32 L3.25 25.75 L3.06 25.18 L3.00 24.60 Z"/><path d="M23.20 50.60 L23.28 50.38 L23.50 50.17 L23.87 49.96 L24.38 49.76 L25.02 49.58 L25.78 49.41 L26.64 49.27 L27.60 49.15 L28.63 49.05 L29.72 48.98 L30.85 48.93 L32.00 48.92 L33.15 48.93 L34.28 48.98 L35.37 49.05 L36.40 49.15 L37.36 49.27 L38.22 49.41 L38.98 49.58 L39.62 49.76 L40.13 49.96 L40.50 50.17 L40.72 50.38 L40.80 50.60 L40.80 50.60 L40.72 51.01 L40.50 51.41 L40.13 51.79 L39.62 52.16 L38.98 52.50 L38.22 52.81 L37.36 53.08 L36.40 53.30 L35.37 53.48 L34.28 53.61 L33.15 53.69 L32.00 53.72 L30.85 53.69 L29.72 53.61 L28.63 53.48 L27.60 53.30 L26.64 53.08 L25.78 52.81 L25.02 52.50 L24.38 52.16 L23.87 51.79 L23.50 51.41 L23.28 51.01 L23.20 50.60 Z"/><path d="M32.00 9.00 L32.90 9.40 L33.50 10.40 L33.90 12.50 L34.30 16.00 L34.60 20.00 L34.70 26.00 L34.50 32.00 L34.00 38.00 L33.50 44.00 L33.10 50.00 L32.80 54.50 L32.00 55.60 L32.00 55.60 L31.20 54.50 L30.90 50.00 L30.50 44.00 L30.00 38.00 L29.50 32.00 L29.30 26.00 L29.40 20.00 L29.70 16.00 L30.10 12.50 L30.50 10.40 L31.10 9.40 Z"/></svg><span>Le Grand Cirque</span></a>
-      <div class="lp-cta"><a class="lp-btn lp-ghost lp-sm lp-hide-s" href="./?demo=1">Essayer la démo</a><a class="lp-btn lp-dark lp-sm" href="#" data-lp-connect onclick="lpConnect(event)">Se connecter</a></div>
-    </div>
-    <div class="lp-hero">
-      <div>
-        <div class="lp-eyebrow">Carnet de vol personnel</div>
-        <h1 class="lp-h1">Le carnet de tous vos vols.</h1>
-        <p class="lp-lead">Le Grand Cirque réunit chaque vol que vous avez pris : une carte du monde, un passeport qui se remplit de tampons, vos statistiques, et chaque année un récap à regarder et à partager.</p>
-        <div class="lp-cta">
-          <a class="lp-btn lp-accent" href="./?demo=1">Essayer la démo</a>
-          <a class="lp-btn lp-ghost" href="#" data-lp-connect onclick="lpConnect(event)">Se connecter</a>
-          <small>La démo ouvre les carnets d'une famille inventée. Rien n'est enregistré.</small>
+  <div class="lp-hero" id="lp-hero">
+    <video class="lp-hero-video" id="lp-hero-video" src="img/accueil/entete.mp4" poster="img/accueil/entete.jpg" muted loop playsinline preload="auto" aria-hidden="true"></video>
+    <div class="lp-hero-veil"></div>
+    <div class="lp-wrap lp-hero-in">
+      <div class="lp-top">
+        <a class="lp-logo" href="./" aria-label="Le Grand Cirque"><svg aria-hidden="true" viewBox="0 0 64 64" fill="currentColor"><rect x="23.6" y="9.6" width="16.8" height="1" rx=".5" opacity=".5"/><path d="M3.00 24.60 L3.06 24.35 L3.25 24.11 L3.56 23.86 L3.99 23.62 L4.54 23.38 L5.21 23.15 L5.99 22.93 L6.89 22.71 L7.89 22.50 L8.99 22.30 L10.20 22.11 L11.49 21.93 L12.88 21.76 L14.35 21.60 L15.89 21.46 L17.50 21.33 L19.17 21.21 L20.90 21.11 L22.68 21.02 L24.49 20.95 L26.34 20.89 L28.21 20.85 L30.10 20.83 L32.00 20.82 L33.90 20.83 L35.79 20.85 L37.66 20.89 L39.51 20.95 L41.32 21.02 L43.10 21.11 L44.83 21.21 L46.50 21.33 L48.11 21.46 L49.65 21.60 L51.12 21.76 L52.51 21.93 L53.80 22.11 L55.01 22.30 L56.11 22.50 L57.11 22.71 L58.01 22.93 L58.79 23.15 L59.46 23.38 L60.01 23.62 L60.44 23.86 L60.75 24.11 L60.94 24.35 L61.00 24.60 L61.00 24.60 L60.94 25.18 L60.75 25.75 L60.44 26.32 L60.01 26.88 L59.46 27.44 L58.79 27.98 L58.01 28.50 L57.11 29.01 L56.11 29.50 L55.01 29.97 L53.80 30.42 L52.51 30.84 L51.12 31.23 L49.65 31.60 L48.11 31.93 L46.50 32.24 L44.83 32.51 L43.10 32.75 L41.32 32.95 L39.51 33.12 L37.66 33.25 L35.79 33.34 L33.90 33.40 L32.00 33.42 L30.10 33.40 L28.21 33.34 L26.34 33.25 L24.49 33.12 L22.68 32.95 L20.90 32.75 L19.17 32.51 L17.50 32.24 L15.89 31.93 L14.35 31.60 L12.88 31.23 L11.49 30.84 L10.20 30.42 L8.99 29.97 L7.89 29.50 L6.89 29.01 L5.99 28.50 L5.21 27.98 L4.54 27.44 L3.99 26.88 L3.56 26.32 L3.25 25.75 L3.06 25.18 L3.00 24.60 Z"/><path d="M23.20 50.60 L23.28 50.38 L23.50 50.17 L23.87 49.96 L24.38 49.76 L25.02 49.58 L25.78 49.41 L26.64 49.27 L27.60 49.15 L28.63 49.05 L29.72 48.98 L30.85 48.93 L32.00 48.92 L33.15 48.93 L34.28 48.98 L35.37 49.05 L36.40 49.15 L37.36 49.27 L38.22 49.41 L38.98 49.58 L39.62 49.76 L40.13 49.96 L40.50 50.17 L40.72 50.38 L40.80 50.60 L40.80 50.60 L40.72 51.01 L40.50 51.41 L40.13 51.79 L39.62 52.16 L38.98 52.50 L38.22 52.81 L37.36 53.08 L36.40 53.30 L35.37 53.48 L34.28 53.61 L33.15 53.69 L32.00 53.72 L30.85 53.69 L29.72 53.61 L28.63 53.48 L27.60 53.30 L26.64 53.08 L25.78 52.81 L25.02 52.50 L24.38 52.16 L23.87 51.79 L23.50 51.41 L23.28 51.01 L23.20 50.60 Z"/><path d="M32.00 9.00 L32.90 9.40 L33.50 10.40 L33.90 12.50 L34.30 16.00 L34.60 20.00 L34.70 26.00 L34.50 32.00 L34.00 38.00 L33.50 44.00 L33.10 50.00 L32.80 54.50 L32.00 55.60 L32.00 55.60 L31.20 54.50 L30.90 50.00 L30.50 44.00 L30.00 38.00 L29.50 32.00 L29.30 26.00 L29.40 20.00 L29.70 16.00 L30.10 12.50 L30.50 10.40 L31.10 9.40 Z"/></svg><span>Le Grand Cirque</span></a>
+        <div class="lp-cta"><a class="lp-btn lp-glass lp-sm lp-hide-s" href="./?demo=1">Essayer la démo</a><a class="lp-btn lp-light lp-sm" href="#" data-lp-connect onclick="lpConnect(event)">Se connecter</a></div>
+      </div>
+      <div class="lp-hero-main">
+        <div class="lp-hero-text">
+          <div class="lp-phases" id="lp-phases" aria-hidden="true"><span>Préparer</span><span>Partir</span><span>Vivre</span><span>Se souvenir</span></div>
+          <h1 class="lp-h1">Le carnet de tous vos vols.</h1>
+          <p class="lp-lead">Pour le travail, en famille, entre amis ou pour vous seul : chaque vol rejoint votre carnet. Le Grand Cirque en fait une carte, un passeport, des souvenirs, et chaque année un récap à partager.</p>
+          <div class="lp-cta">
+            <a class="lp-btn lp-accent" href="./?demo=1">Essayer la démo</a>
+            <a class="lp-btn lp-glass" href="#" data-lp-connect onclick="lpConnect(event)">Se connecter</a>
+          </div>
+          <small class="lp-note">La démo ouvre les carnets d'une famille inventée. Rien n'est enregistré.</small>
         </div>
-      </div>
-      <div class="lp-hero-vis">
-        <figure class="lp-shot"><img src="img/accueil/passeport.jpg" width="1920" height="1200" alt="Le passeport d'un carnet d'exemple : la carte des pays visités, les drapeaux et les chiffres"></figure>
-        <figure class="lp-phone lp-phone-hero"><img src="img/accueil/recap-1.jpg" width="780" height="1688" alt="Un écran du récap de l'année sur téléphone : 20 vols, 43,424 km"></figure>
+        <div class="lp-notifs" id="lp-notifs" aria-hidden="true"></div>
       </div>
     </div>
+    <a class="lp-scroll" href="#lp-features" aria-label="Découvrir les fonctions" onclick="event.preventDefault(); document.getElementById('lp-features').scrollIntoView({ behavior: 'smooth' })"><span></span></a>
   </div>
 
-  <section class="lp-sec"><div class="lp-wrap">
-    <h2 class="lp-h2">Ce que vous y trouvez</h2>
-    <p class="lp-sub">Vous ajoutez vos vols. Tout le reste se calcule seul.</p>
-    <div class="lp-feat">
-      <div class="lp-ftext"><h3>Le passeport et la carte</h3><p>Chaque pays visité devient un tampon. La carte trace tous vos trajets, et vous pouvez la regarder année par année.</p>
-        <ul><li>Pays visités, escales, et pays visités sans avion</li><li>Vos lieux de vie, au fil des années</li></ul></div>
-      <figure class="lp-shot"><img src="img/accueil/carte.jpg" width="1920" height="1200" loading="lazy" alt="La carte d'un carnet d'exemple, avec les trajets depuis Lyon"></figure>
-    </div>
-    <div class="lp-feat lp-rev">
-      <div class="lp-ftext"><h3>Le journal de vos voyages</h3><p>Vos vols se regroupent en voyages, avec leurs dates, leurs escales, vos compagnons de route et vos notes.</p>
-        <ul><li>Les voyages anciens, même sans date précise</li><li>Les photos de chaque voyage</li></ul></div>
-      <figure class="lp-shot"><img src="img/accueil/journal.jpg" width="1920" height="1200" loading="lazy" alt="Le journal d'un carnet d'exemple : un voyage à Ajaccio et ses deux vols"></figure>
-    </div>
-    <div class="lp-feat">
-      <div class="lp-ftext"><h3>Un vol ajouté en quelques secondes</h3><p>Scannez votre carte d'embarquement, ou tapez le numéro du vol : le trajet, l'avion et les horaires se remplissent seuls.</p>
-        <ul><li>Distance, durée et CO₂ calculés</li><li>Le trajet réel du vol, si vous l'avez</li></ul></div>
-      <figure class="lp-shot lp-shot-form"><img src="img/accueil/ajout.jpg" width="867" height="1077" loading="lazy" alt="Le formulaire d'un vol : Paris - Montréal, Air France AF346, Airbus A350-900"></figure>
-    </div>
-    <div class="lp-grid3">
-      <div class="lp-card"><div class="lp-ic" aria-hidden="true">📊</div><h3>Statistiques</h3><p>Kilomètres, heures en l'air, compagnies, avions, aéroports, records.</p></div>
-      <div class="lp-card"><div class="lp-ic" aria-hidden="true">🏆</div><h3>Succès et rangs</h3><p>Des succès à débloquer, dont certains restent secrets, et un rang qui progresse avec vos voyages.</p></div>
-      <div class="lp-card"><div class="lp-ic" aria-hidden="true">🔎</div><h3>Insolite</h3><p>Ce que vos vols disent de vous, et que vous n'aviez pas remarqué.</p></div>
+  <section class="lp-sec lp-features" id="lp-features"><div class="lp-wrap">
+    <div class="lp-rv"><div class="lp-eyebrow">Ce que vous y trouvez</div>
+    <h2 class="lp-h2">Vous ajoutez vos vols.<br>Tout le reste se calcule seul.</h2></div>
+    <div class="lp-story">
+      <div class="lp-steps-col">
+        <article class="lp-step" data-shot="carte">
+          <div class="lp-num">01</div><h3>Le passeport et la carte</h3>
+          <p>Chaque pays visité devient un tampon. La carte trace tous vos trajets, et vous la regardez année par année.</p>
+          <ul><li>Pays visités, escales, et pays visités sans avion</li><li>Vos lieux de vie, au fil des années</li></ul>
+          <figure class="lp-inline lp-desk"><video data-src="img/accueil/carte.mp4" poster="img/accueil/carte.jpg" muted loop playsinline preload="none" aria-label="La carte d'un carnet d'exemple, année par année"></video></figure>
+        </article>
+        <article class="lp-step" data-shot="ajout">
+          <div class="lp-num">02</div><h3>Un vol ajouté en quelques secondes</h3>
+          <p>Scannez la carte d'embarquement, ou tapez le numéro du vol : le trajet, l'avion et les horaires se remplissent seuls.</p>
+          <ul><li>Distance, durée et CO₂ calculés</li><li>Le trajet réel du vol, si vous l'avez</li></ul>
+          <figure class="lp-inline lp-desk"><video data-src="img/accueil/ajout.mp4" poster="img/accueil/ajout.jpg" muted loop playsinline preload="none" aria-label="L'ajout d'un vol Paris - Montréal"></video></figure>
+        </article>
+        <article class="lp-step" data-shot="journal">
+          <div class="lp-num">03</div><h3>Le journal de vos voyages</h3>
+          <p>Vos vols se regroupent en voyages, avec leurs dates, leurs escales, vos compagnons de route, vos notes et vos photos.</p>
+          <ul><li>Les voyages anciens, même sans date précise</li><li>Retrouver un voyage en un instant</li></ul>
+          <figure class="lp-inline lp-desk"><video data-src="img/accueil/journal.mp4" poster="img/accueil/journal.jpg" muted loop playsinline preload="none" aria-label="Le journal d'un carnet d'exemple"></video></figure>
+        </article>
+        <article class="lp-step" data-shot="succes">
+          <div class="lp-num">04</div><h3>Statistiques, succès et curiosités</h3>
+          <p>Kilomètres, heures en l'air, compagnies, avions, records. Des succès à débloquer, dont certains restent secrets, et un rang qui progresse avec vos voyages.</p>
+          <figure class="lp-inline lp-desk"><video data-src="img/accueil/succes.mp4" poster="img/accueil/succes.jpg" muted loop playsinline preload="none" aria-label="Les succès d'un carnet d'exemple"></video></figure>
+        </article>
+        <article class="lp-step" data-shot="carnets">
+          <div class="lp-num">05</div><h3>Un carnet par voyageur</h3>
+          <p>Chacun a son carnet, son passeport et son récap. Les voyages faits ensemble se retrouvent dans les deux, photos comprises.</p>
+          <figure class="lp-inline lp-phone"><video data-src="img/accueil/carnets.mp4" poster="img/accueil/carnets.jpg" muted loop playsinline preload="none" aria-label="Le passage d'un carnet à l'autre, sur téléphone"></video></figure>
+        </article>
+      </div>
+      <div class="lp-stage" aria-hidden="true">
+        <div class="lp-device lp-browser" id="lp-browser"><div class="lp-bar"><i></i><i></i><i></i></div>
+          <video data-name="carte" data-src="img/accueil/carte.mp4" poster="img/accueil/carte.jpg" muted loop playsinline preload="none"></video>
+          <video data-name="ajout" data-src="img/accueil/ajout.mp4" poster="img/accueil/ajout.jpg" muted loop playsinline preload="none"></video>
+          <video data-name="journal" data-src="img/accueil/journal.mp4" poster="img/accueil/journal.jpg" muted loop playsinline preload="none"></video>
+          <video data-name="succes" data-src="img/accueil/succes.mp4" poster="img/accueil/succes.jpg" muted loop playsinline preload="none"></video>
+        </div>
+        <div class="lp-device lp-handset" id="lp-handset">
+          <video data-name="carnets" data-src="img/accueil/carnets.mp4" poster="img/accueil/carnets.jpg" muted loop playsinline preload="none"></video>
+        </div>
+      </div>
     </div>
   </div></section>
 
-  <section class="lp-sec"><div class="lp-wrap">
-    <div class="lp-feat lp-rev lp-first">
-      <div class="lp-ftext"><div class="lp-eyebrow">Chaque 1er décembre</div><h3 class="lp-h3-big">Le récap de votre année</h3><p>Votre année en vol, en quelques écrans : vos destinations, vos records, votre progression face à l'année d'avant, et vos photos voyage par voyage.</p>
-        <ul><li>Une vidéo à envoyer à la famille</li><li>Un livre photo à imprimer, en couverture rigide</li><li>Les photos s'ajoutent au fil de l'année, le récap reste une surprise</li></ul></div>
-      <div class="lp-phones"><figure class="lp-phone"><img src="img/accueil/recap-2.jpg" width="780" height="1688" loading="lazy" alt="Un écran du récap : la carte de l'année, vol après vol"></figure></div>
+  <section class="lp-recap"><div class="lp-wrap lp-recap-in">
+    <div class="lp-recap-text lp-rv">
+      <div class="lp-eyebrow">Chaque 1er décembre</div>
+      <h2 class="lp-h2">Le récap de votre année.</h2>
+      <p>Votre année en vol, en quelques écrans : vos destinations, vos records, votre progression face à l'année d'avant, et vos photos voyage par voyage.</p>
+      <div class="lp-counters">
+        <div><b data-count="20">0</b><span>vols</span></div>
+        <div><b data-count="43424">0</b><span>km</span></div>
+        <div><b data-count="59">0</b><span>heures en l'air</span></div>
+      </div>
+      <ul><li>Une vidéo à envoyer à la famille</li><li>Un livre photo à imprimer, en couverture rigide</li><li>Les photos s'ajoutent au fil de l'année, le récap reste une surprise</li></ul>
     </div>
-    <div class="lp-feat">
-      <div class="lp-ftext"><h3>Un carnet par voyageur</h3><p>Chacun a son carnet, son passeport et son récap. Les voyages faits ensemble se retrouvent dans les deux, photos comprises.</p></div>
-      <div class="lp-phones"><figure class="lp-phone"><img src="img/accueil/lea.jpg" width="780" height="1688" loading="lazy" alt="Le passeport d'un deuxième carnet d'exemple, sur téléphone"></figure></div>
-    </div>
+    <figure class="lp-handset lp-recap-phone lp-rv"><video data-src="img/accueil/recap.mp4" poster="img/accueil/recap.jpg" muted loop playsinline preload="none" aria-label="Le récap de l'année d'un carnet d'exemple, sur téléphone"></video></figure>
   </div></section>
 
   <section class="lp-sec"><div class="lp-wrap">
-    <div class="lp-band">
+    <div class="lp-band lp-rv">
       <div><h2 class="lp-h2">Vos données restent chez vous.</h2><p>Vos carnets sont des fichiers rangés dans votre propre espace privé sur GitHub. Pas de compte à créer, pas de publicité, et aucune donnée revendue.</p></div>
       <div class="lp-facts">
         <div><b>Une sauvegarde complète en un clic</b>Tous vos vols, photos et récaps dans un seul fichier.</div>
@@ -1379,22 +1472,28 @@
   </div></section>
 
   <section class="lp-sec"><div class="lp-wrap">
-    <h2 class="lp-h2">Comment ça marche</h2>
-    <div class="lp-steps">
-      <div class="lp-card"><h3>Essayez la démo</h3><p>Parcourez des carnets d'exemple, ajoutez un vol, ouvrez le récap. Rien n'est enregistré.</p></div>
-      <div class="lp-card"><h3>Connectez-vous</h3><p>Avec la clé d'accès de votre carnet, une seule fois par appareil.</p></div>
-      <div class="lp-card"><h3>Ajoutez vos vols</h3><p>Au fil de vos voyages. Le passeport, la carte, les statistiques et le récap suivent.</p></div>
+    <div class="lp-rv"><div class="lp-eyebrow">Comment ça marche</div><h2 class="lp-h2">Trois étapes, puis vous voyagez.</h2></div>
+    <div class="lp-route" id="lp-route">
+      <svg class="lp-route-line" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path d="M20 40 C 250 -10, 400 70, 500 30 S 800 -5, 980 30" /></svg>
+      <div class="lp-route-plane" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 64 64" fill="currentColor"><rect x="23.6" y="9.6" width="16.8" height="1" rx=".5" opacity=".5"/><path d="M3.00 24.60 L3.06 24.35 L3.25 24.11 L3.56 23.86 L3.99 23.62 L4.54 23.38 L5.21 23.15 L5.99 22.93 L6.89 22.71 L7.89 22.50 L8.99 22.30 L10.20 22.11 L11.49 21.93 L12.88 21.76 L14.35 21.60 L15.89 21.46 L17.50 21.33 L19.17 21.21 L20.90 21.11 L22.68 21.02 L24.49 20.95 L26.34 20.89 L28.21 20.85 L30.10 20.83 L32.00 20.82 L33.90 20.83 L35.79 20.85 L37.66 20.89 L39.51 20.95 L41.32 21.02 L43.10 21.11 L44.83 21.21 L46.50 21.33 L48.11 21.46 L49.65 21.60 L51.12 21.76 L52.51 21.93 L53.80 22.11 L55.01 22.30 L56.11 22.50 L57.11 22.71 L58.01 22.93 L58.79 23.15 L59.46 23.38 L60.01 23.62 L60.44 23.86 L60.75 24.11 L60.94 24.35 L61.00 24.60 L61.00 24.60 L60.94 25.18 L60.75 25.75 L60.44 26.32 L60.01 26.88 L59.46 27.44 L58.79 27.98 L58.01 28.50 L57.11 29.01 L56.11 29.50 L55.01 29.97 L53.80 30.42 L52.51 30.84 L51.12 31.23 L49.65 31.60 L48.11 31.93 L46.50 32.24 L44.83 32.51 L43.10 32.75 L41.32 32.95 L39.51 33.12 L37.66 33.25 L35.79 33.34 L33.90 33.40 L32.00 33.42 L30.10 33.40 L28.21 33.34 L26.34 33.25 L24.49 33.12 L22.68 32.95 L20.90 32.75 L19.17 32.51 L17.50 32.24 L15.89 31.93 L14.35 31.60 L12.88 31.23 L11.49 30.84 L10.20 30.42 L8.99 29.97 L7.89 29.50 L6.89 29.01 L5.99 28.50 L5.21 27.98 L4.54 27.44 L3.99 26.88 L3.56 26.32 L3.25 25.75 L3.06 25.18 L3.00 24.60 Z"/><path d="M23.20 50.60 L23.28 50.38 L23.50 50.17 L23.87 49.96 L24.38 49.76 L25.02 49.58 L25.78 49.41 L26.64 49.27 L27.60 49.15 L28.63 49.05 L29.72 48.98 L30.85 48.93 L32.00 48.92 L33.15 48.93 L34.28 48.98 L35.37 49.05 L36.40 49.15 L37.36 49.27 L38.22 49.41 L38.98 49.58 L39.62 49.76 L40.13 49.96 L40.50 50.17 L40.72 50.38 L40.80 50.60 L40.80 50.60 L40.72 51.01 L40.50 51.41 L40.13 51.79 L39.62 52.16 L38.98 52.50 L38.22 52.81 L37.36 53.08 L36.40 53.30 L35.37 53.48 L34.28 53.61 L33.15 53.69 L32.00 53.72 L30.85 53.69 L29.72 53.61 L28.63 53.48 L27.60 53.30 L26.64 53.08 L25.78 52.81 L25.02 52.50 L24.38 52.16 L23.87 51.79 L23.50 51.41 L23.28 51.01 L23.20 50.60 Z"/><path d="M32.00 9.00 L32.90 9.40 L33.50 10.40 L33.90 12.50 L34.30 16.00 L34.60 20.00 L34.70 26.00 L34.50 32.00 L34.00 38.00 L33.50 44.00 L33.10 50.00 L32.80 54.50 L32.00 55.60 L32.00 55.60 L31.20 54.50 L30.90 50.00 L30.50 44.00 L30.00 38.00 L29.50 32.00 L29.30 26.00 L29.40 20.00 L29.70 16.00 L30.10 12.50 L30.50 10.40 L31.10 9.40 Z"/></svg></div>
+      <div class="lp-howto">
+        <div class="lp-card lp-rv"><span class="lp-dot">1</span><h3>Essayez la démo</h3><p>Parcourez des carnets d'exemple, ajoutez un vol, ouvrez le récap. Rien n'est enregistré.</p></div>
+        <div class="lp-card lp-rv"><span class="lp-dot">2</span><h3>Connectez-vous</h3><p>Avec la clé d'accès de votre carnet, une seule fois par appareil.</p></div>
+        <div class="lp-card lp-rv"><span class="lp-dot">3</span><h3>Ajoutez vos vols</h3><p>Au fil de vos voyages. Le passeport, la carte, les statistiques et le récap suivent.</p></div>
+      </div>
     </div>
   </div></section>
 
-  <section class="lp-sec lp-final"><div class="lp-wrap">
-    <h2 class="lp-h2">Essayez avec les carnets d'exemple</h2>
-    <div class="lp-cta"><a class="lp-btn lp-accent" href="./?demo=1">Essayer la démo</a><a class="lp-btn lp-ghost" href="#" data-lp-connect onclick="lpConnect(event)">Se connecter</a></div>
-  </div></section>
+  <section class="lp-final"><video class="lp-final-video" data-src="img/accueil/entete.mp4" poster="img/accueil/entete.jpg" muted loop playsinline preload="none" aria-hidden="true"></video><div class="lp-final-veil"></div>
+    <div class="lp-wrap lp-final-in lp-rv">
+      <h2 class="lp-h2">Prêt pour le prochain voyage ?</h2>
+      <p>Essayez avec les carnets d'exemple, ou ouvrez le vôtre.</p>
+      <div class="lp-cta"><a class="lp-btn lp-accent" href="./?demo=1">Essayer la démo</a><a class="lp-btn lp-glass" href="#" data-lp-connect onclick="lpConnect(event)">Se connecter</a></div>
+    </div>
+  </section>
 
-  <div class="lp-wrap"><footer class="lp-foot"><span>Le Grand Cirque · un carnet de vol familial</span></footer></div>
+  <div class="lp-wrap"><footer class="lp-foot"><span>Le Grand Cirque · un carnet de vol familial</span><span>Vidéos de voyage : Pexels</span></footer></div>
 </div>
-
 
 <div class="top">
 <header>
@@ -1416,7 +1515,7 @@
       <button onclick="menuDo(exportData)">Exporter ce carnet en JSON</button>
       <button onclick="menuDo(pickImport)">Importer un fichier (JSON ou Excel)</button>
       <hr>
-      <button onclick="menuDo(showLanding)">Découvrir Le Grand Cirque</button>
+      <button onclick="menuDo(() => { location.hash = 'accueil'; })">Découvrir Le Grand Cirque</button>
       <button class="danger demo-hide" onclick="menuDo(disconnect)">Déconnecter cet appareil</button>
     </div>
     <input type="file" id="import-file" accept=".json,.xlsx,.xls" hidden onchange="handleImport(this)">

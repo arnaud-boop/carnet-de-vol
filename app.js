@@ -671,14 +671,93 @@ async function reloadData(silent) {
 
 // ─── First use on a device ───
 // ─── Home page (#landing): for anyone not connected, and from the menu ───
+// The header video has 11 plans of 2.2 s (demo/entete): prepare, leave, live, remember. A notification of the
+// Grand Cirque goes with each plan. Every other film plays only while it is on screen.
+const LP_PLAN = 2.2;
+const LP_NOTIFS = [
+  ['🗺️', 'Voyage en préparation', 'Lyon → Montréal, en avril', 0], ['🧳', 'Prochain vol', 'LYS → YUL · samedi 06:20', 0],
+  ['💼', 'Vol ajouté', 'LYS → LHR · British Airways', 1], ['🛫', 'Décollage', '07:22 · 1 h 45 de vol', 1],
+  ['💺', 'À bord', 'Airbus A350 · siège 23A', 1], ['🌍', '5,833 km', 'Paris → Montréal', 1],
+  ['👧', 'Premier long-courrier', 'dans le carnet de Léa', 2], ['🇵🇹', 'Nouveau tampon', 'Portugal', 2],
+  ['🏅', 'Nouveau rang', 'Voyageur', 2], ['📷', 'Photo ajoutée', 'au voyage de Porto', 3],
+  ['🎬', 'Le récap 2026 est prêt', '20 vols · 43,424 km', 3]
+];
+let lpOn = false, lpRaf = 0, lpPlan = -1, lpObs = [];
+const lpCalm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const lpLoad = v => { if (v && !v.getAttribute('src') && v.dataset.src) v.src = v.dataset.src; return v; };
+const lpPlay = v => { if (!v || lpCalm()) return; lpLoad(v); v.play().catch(() => {}); };
+function lpNotify(i) {
+  const box = $('lp-notifs'), [ic, t, sub, ph] = LP_NOTIFS[i];
+  const el = document.createElement('div');
+  el.className = 'lp-notif';
+  el.innerHTML = `<div class="ic">${ic}</div><div><small>Le Grand Cirque · maintenant</small><b>${esc(t)}</b><span>${esc(sub)}</span></div>`;
+  box.appendChild(el);
+  const all = [...box.querySelectorAll('.lp-notif:not(.gone)')], keep = matchMedia('(max-width: 900px)').matches ? 2 : 3;
+  all.slice(0, -1).forEach(x => x.classList.add('old'));
+  all.slice(0, Math.max(0, all.length - keep)).forEach(x => { x.classList.add('gone'); setTimeout(() => x.remove(), 600); });
+  document.querySelectorAll('#lp-phases span').forEach((x, k) => x.classList.toggle('on', k === ph));
+}
+function lpTick() {
+  if (!lpOn) return;
+  const v = $('lp-hero-video'), i = Math.floor(v.currentTime / LP_PLAN) % LP_NOTIFS.length;
+  if (i !== lpPlan && v.currentTime > 0) { lpPlan = i; lpNotify(i); }
+  lpRaf = requestAnimationFrame(lpTick);
+}
+// The plane of "how it works" follows the scroll
+function lpScroll() {
+  const r = $('lp-route')?.getBoundingClientRect(), pl = document.querySelector('.lp-route-plane');
+  if (!r || !pl) return;
+  const p = Math.min(1, Math.max(0, (innerHeight * .9 - r.top) / (innerHeight * .9)));
+  pl.style.offsetDistance = `${(p * 100).toFixed(1)}%`;
+}
+function lpCount(el) {
+  const to = +el.dataset.count, t0 = performance.now(), d = 1600;
+  const step = now => { const p = Math.min(1, (now - t0) / d), e = 1 - Math.pow(1 - p, 3); el.textContent = fmtInt(Math.round(to * e)); if (p < 1) requestAnimationFrame(step); };
+  if (lpCalm()) el.textContent = fmtInt(to); else requestAnimationFrame(step);
+}
+function lpStart() {
+  lpOn = true;
+  const hero = $('lp-hero-video');
+  if (lpCalm()) { [0, 4, 10].forEach(lpNotify); }
+  else { lpPlan = -1; $('lp-notifs').innerHTML = ''; hero.currentTime = 0; hero.play().catch(() => {}); lpRaf = requestAnimationFrame(lpTick); }
+  const io = (fn, opts) => { const o = new IntersectionObserver(es => es.forEach(fn), opts); lpObs.push(o); return o; };
+  // Appear when they come into view
+  const rv = io(e => { if (e.isIntersecting) { e.target.classList.add('in'); rv.unobserve(e.target); e.target.querySelectorAll?.('[data-count]').forEach(lpCount); } }, { threshold: .18 });
+  document.querySelectorAll('#landing .lp-rv').forEach(x => { x.classList.remove('in'); rv.observe(x); });
+  // Films in the page: play while visible
+  const vid = io(e => { const v = e.target; if (e.isIntersecting) lpPlay(v); else v.pause(); }, { threshold: .25 });
+  document.querySelectorAll('#landing .lp-inline video, #landing .lp-recap-phone video, #landing .lp-final-video').forEach(v => vid.observe(v));
+  // The screen that stays in place: the step in the middle of the window chooses its film
+  const stage = $('lp-browser').parentElement;
+  const show = name => {
+    const inPhone = !!$('lp-handset').querySelector(`[data-name="${name}"]`);
+    $('lp-browser').classList.toggle('off', inPhone); $('lp-handset').classList.toggle('off', !inPhone);
+    stage.querySelectorAll('video').forEach(v => { const on = v.dataset.name === name; v.classList.toggle('on', on); if (on) lpPlay(v); else v.pause(); });
+  };
+  const steps = io(e => { if (e.isIntersecting && getComputedStyle(stage).display !== 'none') {
+    document.querySelectorAll('#landing .lp-step').forEach(x => x.classList.toggle('on', x === e.target)); show(e.target.dataset.shot); } }, { rootMargin: '-45% 0px -45% 0px' });
+  document.querySelectorAll('#landing .lp-step').forEach(x => steps.observe(x));
+  lpLoad(stage.querySelector('[data-name="carte"]'));
+  window.addEventListener('scroll', lpScroll, { passive: true }); lpScroll();
+}
+function lpStop() {
+  lpOn = false; cancelAnimationFrame(lpRaf);
+  lpObs.forEach(o => o.disconnect()); lpObs = [];
+  window.removeEventListener('scroll', lpScroll);
+  document.querySelectorAll('#landing video').forEach(v => v.pause());
+}
 function showLanding() {
+  const was = !$('landing').hidden;
   document.body.classList.add('lp-on');
   $('landing').hidden = false;
   document.querySelectorAll('[data-lp-connect]').forEach(b => { b.textContent = cfg ? 'Ouvrir mes carnets' : 'Se connecter'; });
   document.title = 'Le Grand Cirque · carnet de vol';
   window.scrollTo(0, 0);
+  if (!was) lpStart();
 }
 function hideLanding() {
+  if ($('landing').hidden) return;
+  lpStop();
   document.body.classList.remove('lp-on');
   $('landing').hidden = true;
 }
@@ -843,7 +922,9 @@ function syncLayer() {
 const layerWatch = new MutationObserver(syncLayer);
 [...document.querySelectorAll('.modal-overlay'), $('map-panel')].forEach(el => layerWatch.observe(el, { attributes: true, attributeFilter: ['class', 'hidden'] }));
 function applyRoute() {
+  if (location.hash === '#accueil') { showLanding(); return; }
   if (!cfg) return;
+  if (!$('landing').hidden) { showApp(); updateCarnetUI(); }
   const r = hashRoute();
   if (r.carnet && r.carnet !== carnet) switchCarnet(r.carnet, false);
   const v = r.view || 'passport';
@@ -7541,9 +7622,11 @@ async function init() {
   if (hashCarnet()) { try { localStorage.setItem(CARNET_KEY, carnet); } catch (e) {} }
   cfg = readCfg();
   if (!cfg) { showLanding(); return; }
+  const home = location.hash === '#accueil';   // the home page's own address, also for a connected device
   showApp();
   showView(hashRoute().view || 'passport', false);
-  if (!DEMO && !hashCarnet() && !storedCarnet()) openWhoModal();
+  if (home) { try { history.replaceState(null, '', location.pathname + location.search + '#accueil'); } catch (e) {} showLanding(); }
+  else if (!DEMO && !hashCarnet() && !storedCarnet()) openWhoModal();
   const cached = readCache();
   if (cached?.doc) {
     try { applyDoc(cached.doc); dataSha = cached.sha || null; renderAll(); } catch (e) {}
