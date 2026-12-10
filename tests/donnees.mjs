@@ -1,0 +1,219 @@
+// Check of the data format (MAINTENANCE.md, section 5), on a folder that holds a copy of the data repository:
+//   node tests/donnees.mjs [data folder]
+// Also run by tests/verifier.mjs. Reads only, writes nothing.
+// "Erreur": something the site would show wrong, or a rule of the project that is broken (private data, a missing file).
+// "À vérifier": unusual, but the site copes.
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const CARNETS = { arnaud: 'arnaud.json', liv: 'flights.json' };
+const CODE = /^[A-Z0-9]{3,4}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CABINS = ['', 'economy', 'premium', 'business', 'first'];
+const STATUS = ['visited', 'stopover', 'land'];
+// Never stored (project rule): booking references, ticket, loyalty or passport numbers, prices, phones, addresses
+const PRIVATE_KEY = /pnr|booking|reservation|ticket|loyalty|frequent|passport|price|prix|fare|phone|telephone|address|adresse|email/i;
+const TICKET_NUMBER = /\b\d{3}[- ]?\d{10}\b/;   // 13-digit e-ticket number
+
+const isDate = s => typeof s === 'string' && DATE.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().startsWith(s);
+const isNum = (v, min = -Infinity, max = Infinity) => typeof v === 'number' && isFinite(v) && v >= min && v <= max;
+const isInt = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+const validTz = tz => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch (e) { return false; } };
+
+export function verifierDonnees(dir) {
+  const errors = [], warnings = [], counts = {};
+  const err = (where, m) => errors.push(`${where} : ${m}`);
+  const warn = (where, m) => warnings.push(`${where} : ${m}`);
+  const read = f => { try { return JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch (e) { err(f, existsSync(join(dir, f)) ? `JSON illisible (${e.message})` : 'fichier absent'); return null; } };
+  const fileThere = (where, p, prefix) => {
+    if (typeof p !== 'string' || !p) return err(where, 'chemin de fichier vide');
+    if (prefix && !p.startsWith(prefix)) err(where, `chemin « ${p} » hors du dossier ${prefix}`);
+    if (!existsSync(join(dir, p)) && !existsSync(join(dir, p + '.json'))) err(where, `fichier « ${p} » absent du dépôt`);
+  };
+  // Keys that must never exist, at any depth, and e-ticket numbers in any text
+  const scanPrivate = (where, v, path = '') => {
+    if (Array.isArray(v)) v.forEach((x, i) => scanPrivate(where, x, `${path}[${i}]`));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+      if (PRIVATE_KEY.test(k)) err(where, `champ privé interdit « ${path}${path ? '.' : ''}${k} »`);
+      scanPrivate(where, x, `${path}${path ? '.' : ''}${k}`);
+    }
+    else if (typeof v === 'string' && TICKET_NUMBER.test(v)) err(where, `${path} ressemble à un numéro de billet`);
+  };
+
+  const flightKeys = {};   // carnet -> Set of 'date|from|to'
+  for (const [carnet, file] of Object.entries(CARNETS)) {
+    const d = read(file);
+    if (!d) continue;
+    scanPrivate(file, d);
+    if (d.schema !== 1) err(file, `schema = ${JSON.stringify(d.schema)}, attendu 1`);
+    // Airports
+    const ap = d.airports;
+    if (!ap || typeof ap !== 'object' || Array.isArray(ap)) err(file, 'airports doit être un objet { code: aéroport }');
+    for (const [code, a] of Object.entries(ap || {})) {
+      const w = `${file}, aéroport ${code}`;
+      if (!CODE.test(code)) err(w, 'code qui n\'est ni IATA (3) ni OACI (4)');
+      if (typeof a?.name !== 'string' || !a.name) err(w, 'nom manquant');
+      if (typeof a?.city !== 'string') err(w, 'ville manquante');
+      if (!/^[A-Z]{2}$/.test(a?.country || '')) err(w, `pays « ${a?.country} » : il faut un code ISO à 2 lettres`);
+      if (!isNum(a?.lat, -90, 90) || !isNum(a?.lon, -180, 180)) err(w, 'coordonnées invalides');
+      if (a?.tz != null && !validTz(a.tz)) err(w, `fuseau « ${a.tz} » inconnu`);
+      if (a?.tz == null) warn(w, 'fuseau horaire manquant (heures et durées moins précises)');
+      if (a?.elev != null && !isNum(a.elev, -500, 15000)) err(w, 'altitude invalide');
+    }
+    const known = code => !!ap?.[code];
+    // Flights
+    if (!Array.isArray(d.flights)) { err(file, 'flights doit être un tableau'); d.flights = []; }
+    const ids = new Set(); flightKeys[carnet] = new Set();
+    counts[carnet] = d.flights.length;
+    for (const [i, f] of d.flights.entries()) {
+      const w = `${file}, vol ${f?.date || '?'} ${f?.from || '?'}-${f?.to || '?'}${f?.id ? ` (${f.id})` : ` (n° ${i + 1})`}`;
+      if (typeof f?.id !== 'string' || !/^[a-z0-9]+$/i.test(f.id)) err(w, 'identifiant manquant ou invalide');
+      else if (ids.has(f.id)) err(w, 'identifiant en double'); else ids.add(f.id);
+      for (const k of ['from', 'to']) {
+        if (!CODE.test(f?.[k] || '')) err(w, `${k} « ${f?.[k]} » n'est pas un code d'aéroport`);
+        else if (!known(f[k])) err(w, `aéroport ${f[k]} absent de la liste airports du carnet`);
+      }
+      // from === to is allowed: a local flight (circuit, flying club)
+      if (!isDate(f?.date)) err(w, `date « ${f?.date} » invalide (AAAA-MM-JJ)`);
+      if (f?.arrivalDate != null && f.arrivalDate !== '') {
+        if (!isDate(f.arrivalDate)) err(w, `date d'arrivée « ${f.arrivalDate} » invalide`);
+        else if (isDate(f.date) && (f.arrivalDate < f.date || Date.parse(f.arrivalDate) - Date.parse(f.date) > 2 * 864e5)) err(w, 'date d\'arrivée incohérente avec la date de départ');
+      }
+      for (const k of ['departureTime', 'arrivalTime', 'schedDep', 'schedArr'])
+        if (f?.[k] != null && f[k] !== '' && !TIME.test(f[k])) err(w, `${k} « ${f[k]} » invalide (HH:MM)`);
+      if (f?.durationMin != null && !isNum(f.durationMin, 10, 24 * 60)) err(w, `durée ${f.durationMin} min impossible`);
+      if (f?.distKm != null && !isNum(f.distKm, 1, 20100)) err(w, `distance ${f.distKm} km impossible`);
+      if (f?.co2kg != null && !isNum(f.co2kg, 0, 10000)) err(w, `CO₂ ${f.co2kg} kg invalide`);
+      if (!CABINS.includes(f?.cabinClass ?? '')) err(w, `classe « ${f.cabinClass} » inconnue`);
+      for (const k of ['airline', 'flightNumber', 'registration', 'aircraftType', 'seat', 'coTravelers', 'notes', 'historic'])
+        if (f?.[k] != null && typeof f[k] !== 'string') err(w, `${k} doit être du texte`);
+      if (f?.photo) fileThere(w, f.photo, 'photos/');
+      if (f?.real != null) {
+        const r = f.real;
+        if (typeof r !== 'object') err(w, 'real doit être un objet');
+        else {
+          for (const k of ['offBlock', 'takeoff', 'landing', 'onBlock']) if (r[k] != null && r[k] !== '' && isNaN(Date.parse(r[k]))) err(w, `real.${k} n'est pas une heure`);
+          if (r.takeoff && r.landing && Date.parse(r.landing) <= Date.parse(r.takeoff)) err(w, 'real : atterrissage avant le décollage');
+          if (r.km != null && !isNum(r.km, 1, 25000)) err(w, 'real.km invalide');
+          if (r.track) fileThere(w, r.track, 'traces/');
+        }
+      }
+      if (isDate(f?.date) && f.from && f.to) flightKeys[carnet].add(`${f.date}|${f.from}|${f.to}`);
+    }
+    // History, memories, homes, statuses, photos of aircraft, milestones
+    for (const [i, r] of (d.routes || []).entries()) {
+      const w = `${file}, historique n° ${i + 1} ${r?.from}-${r?.to}`;
+      if (!CODE.test(r?.from || '') || !CODE.test(r?.to || '')) err(w, 'codes d\'aéroport invalides');
+      else for (const c of [r.from, r.to]) if (!known(c)) err(w, `aéroport ${c} absent de la liste airports`);
+      if (!isInt(r?.count, 1, 10000)) err(w, `nombre de vols « ${r?.count} » invalide`);
+      if (r?.distKm != null && !isNum(r.distKm, 1, 20100)) err(w, 'distance invalide');
+    }
+    if (d.historyUntil != null && !isDate(d.historyUntil)) err(file, `historyUntil « ${d.historyUntil} » invalide`);
+    const thisYear = new Date().getFullYear();
+    for (const [i, t] of (d.memoryTrips || []).entries()) {
+      const w = `${file}, voyage de mémoire « ${t?.title || i + 1} »`;
+      if (typeof t?.title !== 'string' || !t.title) err(w, 'titre manquant');
+      if (t?.year != null && !isInt(t.year, 1900, thisYear + 1)) err(w, `année ${t.year} invalide`);
+      // A trip holds remembered legs, dated flights of the logbook (dated: [{ id, at }]), or both
+      const dated = Array.isArray(t?.dated) ? t.dated : [];
+      if (!(t?.legs?.length || dated.length)) err(w, 'ni trajet de mémoire ni vol daté');
+      for (const x of dated) {
+        if (!ids.has(x?.id)) err(w, `vol daté ${x?.id} introuvable dans le carnet`);
+        if (!isInt(x?.at, 0, 1000)) err(w, `vol daté ${x?.id} : position « ${x?.at} » invalide`);
+      }
+      for (const l of t?.legs || []) {
+        if (!CODE.test(l?.from || '') || !CODE.test(l?.to || '')) err(w, `trajet ${l?.from}-${l?.to} : codes invalides`);
+        if (l?.year != null && !isInt(l.year, 1900, thisYear + 1)) err(w, `trajet ${l.from}-${l.to} : année ${l.year} invalide`);
+        if (l?.month != null && !isInt(l.month, 1, 12)) err(w, `trajet ${l.from}-${l.to} : mois ${l.month} invalide`);
+      }
+    }
+    let prev = '';
+    for (const h of d.homes || []) {
+      const w = `${file}, lieu de vie ${h?.from} ${h?.airport}`;
+      if (!isDate(h?.from)) err(w, 'date invalide');
+      if (!CODE.test(h?.airport || '')) err(w, 'aéroport invalide');
+      else if (!known(h.airport)) warn(w, `aéroport ${h.airport} absent de la liste airports`);
+      if (h?.from < prev) err(w, 'les lieux de vie doivent aller du plus ancien au plus récent');
+      prev = h?.from || prev;
+    }
+    for (const [c, s] of Object.entries(d.countryStatus || {})) {
+      if (!/^[A-Z]{2}$/.test(c)) err(file, `countryStatus : « ${c} » n'est pas un code de pays`);
+      if (!STATUS.includes(s)) err(file, `countryStatus ${c} : statut « ${s} » inconnu`);
+    }
+    for (const [reg, list] of Object.entries(d.aircraftPhotos || {})) {
+      if (!Array.isArray(list)) { err(file, `aircraftPhotos ${reg} : il faut une liste de chemins`); continue; }
+      for (const p of list) fileThere(`${file}, photo d'avion ${reg}`, p, 'photos/');
+    }
+    for (const m of d.milestones || []) {
+      if (!isInt(m?.n, 1, 100000)) err(file, `jalon : numéro ${m?.n} invalide`);
+      if (!ids.has(m?.id)) err(file, `jalon n° ${m?.n} : le vol ${m?.id} n'existe pas`);
+    }
+  }
+
+  // Album of the recaps
+  const album = existsSync(join(dir, 'album.json')) ? read('album.json') : null;
+  if (album) {
+    scanPrivate('album.json', album);
+    if (!Array.isArray(album.items)) err('album.json', 'items doit être un tableau');
+    const ids = new Set(), roles = {};
+    counts.album = (album.items || []).length;
+    for (const x of album.items || []) {
+      const w = `album.json, ${x?.path || x?.id}`;
+      if (typeof x?.id !== 'string' || !x.id) err(w, 'identifiant manquant');
+      else if (ids.has(x.id)) err(w, 'identifiant en double'); else ids.add(x.id);
+      if (!['photo', 'video'].includes(x?.kind)) err(w, `type « ${x?.kind} » : photo ou video attendu`);
+      fileThere(w, x?.path, x?.kind === 'video' ? 'videos/' : 'photos/');
+      if (!CARNETS[x?.carnet]) err(w, `carnet « ${x?.carnet} » inconnu`);
+      if (x?.w != null && !isInt(x.w, 1, 20000) || x?.h != null && !isInt(x.h, 1, 20000)) err(w, 'dimensions invalides');
+      if (x?.kind === 'video' && x.dur != null && !isNum(x.dur, 0, 600)) err(w, 'durée de vidéo invalide');
+      const t = x?.trip;
+      if (!t || !isDate(t.start) || !isDate(t.end) || t.end < t.start) err(w, 'voyage (trip.start, trip.end) invalide');
+      if (!Array.isArray(t?.keys) || !t.keys.length) err(w, 'trip.keys vide : la photo ne sera rattachée à aucun vol');
+      else if (!t.keys.some(k => Object.values(flightKeys).some(s => s.has(k)))) warn(w, 'aucun vol des carnets ne correspond à ce voyage : la photo n\'apparaît dans aucun récap');
+      for (const [c, v] of Object.entries(x?.pick || {})) if (!CARNETS[c] || typeof v !== 'boolean') err(w, `pick.${c} invalide`);
+      for (const [c, v] of Object.entries(x?.role || {})) {
+        if (!CARNETS[c] || !['intro', 'outro'].includes(v)) err(w, `role.${c} « ${v} » invalide`);
+        else if (roles[c + v]) err(w, `deux fonds « ${v} » pour le carnet ${c}`); else roles[c + v] = true;
+      }
+    }
+    for (const [c, m] of Object.entries(album.music || {})) {
+      if (!CARNETS[c]) err('album.json', `musique d'un carnet inconnu « ${c} »`);
+      else if (m) fileThere(`album.json, musique ${c}`, m.path, 'music/');
+    }
+    for (const [y, r] of Object.entries(album.ranks || {})) {
+      if (!/^\d{4}$/.test(y)) err('album.json', `ranks : année « ${y} » invalide`);
+      for (const [c, n] of Object.entries(r || {})) if (!CARNETS[c] || !isInt(n, 0, 20)) err('album.json', `ranks ${y}.${c} = ${n} invalide`);
+    }
+    if (album.removed != null && !Array.isArray(album.removed)) err('album.json', 'removed doit être une liste');
+  }
+
+  // Frozen recaps
+  const rdir = join(dir, 'recaps');
+  for (const f of existsSync(rdir) ? readdirSync(rdir).filter(n => n.endsWith('.json')) : []) {
+    const w = `recaps/${f}`, m = f.match(/^(\d{4})-([a-z]+)\.json$/);
+    if (!m || !CARNETS[m[2]]) { err(w, 'nom attendu : <année>-<carnet>.json'); continue; }
+    const s = read(`recaps/${f}`);
+    if (!s) continue;
+    scanPrivate(w, s);
+    if (s.schema !== 1) err(w, `schema = ${s.schema}, attendu 1`);
+    if (s.Y !== +m[1] || s.carnet !== m[2]) err(w, 'l\'année ou le carnet ne correspondent pas au nom du fichier');
+    if (!isDate(s.frozen)) err(w, 'date de gel invalide');
+    if (!Array.isArray(s.flights) || s.n !== s.flights.length) err(w, 'nombre de vols incohérent');
+    counts.recaps = (counts.recaps || 0) + 1;
+  }
+  return { errors, warnings, counts };
+}
+
+// Run on its own
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const dir = resolve(process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'carnet-de-vol-data'));
+  const { errors, warnings, counts } = verifierDonnees(dir);
+  console.log(`Format des données (${dir})`);
+  console.log(`  ${Object.entries(counts).map(([k, v]) => `${k} : ${v}`).join(', ')}`);
+  for (const w of warnings) console.log('  ? ' + w);
+  for (const e of errors) console.log('  ✗ ' + e);
+  console.log(errors.length ? `\n${errors.length} erreur(s).` : `\nFormat correct${warnings.length ? ` (${warnings.length} point(s) à vérifier)` : ''}.`);
+  process.exit(errors.length ? 1 : 0);
+}

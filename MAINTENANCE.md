@@ -73,6 +73,7 @@ Rien à faire pour :
 | `icon.svg`, `icon-32.png`, `icon-192.png`, `apple-touch-icon.png` | Le Spitfire, pour l'onglet et l'écran d'accueil |
 | `lib/` | Copies locales des bibliothèques et des polices, avec leurs versions et licences (`lib/README.md`) |
 | `tests/verifier.mjs` | Test automatique (section 9) |
+| `tests/donnees.mjs` | Vérification du format des données, lancée par le test ou seule (section 9) |
 | `README.md` | Présentation courte |
 | `MAINTENANCE.md` | Ce guide |
 
@@ -106,11 +107,11 @@ Les fichiers sont du JSON lisible. Le code qui les lit est dans `app.js`, sectio
 | `flights` | Les vols datés (tableau ci-dessous) |
 | `routes` | Historique sans dates (Arnaud) : `{ from, to, count, distKm, ab, abEst, airline, airlineEst, airlineMix, known }` |
 | `airlines`, `airportAirlines` | Compagnies de l'historique, et compagnies prises dans chaque aéroport |
-| `memoryTrips` | Voyages de mémoire : `{ title, when, year, sort, dated, note, legs: [{ from, to, airline, year, month, date, registration, aircraftType, historic, connection }] }` |
+| `memoryTrips` | Voyages de mémoire : `{ title, when, year, sort, note, legs: [{ from, to, airline, year, month, date, registration, aircraftType, historic, connection }], dated: [{ id, at }] }`. `dated` : des vols datés du carnet rangés dans ce voyage (`at` : leur place parmi les trajets) ; un voyage peut n'avoir que des vols datés |
 | `historyUntil` | Date jusqu'à laquelle l'historique est complet |
 | `homes` | Lieux de vie : `[{ from (date), airport, note }]`, du plus ancien au plus récent |
 | `countryStatus` | Pays au statut forcé : `visited`, `stopover` (escale seulement) ou `land` (visité sans avion) |
-| `aircraftPhotos` | Photos personnelles d'avions, par immatriculation |
+| `aircraftPhotos` | Photos personnelles d'avions : `{ immatriculation: [chemins dans photos/] }` |
 | `milestones` | Jalons notés à la main (par exemple le 100e vol) : `[{ n, id }]` |
 
 **Un vol** (`flights[]`) :
@@ -118,7 +119,7 @@ Les fichiers sont du JSON lisible. Le code qui les lit est dans `app.js`, sectio
 | Champ | Contenu |
 |---|---|
 | `id` | Identifiant unique (lettres et chiffres) |
-| `from`, `to` | Codes IATA (3 lettres), ou OACI (4) pour un terrain sans code IATA |
+| `from`, `to` | Codes IATA (3 lettres), ou OACI (4) pour un terrain sans code IATA. Les deux peuvent être identiques (vol local, aéroclub) |
 | `date`, `departureTime`, `arrivalDate`, `arrivalTime` | Date AAAA-MM-JJ et heures HH:MM locales |
 | `schedDep`, `schedArr` | Heures prévues, locales |
 | `durationMin`, `distKm`, `co2kg` | Durée en minutes, distance, CO₂ estimé |
@@ -136,7 +137,8 @@ Les fichiers sont du JSON lisible. Le code qui les lit est dans `app.js`, sectio
 - un élément : `{ id, path, kind (photo ou video), type, w, h, dur, carnet, added, order, trip: { start, end, keys }, pick: { liv, arnaud }, role: { liv, arnaud } }` ;
 - `trip.keys` : les vols du voyage (`date|de|à`) ; une photo apparaît dans l'autre carnet quand il a un de ces vols ;
 - `pick` : `false` si l'élément est retiré du récap de ce carnet ; `role` : `intro` ou `outro` (fond de l'écran d'ouverture ou de fin) ;
-- `music` : `{ path, name, type }` par carnet ; `ranks` : le rang de fin d'année gardé pour chaque récap.
+- `music` : `{ path, name, type }` par carnet ; `ranks` : le rang de fin d'année gardé pour chaque récap ;
+- `removed` : identifiants d'éléments retirés, gardés pour que deux appareils ne remettent pas une photo supprimée.
 
 ### Un récap figé (`recaps/<année>-<carnet>.json`)
 
@@ -213,7 +215,7 @@ Principes :
 ## 9. Tester
 
 Le test vérifie que les deux numéros de version sont identiques, que le code se
-lit sans erreur, puis ouvre les deux carnets dans un Chrome caché avec une copie
+lit sans erreur, et que les données respectent leur format (ci-dessous), puis ouvre les deux carnets dans un Chrome caché avec une copie
 des données (les vraies ne sont jamais modifiées) : tous les onglets, le rang,
 l'album, le récap entier, le mode film, et la fabrication d'une courte vidéo et
 de trois pages du livre. Il échoue à la moindre erreur JavaScript.
@@ -227,6 +229,19 @@ de polices, le même test avec ces serveurs bloqués :
 
 ```bash
 SANS_CDN=1 node tests/verifier.mjs
+```
+
+**Le format des données** (`tests/donnees.mjs`) : chaque champ de la section 5,
+les dates, les heures, les codes d'aéroport, les identifiants (uniques, et ceux
+que citent les jalons et les voyages de mémoire existent), les fichiers cités
+(photos, trajets, vidéos, musique) présents dans le dépôt, l'album et les récaps
+figés. Il refuse aussi tout champ privé (réservation, billet, fidélité, passeport,
+prix, téléphone, adresse) et tout texte qui ressemble à un numéro de billet. Il lit
+seulement, et peut se lancer seul, par exemple après un import ou une
+modification à la main des fichiers JSON :
+
+```bash
+node tests/donnees.mjs
 ```
 
 Il faut Node 22 ou plus récent, Google Chrome, Python 3, et le dépôt de données
@@ -291,7 +306,6 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 
 | Point | Piste |
 |---|---|
-| Le format des données n'est vérifié que par le code qui le lit | Ajouter une vérification du format au test automatique |
 | La recherche de vols et d'avions dépend de services gratuits | Rien d'obligatoire : la saisie manuelle marche toujours |
 
 ## 14. Décisions à retenir
@@ -304,6 +318,7 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : le test vérifie le format des données (`tests/donnees.mjs`).
 - 10/12/2026 : sauvegarde mensuelle faite par macOS (launchd) et non plus par
   l'app Claude ; Google Drive rangé sous `Le Grand Cirque/`.
 - 10/12/2026 : chaque récap est figé le 15 janvier de l'année suivante (`recaps/`),

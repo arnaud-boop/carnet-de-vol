@@ -1,6 +1,6 @@
 // Automatic check of the site, to run before each commit:
 //   node tests/verifier.mjs [data folder]
-// It checks that the two version numbers match, then opens both logbooks in a hidden Chrome, with a copy of the data
+// It checks that the two version numbers match and that the data follow their format (tests/donnees.mjs), then opens both logbooks in a hidden Chrome, with a copy of the data
 // (the real data folder is never written), goes through every tab, the rank panel, the album and the whole recap,
 // checks that the film goes on by itself and that the site can make the recap's MP4 video and PDF book, and fails on the smallest JavaScript error.
 // Needs Node 22 or later and Google Chrome. No package to install.
@@ -9,6 +9,7 @@ import { mkdtempSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifierDonnees } from './donnees.mjs';
 
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = resolve(process.argv[2] || join(SITE, '..', 'carnet-de-vol-data'));
@@ -27,6 +28,15 @@ meta === file ? ok(`version ${meta} identique dans index.html et version.txt`) :
 for (const f of ['app.js', 'airports.js', 'world.js']) {
   try { execFileSync(process.execPath, ['--check', join(SITE, f)], { stdio: 'pipe' }); ok(`${f} sans erreur de syntaxe`); }
   catch (e) { fail(`${f} : ${String(e.stderr).split('\n').slice(0, 4).join(' ')}`); }
+}
+
+// 1b. The format of the data (MAINTENANCE.md, section 5)
+console.log('Format des données');
+{
+  const { errors, warnings, counts } = verifierDonnees(DATA);
+  for (const w of warnings) console.log('  ? ' + w);
+  for (const e of errors) fail(e);
+  if (!errors.length) ok(`format correct (${Object.entries(counts).map(([k, v]) => `${k} : ${v}`).join(', ')})`);
 }
 
 // 2. A copy of the data, the test server and a hidden Chrome
