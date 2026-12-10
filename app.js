@@ -2882,7 +2882,7 @@ function renderFun() {
 // Silver is about today, Gold in 7 to 10 years, Platinum in about 20 years, Diamond a little above that pace in 35 years.
 const MEDALS = [
   { k: 'bronze', name: 'Bronze', icon: '🥉' }, { k: 'silver', name: 'Argent', icon: '🥈' }, { k: 'gold', name: 'Or', icon: '🥇' },
-  { k: 'platinum', name: 'Platine', icon: '💎' }, { k: 'diamond', name: 'Diamant', icon: '👑' }
+  { k: 'platinum', name: 'Platine', icon: '🏆' }, { k: 'diamond', name: 'Diamant', icon: '💎' }
 ];
 const PG_FAMILIES = [
   { k: 'flights', icon: '✈️', name: 'Vols', steps: [100, 250, 500, 650, 800], fmt: v => fmtInt(v), unit: ['vol', 'vols'] },
