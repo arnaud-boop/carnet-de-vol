@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.9).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.10).
 
 ---
 
@@ -35,6 +35,10 @@ Rien à faire pour :
   recalcule à chaque chargement, à partir des données ;
 - **le passage d'une année à l'autre** :
   - le récap de l'année en cours apparaît le 1er décembre (`recapYears()`) ;
+  - l'album (bouton 📷 Photos) s'ouvre toute l'année sur l'année en cours, dès
+    son premier voyage : les photos s'ajoutent au retour de chaque voyage, et le
+    récap reste une surprise jusqu'en décembre. Les boutons d'année en haut de
+    l'album permettent de compléter une année précédente (`albumYears()`) ;
   - les récaps des années passées restent accessibles sous « Récaps précédents » ;
   - **à partir du 15 janvier**, le récap de l'année écoulée est figé : à la première
     ouverture de chaque carnet après cette date, le site enregistre tous ses chiffres
@@ -318,6 +322,8 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
   au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
   à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
   portrait (21 × 28 cm) reste possible.
+- 10/12/2026 : l'album s'ouvre toute l'année sur l'année en cours ; le récap reste
+  caché jusqu'au 1er décembre.
 - 10/12/2026 : le test vérifie le format des données (`tests/donnees.mjs`).
 - 10/12/2026 : sauvegarde mensuelle faite par macOS (launchd) et non plus par
   l'app Claude ; Google Drive rangé sous `Le Grand Cirque/`.

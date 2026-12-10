@@ -4251,7 +4251,17 @@ const videoMeta = file => new Promise(res => {
 const imgSize = dataUrl => new Promise(res => { const i = new Image(); i.onload = () => res({ w: i.width, h: i.height }); i.onerror = () => res({}); i.src = dataUrl; });
 
 // The album screen: the trips of the year, their photos and videos; add, keep in the recap or not, pick the backgrounds
-async function openAlbum(Y = lastRecapYear()) {
+// The album is open all year on the current year: photos can be added after each trip, while the recap of the year
+// stays hidden until 1 December. The years of the album: those of the recaps, plus the current year once a trip has begun.
+const tripsSoFar = Y => { const t = todayISO(); return yearTrips(Y).filter(x => x.start <= t); };
+function albumYears() {
+  const y = +todayISO().slice(0, 4);
+  const out = recapYears().filter(Y => flights.some(f => f.date.startsWith(String(Y))));
+  if (!out.includes(y) && tripsSoFar(y).length) out.push(y);
+  return out;
+}
+const albumYear = () => albumYears().slice(-1)[0] ?? lastRecapYear();
+async function openAlbum(Y = albumYear()) {
   showStatPopup(`📷 Photos et vidéos du récap ${Y}`, '<p class="muted">Chargement de l\'album…</p>');
   $('stat-popup-modal').querySelector('.modal').classList.add('al-wide');
   try { await loadAlbum(); } catch (e) { $('stat-popup-body').innerHTML = `<p class="muted">L'album n'a pas pu être lu. ${esc(e.message || '')}</p>`; return; }
@@ -4260,9 +4270,14 @@ async function openAlbum(Y = lastRecapYear()) {
 function renderAlbum(Y) {
   const body = $('stat-popup-body');
   if (!body) return;
-  const trips = yearTrips(Y);
+  $('stat-popup-title').textContent = `📷 Photos et vidéos du récap ${Y}`;
+  const thisYear = +todayISO().slice(0, 4), early = Y === thisYear && !recapYears().includes(Y);
+  const trips = Y === thisYear ? tripsSoFar(Y) : yearTrips(Y);
+  const years = albumYears();
   const role = r => album.items.find(x => x.role?.[carnet] === r && trips.some(t => tripItems(t).includes(x)));
   body.innerHTML = `<div class="al">
+    ${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
+    ${early ? `<p class="al-early">🎁 Le récap ${Y} apparaîtra le 1er décembre. D'ici là, ajoute les photos de chaque voyage à ton retour : elles t'y attendront.</p>` : ''}
     <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. Celles d'un voyage fait ensemble vont aussi dans le récap ${carnet === 'liv' ? 'de Papa' : 'de Liv'}. Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
     <div class="al-music">🎵 Musique du récap : <b>${esc(album.music?.[carnet]?.name || 'aucune')}</b>
@@ -5668,7 +5683,7 @@ function recapBanner() {
   if (!Y) return '';
   const older = years.length ? `<div class="rc-older">Récaps précédents : ${years.reverse().map(y => `<button type="button" onclick="openRecap(${y})">${y}</button>`).join('')}</div>` : '';
   return `<div class="rc-launch-row"><button type="button" class="rc-launch" onclick="openRecap(${Y})"><span class="rc-launch-y">${Y}</span><span><b>Ton année en vol</b><small>Le récap de ${Y}, en quelques écrans</small></span><i aria-hidden="true">▶</i></button>
-    <button type="button" class="rc-album-btn" onclick="openAlbum(${Y})" title="Photos et vidéos du récap">📷<small>Photos</small></button></div>${older}`;
+    <button type="button" class="rc-album-btn" onclick="openAlbum()" title="Photos et vidéos des récaps">📷<small>Photos</small></button></div>${older}`;
 }
 
 // ═══════════════════════════════════════
