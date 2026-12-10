@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-10.4">
+  <meta name="app-version" content="2026-12-10.5">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -649,13 +649,14 @@
     .al-head b{display:block;font-size:14px;}
     .al-head small{font-size:12px;color:var(--text2);}
     .al-add{cursor:pointer;white-space:nowrap;}
-    .al-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:8px;}
+    .modal.al-wide{max-width:min(1040px,96vw)!important;}
+    .al-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:8px;}
     .al-item{margin:0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--card);}
     .al-item.off{opacity:.5;}
     .al-thumb{aspect-ratio:4/3;background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:26px;}
     .al-thumb img,.al-thumb video{width:100%;height:100%;object-fit:cover;display:block;}
     .al-item figcaption{display:flex;flex-direction:column;gap:4px;padding:6px 8px;font-size:12px;}
-    .al-roles-btn{display:flex;gap:4px;align-items:center;}
+    .al-roles-btn{display:flex;flex-wrap:wrap;gap:4px;align-items:center;}
     .al-roles-btn button{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:2px 6px;cursor:pointer;font-size:13px;}
     .al-roles-btn button.on{background:var(--accent);border-color:var(--accent);}
     .al-empty{font-size:12px;margin:4px 0;}

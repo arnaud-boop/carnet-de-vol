@@ -1223,6 +1223,7 @@ function showStatPopup(title, html) {
   delete $('stat-popup-body').dataset.country;
   $('stat-popup-title').textContent = title;
   $('stat-popup-body').innerHTML = html;
+  $('stat-popup-modal').querySelector('.modal').classList.remove('al-wide');
   $('stat-popup-modal').classList.add('open');
 }
 // Rows of a popup list: a click opens the flight sheet, the route or the airport on the map, or a remembered flight
@@ -4251,6 +4252,7 @@ const imgSize = dataUrl => new Promise(res => { const i = new Image(); i.onload 
 // The album screen: the trips of the year, their photos and videos; add, keep in the recap or not, pick the backgrounds
 async function openAlbum(Y = lastRecapYear()) {
   showStatPopup(`📷 Photos et vidéos du récap ${Y}`, '<p class="muted">Chargement de l\'album…</p>');
+  $('stat-popup-modal').querySelector('.modal').classList.add('al-wide');
   try { await loadAlbum(); } catch (e) { $('stat-popup-body').innerHTML = `<p class="muted">L'album n'a pas pu être lu. ${esc(e.message || '')}</p>`; return; }
   renderAlbum(Y);
 }
@@ -4487,9 +4489,12 @@ function recapNext(Y, P) {
   // Within reach, without a pace: one or two more (flights, airports, airlines, capitals...), or the one month still missing
   const MONTH_FULL = { janv: 'janvier', 'févr': 'février', mars: 'mars', avr: 'avril', mai: 'mai', juin: 'juin', juil: 'juillet', 'août': 'août', sept: 'septembre', oct: 'octobre', nov: 'novembre', 'déc': 'décembre' };
   const near = [];
+  const today = todayISO(), h = [...homes].reverse().find(x => x.from <= today) || homes[0];
+  const homeCity = h ? city(h.airport) : city(homeAirport());
   P.tracks.forEach(T => {
     const x = T.tiers.find(t => !t.done);
     if (!x) return;
+    if (T.group === 'Navettes' && !T.name.split(' ↔ ').includes(homeCity)) return;   // a shuttle counts only from home
     const dated = out.some(o => o.title === `${T.name} : ${x.label}`) || (T.pace && seen.has(`${T.pace}|${x.n}`));
     if (dated) return;
     const m = String(x.sub || '').match(/^encore ([\d,]+)(?: ([a-zéè]+))?$/);
@@ -4685,7 +4690,7 @@ function recapSlides(R) {
       <div class="rc-kicker">Ta destination de l'année</div>
       <div class="rc-flagbig">${countryFlag(AIRPORTS[code]?.country)}</div>
       <h1 class="rc-h rc-hbig">${esc(c)}</h1>
-      <p class="rc-p">${plural(n, 'arrivée', 'arrivées')} cette année${R.dests[1] ? `. Juste derrière : ${esc(R.dests[1][0])}` : ''}.</p>` });
+      <p class="rc-p">${plural(n, 'arrivée', 'arrivées')} cette année${R.dests[1]?.[1] >= 2 ? `. Juste derrière : ${esc(R.dests[1][0])}` : ''}.</p>` });
   }
   S.push({ kind: 'static', bg: 'rc-bg-5', html: `
     <div class="rc-kicker">Tes favoris</div>
@@ -5328,7 +5333,7 @@ async function bookPages(R) {
   page('', `
     ${dc ? `<div class="bk-kicker">Ta destination de l'année</div>
     <div class="bk-flag">${countryFlag(AIRPORTS[dcode]?.country)}</div>
-    <h2 class="bk-h">${esc(dc)}</h2><p class="bk-p">${plural(dn, 'arrivée', 'arrivées')}${R.dests[1] ? ` · juste derrière : ${esc(R.dests[1][0])}` : ''}</p>` : ''}
+    <h2 class="bk-h">${esc(dc)}</h2><p class="bk-p">${plural(dn, 'arrivée', 'arrivées')}${R.dests[1]?.[1] >= 2 ? ` · juste derrière : ${esc(R.dests[1][0])}` : ''}</p>` : ''}
     <div class="bk-kicker bk-gap">Tes favoris</div>
     <div class="bk-cards">
       ${R.airlines[0] ? `<div><small>Compagnie</small><b>${esc(R.airlines[0][0])}</b><span>${plural(R.airlines[0][1], 'vol', 'vols')}</span></div>` : ''}
