@@ -7081,20 +7081,29 @@ async function exportBackup() {
       docs[name] = doc;
       repo.file(CARNETS[name].file, JSON.stringify(doc, null, 2) + '\n');
     }
-    // Every file of the photos and traces folders, including files no flight uses any more
+    // The recap album (photos, videos and music of the recaps, for both logbooks)
+    const { doc: albumDoc } = await queue(() => readDataFile(ALBUM_FILE));
+    if (albumDoc) repo.file(ALBUM_FILE, JSON.stringify(albumDoc, null, 2) + '\n');
+    // Every file of the photos, traces, videos and music folders and of their subfolders (photos/album: the recaps),
+    // including files nothing uses any more
     const files = [];
-    for (const dir of ['photos', 'traces']) {
+    const listDir = async dir => {
       let list = [];
       try { list = await (await ghFetch(ghUrl(dir) + refQuery())).json(); }
       catch (e) { if (e.status !== 404) throw e; }
-      files.push(...(Array.isArray(list) ? list : []).filter(x => x.type === 'file'));
-    }
+      for (const x of Array.isArray(list) ? list : []) {
+        if (x.type === 'file') files.push(x);
+        else if (x.type === 'dir') await listDir(x.path);
+      }
+    };
+    for (const dir of ['photos', 'traces', 'videos', 'music']) await listDir(dir);
     for (let i = 0; i < files.length; i++) {
       setStatus('busy', `Sauvegarde : fichier ${i + 1} sur ${files.length}…`);
       const r = await ghFetch(ghUrl(files[i].path) + refQuery(), {}, true);
       repo.file(files[i].path, await r.arrayBuffer());
     }
-    const nPhotos = files.filter(x => x.path.startsWith('photos/')).length, nTraces = files.length - nPhotos;
+    const nOf = re => files.filter(x => re.test(x.path)).length;
+    const nPhotos = nOf(/^photos\/(?!album\/)/), nAlbum = nOf(/^photos\/album\//), nTraces = nOf(/^traces\//), nVideos = nOf(/^videos\//), nMusic = nOf(/^music\//);
     setStatus('busy', 'Sauvegarde : fichier Excel…');
     const wb = XLSX.utils.book_new();
     for (const [name, doc] of Object.entries(docs)) addSheets(wb, withDoc(name, doc, logbookSheets), CARNETS[name].label + ' - ');
@@ -7110,8 +7119,9 @@ async function exportBackup() {
       '',
       'depot-de-donnees : une copie exacte du dépôt GitHub de données.',
       ...counts,
-      `- photos : ${nPhotos} photo(s)`,
+      `- photos : ${nPhotos} photo(s) des vols et des avions`,
       `- traces : ${nTraces} trajet(s) réel(s) Flightradar24`,
+      `- album.json, photos/album, videos, music : l'album des récaps, ${nAlbum} photo(s), ${nVideos} vidéo(s), ${nMusic} musique(s)`,
       '',
       'Pour tout restaurer : copier le contenu du dossier depot-de-donnees dans un dépôt GitHub privé,',
       'puis connecter le site à ce dépôt. Pour un seul carnet : menu ☰, « Importer un fichier », avec le fichier JSON.',
@@ -7120,7 +7130,7 @@ async function exportBackup() {
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     download(blob, `carnet-de-vol-sauvegarde-${todayISO()}.zip`);
     setStatus('ok');
-    showToast(`💾 Sauvegarde complète : ${Object.keys(docs).length} carnets, ${nPhotos} photo(s) et ${nTraces} trajet(s).`);
+    showToast(`💾 Sauvegarde complète : ${Object.keys(docs).length} carnets, ${nPhotos + nAlbum} photo(s), ${nVideos} vidéo(s), ${nMusic} musique(s) et ${nTraces} trajet(s).`);
   } catch (e) {
     setStatus('error', e.message);
     showToast(`Sauvegarde impossible. ${e.message || ''}`, true);

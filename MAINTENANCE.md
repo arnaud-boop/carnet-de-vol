@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.7).
+Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.8).
 
 ---
 
@@ -241,10 +241,9 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 - **Sauvegarde mensuelle** : une tâche planifiée de l'app Claude dépose un ZIP
   du dépôt de données dans le Google Drive personnel (`Sauvegardes/Carnet de vol`).
   Elle dépend de l'app Claude (voir section 13).
-- **Depuis le site** : menu, « Sauvegarde complète (ZIP) ». **Limite connue** :
-  ce ZIP contient les carnets, les photos des vols, les trajets et un fichier
-  Excel, mais pas encore l'album des récaps (`album.json`, `photos/album/`,
-  `videos/`, `music/`).
+- **Depuis le site** : menu, « Sauvegarde complète (ZIP) » : les carnets, l'album
+  des récaps (`album.json`), toutes les photos (y compris `photos/album/`), les
+  vidéos, les musiques, les trajets, et une copie lisible en Excel.
 - **Un carnet seul** : menu, « Exporter » (JSON) ou l'export Excel.
 - **Restaurer** : remettre les fichiers dans le dépôt de données (copie locale
   puis Push, ou envoi sur GitHub). Le site relit tout au chargement suivant.
@@ -269,7 +268,6 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 | Point | Piste |
 |---|---|
 | La sauvegarde mensuelle dépend de l'app Claude | Une tâche planifiée de macOS (launchd) qui fait le même ZIP |
-| Le ZIP du site n'inclut pas l'album des récaps | Ajouter `album.json`, `photos/album/`, `videos/`, `music/` |
 | Un ancien récap se recalcule avec les données et le code du moment | Figer chaque récap en janvier (chiffres, rang, textes) dans le dépôt de données |
 | Le format des données n'est vérifié que par le code qui le lit | Ajouter une vérification du format au test automatique |
 | La recherche de vols et d'avions dépend de services gratuits | Rien d'obligatoire : la saisie manuelle marche toujours |
