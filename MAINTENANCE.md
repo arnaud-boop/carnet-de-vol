@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.4).
+Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.5).
 
 ---
 
@@ -75,6 +75,7 @@ Rien à faire pour :
 | `app.js` | Toute la logique (environ 7,300 lignes, JavaScript simple) |
 | `airports.js` | 184 aéroports intégrés (les autres viennent du fichier de données ou d'OurAirports) |
 | `world.js` | Contours des pays (Natural Earth, domaine public), pour les petites cartes |
+| `sky.js` | Ce qu'un vol a vu en route : pays survolés, couchers et levers de soleil, calculés depuis le trajet et `world.js`. Utilisé par l'import CSV du site et par `outils/ciel.mjs` (dépôt de données) |
 | `version.txt` | Numéro de version, identique à celui d'`index.html` |
 | `icon.svg`, `icon-32.png`, `icon-192.png`, `apple-touch-icon.png` | Le Spitfire, pour l'onglet et l'écran d'accueil |
 | `manifest.webmanifest`, `sw.js` | L'application installable (Android) : sa description (nom, icônes, plein écran) et son démarrage hors ligne (section 7) |
@@ -162,7 +163,7 @@ Code : `setTravelers()`, `loadTravelers()`, `renderWho()`, `openTravelers()`,
 | `registration`, `aircraftType` | Immatriculation et type d'avion |
 | `seat`, `coTravelers`, `notes` | Siège, compagnons (séparés par des virgules), notes |
 | `photo` | Chemin d'une photo dans `photos/` |
-| `real` | Données réelles, de Flightradar24 (CSV) ou de FlightAware (`source: "FlightAware"`) : `{ offBlock, takeoff, landing, onBlock (UTC), km, maxAltFt, fr24, track, source, ground }`. `km` est vide quand le trajet manque ou ne couvre qu'une partie du vol. `ground` : `{ from, to }`, chacun avec `terminal`, `gate`, `runway`, `belt` (tapis à bagages), seulement ce qui est connu |
+| `real` | Données réelles, de Flightradar24 (CSV) ou de FlightAware (`source: "FlightAware"`) : `{ offBlock, takeoff, landing, onBlock (UTC), km, maxAltFt, fr24, track, source, ground, over, sun }`. `km` est vide quand le trajet manque ou ne couvre qu'une partie du vol. `ground` : `{ from, to }`, chacun avec `terminal`, `gate`, `runway`, `belt` (tapis à bagages), seulement ce qui est connu. `over` : codes ISO des pays sous le trajet, dans l'ordre du vol (absent sans trajet). `sun` : `{ set, rise }`, couchers et levers de soleil vus en vol. Ces deux champs sont calculés (`sky.js`), et se refont avec `node outils/ciel.mjs --tout --ecrire` |
 | `historic` | Texte d'un vol qui a fait date (rare) |
 
 ### L'album (`album.json`)
@@ -205,6 +206,8 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | `AC_RETIRING`, `AC_RANGES`, `AC_FOUR`, `AC_PROP`, `AC_LIGHT` | Familles d'avions, avions en voie de disparition | Quand un type d'avion disparaît |
 | `FR_CITY` | Noms de villes en français | Une ville absente s'affiche en anglais : rien ne casse |
 | `PG_FAMILIES`, `PG_RANKS`, `MEDALS` | Paliers des niveaux et des rangs, médailles | Seulement si on veut changer les règles |
+| `PG_OVER` | Paliers des pays survolés (hors du rang) | Seulement si on veut changer les règles |
+| `RUNWAY_SETS`, `RUNWAY_RENAMED` | Pistes de Roissy et d'Oslo ; pistes qui ont changé de nom (Orly 08/26, devenue 07/25) | Quand un aéroport ouvre ou renomme une piste |
 | `PG_MYSTERY` | Les succès mystères, encodés | **Ne jamais révéler leurs conditions** (ni dans le site, ni dans un message, ni dans un commit) |
 | `EXT_ELEV` | Aéroports les plus haut et plus bas du monde | Rarement |
 
@@ -460,5 +463,9 @@ forcément de compte FlightAware.
   l'app Claude ; Google Drive rangé sous `Le Grand Cirque/`.
 - 10/12/2026 : chaque récap est figé le 15 janvier de l'année suivante (`recaps/`),
   les photos restent modifiables.
+- 22/12/2026 : pays survolés, soleil vu du ciel, retard rattrapé, roulage et avions
+  partagés dans Insolite ; pays survolés (cinq niveaux) et collection de pistes dans
+  Succès, hors du rang. Un pays compte dès 10 km de trajet au-dessus de lui ; dans un
+  trou du trajet de plus de 300 km, aucun pays n'est compté.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

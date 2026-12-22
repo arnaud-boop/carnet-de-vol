@@ -25,7 +25,7 @@ console.log('Fichiers du site');
 const meta = (readFileSync(join(SITE, 'index.html'), 'utf8').match(/name="app-version" content="([^"]+)"/) || [])[1];
 const file = readFileSync(join(SITE, 'version.txt'), 'utf8').trim();
 meta === file ? ok(`version ${meta} identique dans index.html et version.txt`) : fail(`version différente : index.html = ${meta}, version.txt = ${file}`);
-for (const f of ['app.js', 'airports.js', 'world.js']) {
+for (const f of ['app.js', 'airports.js', 'world.js', 'sky.js']) {
   try { execFileSync(process.execPath, ['--check', join(SITE, f)], { stdio: 'pipe' }); ok(`${f} sans erreur de syntaxe`); }
   catch (e) { fail(`${f} : ${String(e.stderr).split('\n').slice(0, 4).join(' ')}`); }
 }
@@ -110,6 +110,10 @@ try {
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console : ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '));
   };
   await send('Runtime.enable'); await send('Page.enable');
+  // The test server must answer before the page opens: a page that fails to open is not tried again
+  let up = false;
+  for (let k = 0; k < 75 && !up; k++) { try { up = (await fetch(`http://127.0.0.1:${PORT}/version.txt`)).ok; } catch (e) {} if (!up) await sleep(200); }
+  if (!up) throw new Error('le serveur de test ne répond pas');
   // Before the page: the test key, and the GitHub API sent to the test server
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     localStorage.setItem('carnet_config', JSON.stringify({ branch: 'main', owner: 'test', repo: 'data', token: 'test-token' }));

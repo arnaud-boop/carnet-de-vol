@@ -115,6 +115,8 @@ export function verifierDonnees(dir) {
           if (r.km != null && !isNum(r.km, 1, 25000)) err(w, 'real.km invalide');
           if (r.track) fileThere(w, r.track, 'traces/');
           if (r.source != null && r.source !== 'FlightAware') err(w, `real.source « ${r.source} » inconnue`);
+          if (r.over != null && (!Array.isArray(r.over) || r.over.some(c => !/^[A-Z]{2}$/.test(c)) || new Set(r.over).size !== r.over.length)) err(w, 'real.over doit être une liste de codes de pays (2 lettres), sans doublon');
+          if (r.sun != null && !['set', 'rise'].every(k => Number.isInteger(r.sun?.[k]) && r.sun[k] >= 0 && r.sun[k] <= 9)) err(w, 'real.sun doit contenir set et rise, de 0 à 9');
           for (const side of ['from', 'to']) for (const [k, v] of Object.entries(r.ground?.[side] || {}))
             if (!['terminal', 'gate', 'runway', 'belt'].includes(k) || typeof v !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 /.-]{0,11}$/.test(v)) err(w, `real.ground.${side}.${k} « ${v} » invalide`);
         }
