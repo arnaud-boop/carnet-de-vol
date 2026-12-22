@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 10/12/2026 (version du site 2026-12-10.17).
+Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.1).
 
 ---
 
@@ -214,6 +214,7 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | **GitHub** (API et Pages) | Héberger le site, stocker les données | Le site ne marche plus | Le site est statique : n'importe quel hébergeur de pages (Netlify, Cloudflare Pages, un serveur web). Les données sont des fichiers : il faudrait adapter les fonctions `ghFetch`, `readDataFile`, `putFile` (section « GITHUB STORE ») à un autre stockage |
 | Bibliothèques : MapLibre (carte), Chart.js (graphiques), SheetJS (Excel), JSZip (ZIP), ZXing (cartes d'embarquement), html-to-image, mp4-muxer, jsPDF (vidéo et livre), et les polices | **Copiées dans `lib/`** : le site ne les cherche plus sur Internet | Rien ne casse si leurs serveurs disparaissent | Pour une nouvelle version : remplacer le fichier dans `lib/` et lancer le test |
 | adsbdb.com | Trajet depuis un numéro de vol ; type d'avion depuis l'immatriculation | Saisie manuelle | Un autre service de données de vol, ou rien |
+| flightradar24.com | Trajet réel d'un vol : fichier CSV téléchargé à la main sur la page du vol, puis importé dans le formulaire. Le CSV ne contient pas les heures prévues : le formulaire le rappelle (`schedReminder()`) et donne le lien vers la page du vol, colonnes STD et STA (7 derniers jours sans abonnement) | Heures à saisir à la main, pas de trajet réel sur la carte | Rien d'obligatoire |
 | Planespotters, Wikimedia Commons, Wikidata | Photos d'avions dans la fiche d'un vol | Pas de photo, ou la tienne | Rien d'obligatoire |
 | timeapi.io | Fuseau horaire d'un aéroport inconnu | Durée à saisir à la main | Un autre service, ou le fuseau saisi dans `airports` |
 | OurAirports (GitHub) | Liste mondiale des aéroports, pour un aéroport absent | Aéroport à ajouter à la main | Copie locale du fichier CSV |

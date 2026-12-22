@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-10.17">
+  <meta name="app-version" content="2026-12-22.1">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -1677,6 +1677,7 @@
         <button type="button" class="btn btn-ghost bp-btn" onclick="document.getElementById('fr-file').click()">📡 Importer le trajet Flightradar24 (CSV)</button>
         <input type="file" id="fr-file" accept=".csv,text/csv" hidden onchange="readFlightradarCSV(this)">
         <div class="form-hint" id="fr-status"></div>
+        <div class="form-hint" id="fr-sched" hidden></div>
       </div>
 
       <div class="form-row">
@@ -1724,11 +1725,11 @@
       <div class="form-row">
         <div class="form-group">
           <label class="lbl" for="sched-dep">Départ prévu (heure locale)</label>
-          <input type="time" id="sched-dep">
+          <input type="time" id="sched-dep" oninput="schedReminder()">
         </div>
         <div class="form-group">
           <label class="lbl" for="sched-arr">Arrivée prévue (heure locale)</label>
-          <input type="time" id="sched-arr">
+          <input type="time" id="sched-arr" oninput="schedReminder()">
         </div>
       </div>
 

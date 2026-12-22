@@ -6294,7 +6294,7 @@ function openModal(id) {
   ['from-list', 'to-list'].forEach(i => $(i).classList.remove('open'));
   setHint('duration-hint', ''); setHint('reg-status', ''); setHint('date-hint', '');
   setHint('fn-status', ''); clearTimeout(fnTimer); fnFound = null;
-  setHint('bp-status', ''); setHint('fr-status', '');
+  setHint('bp-status', ''); setHint('fr-status', ''); schedReminder(false);
   pendingTrack = null;
   $('flight-date').removeAttribute('min');
   $('remove-photo').value = '0';
@@ -6327,6 +6327,7 @@ function openModal(id) {
     $('cabin-class').value = f.cabinClass;
     $('airline').value = f.airline;
     $('flight-number').value = f.flightNumber;
+    schedReminder(!!f.real);
     $('registration').value = f.registration;
     $('aircraft-type').value = f.aircraftType;
     $('seat').value = f.seat;
@@ -7121,7 +7122,22 @@ async function readFlightradarCSV(input) {
       points: simplifyTrack(tr.air).map(p => [+p.lat.toFixed(4), +p.lon.toFixed(4), Math.round(p.alt / 100) * 100, p.t - t0]) }
   };
   setHint('fr-status', `✓ Trajet lu : décollage ${dep.time}, atterrissage ${arr.time} (heures locales), ${formatDist(Math.round(tr.km))} parcourus, `
-    + `${fmtInt(tr.maxAltFt)} pieds au plus haut. Ajoute les heures prévues si tu les as, puis enregistre.`, 'green');
+    + `${fmtInt(tr.maxAltFt)} pieds au plus haut. Vérifie, puis enregistre.`, 'green');
+  schedReminder(true);
+}
+// The CSV holds no planned times: while one is missing, says so and links to the flight's page, which shows them
+// (STD and STA, in the local time of each airport; the last 7 days only without a paid plan)
+let schedTrack = false;   // the flight in the form has a Flightradar24 track
+function schedReminder(track = schedTrack) {
+  schedTrack = track;
+  const el = $('fr-sched'), missing = [['sched-dep', 'départ'], ['sched-arr', 'arrivée']].filter(([id]) => !$(id).value).map(x => x[1]);
+  el.hidden = !track || !missing.length;
+  if (el.hidden) return;
+  const fn = normFlightNumber($('flight-number').value);
+  const page = /^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(fn)
+    ? `la <a href="https://www.flightradar24.com/data/flights/${fn.toLowerCase()}" target="_blank" rel="noopener">page Flightradar24 du vol ${esc(fn)}</a>` : 'la page Flightradar24 du vol';
+  el.innerHTML = `⚠️ <strong>Heures prévues à ajouter (${missing.join(' et ')})</strong> : le fichier CSV ne les contient pas. `
+    + `Elles sont sur ${page}, colonnes STD (départ) et STA (arrivée). Sans abonnement, cette page ne montre que les 7 derniers jours.`;
 }
 
 let fnTimer = null, fnFound = null;
@@ -7137,6 +7153,7 @@ function airlineForCode(fn) {
 
 function onFlightNumberInput() {
   clearTimeout(fnTimer);
+  schedReminder();   // its link follows the flight number
   fnFound = null;
   const fn = normFlightNumber($('flight-number').value);
   if (!/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(fn)) { setHint('fn-status', ''); return; }
