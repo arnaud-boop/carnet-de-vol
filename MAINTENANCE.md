@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.6).
+Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.7).
 
 ---
 
@@ -211,6 +211,7 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | `PG_FAMILIES`, `PG_RANKS`, `MEDALS` | Paliers des niveaux et des rangs, médailles | Seulement si on veut changer les règles |
 | `PG_OVER` | Paliers des pays survolés (hors du rang) | Seulement si on veut changer les règles |
 | `RUNWAY_SETS`, `RUNWAY_RENAMED` | Pistes de Roissy et d'Oslo ; pistes qui ont changé de nom (Orly 08/26, devenue 07/25) | Quand un aéroport ouvre ou renomme une piste |
+| `WX_KINDS`, `WX_BANDS` | Les quatre temps et les tranches de température des succès « Ciel et météo » (hors du rang) | Seulement si on veut changer les règles |
 | `PG_MYSTERY` | Les succès mystères, encodés | **Ne jamais révéler leurs conditions** (ni dans le site, ni dans un message, ni dans un commit) |
 | `EXT_ELEV` | Aéroports les plus haut et plus bas du monde | Rarement |
 
@@ -477,5 +478,8 @@ forcément de compte FlightAware.
   jusqu'à 7 : le plus froid d'Insolite était faux de 6 degrés. Il ne sert donc que sans relevé,
   et jamais pour un record. Sa pluie et sa neige sont justes deux fois sur trois (« probable ») ;
   son brouillard est faux quatre fois sur cinq, donc pas affiché.
+- 22/12/2026 : trois séries « Ciel et météo » dans Succès, hors du rang (Par tous les temps, Thermomètre,
+  Soleil vu du ciel), et deux succès mystères de plus (dix en tout). Seuls les relevés des aéroports
+  comptent, jamais le modèle. Un carnet sans météo ni heures réelles, comme la démo, ne les montre pas.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).
