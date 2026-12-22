@@ -4466,12 +4466,16 @@ const ALBUM_FILE = 'album.json';
 const MEDIA_MAX_MB = 20;
 let album = { items: [] }, albumSha = null, albumLoaded = false;
 async function loadAlbum() {
-  try { const { doc, sha } = await readDataFile(ALBUM_FILE); album = doc && Array.isArray(doc.items) ? doc : { items: [] }; albumSha = sha; albumLoaded = true; }
+  await flushAlbumOrder();   // else the file read below would replace moves not saved yet
+  try { const { doc, sha } = await readDataFile(ALBUM_FILE); album = doc && Array.isArray(doc.items) ? doc : { items: [] }; albumSha = sha; albumLoaded = true; orderSaved = orderMoves; }
   catch (e) { album = { items: [] }; albumSha = null; albumLoaded = false; throw e; }
 }
 function saveAlbum(message) {
   return queue(async () => {
     const body = utf8ToB64(JSON.stringify(album, null, 2) + '\n');
+    // The whole album is written: the moves made so far go with it, whatever this save is for
+    const moves = orderMoves;
+    clearTimeout(orderTimer); orderTimer = null;
     try { albumSha = await putFile(ALBUM_FILE, body, message, albumSha); }
     catch (e) {
       if (e.status !== 409 && e.status !== 422) throw e;
@@ -4484,8 +4488,32 @@ function saveAlbum(message) {
       album = { ...(doc || {}), music: { ...(doc?.music || {}), ...(mine.music || {}) }, ranks: { ...(doc?.ranks || {}), ...(mine.ranks || {}) }, items: [...byId.values()].filter(x => !mine.removed?.includes(x.id)) };
       albumSha = await putFile(ALBUM_FILE, utf8ToB64(JSON.stringify(album, null, 2) + '\n'), message, sha);
     }
+    orderSaved = moves;
   });
 }
+// The order of the photos: many clicks in a row, one save, a few seconds after the last one.
+// It is saved at once when the album closes or opens again, before a backup, and when the page is left.
+const ALBUM_ORDER_WAIT = 5000;
+let orderMoves = 0, orderSaved = 0, orderTimer = null, orderSaving = null;   // moves made, moves saved
+function albumOrderChanged() {
+  orderMoves++;
+  clearTimeout(orderTimer);
+  orderTimer = setTimeout(flushAlbumOrder, ALBUM_ORDER_WAIT);
+  albumStatus('Ordre modifié : il s\'enregistre dans quelques secondes…');
+}
+function flushAlbumOrder() {
+  if (orderMoves === orderSaved) return Promise.resolve();
+  if (!orderTimer && orderSaving) return orderSaving;   // already on its way, with every move
+  clearTimeout(orderTimer); orderTimer = null;
+  const p = saveAlbum('Album : ordre des photos')
+    .then(() => { if (orderMoves === orderSaved) albumStatus('✓ Ordre enregistré.'); },
+      e => { albumStatus(''); showToast(`Ordre des photos non enregistré. ${e.message || ''}`, true); })
+    .finally(() => { if (orderSaving === p) orderSaving = null; });
+  return orderSaving = p;
+}
+function albumStatus(m) { const s = $('al-status'); if (s) s.textContent = m; }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAlbumOrder(); });
+window.addEventListener('beforeunload', e => { if (orderMoves !== orderSaved) { flushAlbumOrder(); e.preventDefault(); } });
 const flightKeyOf = f => `${f.date}|${f.from}|${f.to}`;
 // The trips of a year in the open logbook, with the keys of their flights
 function yearTrips(Y) {
@@ -4572,7 +4600,7 @@ function renderAlbum(Y) {
     const x = album.items.find(i => i.id === el.dataset.alThumb);
     try { const url = await mediaURL(x); if (!el.isConnected) return; el.innerHTML = x.kind === 'video' ? `<video src="${url}" muted playsinline preload="metadata"></video>` : `<img src="${url}" alt="">`; } catch (e) { el.textContent = '⚠'; }
   });
-  const status = m => { const s = $('al-status'); if (s) s.textContent = m; };
+  const status = albumStatus;
   body.querySelectorAll('[data-al-add]').forEach(inp => {
     inp.onchange = async () => {
       const t = trips[+inp.dataset.alAdd], files = [...inp.files];
@@ -4606,7 +4634,7 @@ function renderAlbum(Y) {
     };
   });
   body.querySelectorAll('[data-al-move]').forEach(b => {
-    b.onclick = async () => {
+    b.onclick = () => {
       // The order inside a trip: swap with the neighbour, then number the trip's items again
       const t = trips.find(tr => tripItems(tr).some(i => i.id === b.dataset.id));
       const items = tripItems(t), k = items.findIndex(i => i.id === b.dataset.id), j = k + Number(b.dataset.alMove);
@@ -4614,7 +4642,7 @@ function renderAlbum(Y) {
       [items[k], items[j]] = [items[j], items[k]];
       items.forEach((i, n) => { i.order = n; });
       renderAlbum(Y);
-      try { await saveAlbum('Album : ordre des photos'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
+      albumOrderChanged();
     };
   });
   const mus = body.querySelector('[data-al-music]');
@@ -6378,7 +6406,7 @@ function openReturnFlight(id) {
   setTimeout(() => $('flight-date').focus(), 50);
 }
 
-function closeModal(id) { if (id === 'travelers-modal' && tvFirst) return; $(id).classList.remove('open'); if (id === 'detail-modal') detailId = null; }
+function closeModal(id) { if (id === 'travelers-modal' && tvFirst) return; $(id).classList.remove('open'); if (id === 'detail-modal') detailId = null; if (id === 'stat-popup-modal') flushAlbumOrder(); }
 function closeModalOnOverlay(e, id) { if (e.target === $(id)) closeModal(id); }
 
 function onDurationTyped() {
@@ -7454,6 +7482,7 @@ async function exportBackup() {
     // The recap album (photos, videos and music of the recaps, for both logbooks)
     const { doc: travelersDoc } = await queue(() => readDataFile('config.json'));
     if (travelersDoc) repo.file('config.json', JSON.stringify(travelersDoc, null, 2) + '\n');
+    await flushAlbumOrder();
     const { doc: albumDoc } = await queue(() => readDataFile(ALBUM_FILE));
     if (albumDoc) repo.file(ALBUM_FILE, JSON.stringify(albumDoc, null, 2) + '\n');
     // Every file of the photos, traces, videos and music folders and of their subfolders (photos/album: the recaps),

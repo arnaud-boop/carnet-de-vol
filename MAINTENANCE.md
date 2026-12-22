@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.1).
+Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.2).
 
 ---
 
@@ -173,7 +173,8 @@ Code : `setTravelers()`, `loadTravelers()`, `renderWho()`, `openTravelers()`,
 - `trip.keys` : les vols du voyage (`date|de|à`) ; une photo apparaît dans l'autre carnet quand il a un de ces vols ;
 - `pick` : `false` si l'élément est retiré du récap de ce carnet ; `role` : `intro` ou `outro` (fond de l'écran d'ouverture ou de fin) ;
 - `music` : `{ path, name, type }` par carnet ; `ranks` : le rang de fin d'année gardé pour chaque récap ;
-- `removed` : identifiants d'éléments retirés, gardés pour que deux appareils ne remettent pas une photo supprimée.
+- `removed` : identifiants d'éléments retirés, gardés pour que deux appareils ne remettent pas une photo supprimée ;
+- `order` : la place de l'élément dans son voyage. Les déplacements (◀ ▶) sont regroupés en un seul commit, 5 secondes après le dernier (`ALBUM_ORDER_WAIT`), ou tout de suite quand on ferme ou rouvre l'album, avant une sauvegarde ZIP, et quand on quitte la page. Code : `albumOrderChanged()`, `flushAlbumOrder()`.
 
 ### Un récap figé (`recaps/<année>-<carnet>.json`)
 
