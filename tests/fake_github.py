@@ -87,4 +87,6 @@ class H(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+# The default queue (5) loses connections when several browsers start together: a script of the page is then missing
+http.server.ThreadingHTTPServer.request_queue_size = 128
 http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()

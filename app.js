@@ -235,8 +235,16 @@ function normalizeFlight(f) {
     schedDep: time(f.schedDep), schedArr: time(f.schedArr),
     real: normalizeReal(f.real),
     // A flight that made history (first A380 on a route…), written by hand in the data; kept when the flight is edited
-    ...(s(f.historic) ? { historic: s(f.historic).slice(0, 200) } : {})
+    ...(s(f.historic) ? { historic: s(f.historic).slice(0, 200) } : {}),
+    // Weather at take-off and landing (weather.js). Absent when not known
+    ...(w => (w ? { weather: w } : {}))(normalizeWeather(f.weather))
   };
+}
+function normalizeWeather(w) {
+  const side = x => (x && x.t != null && Number.isFinite(+x.t) && +x.t >= -90 && +x.t <= 60
+    ? { t: +x.t, ...(['storm', 'snow', 'rain', 'fog'].includes(x.wx) ? { wx: x.wx } : {}), ...(x.model ? { model: true } : {}) } : null);
+  const from = side(w?.from), to = side(w?.to);
+  return from || to ? { from, to } : null;
 }
 // Real data of a flight, from a Flightradar24 track or from FlightAware (source): UTC times, distance flown, highest altitude,
 // track file. Without a distance, the track is missing or covers only a part of the flight.
@@ -1868,6 +1876,7 @@ async function flightSheet(f) {
 
     ${planVsRealHTML(f)}
     ${groundHTML(f)}
+    ${weatherHTML(f)}
     <div style="margin-top:20px">
       <div class="section-label">🗺️ Trajet</div>
       <div class="pr-track" id="pr-track"><div class="detail-photo-msg" style="padding:16px">Chargement de la carte…</div></div>
@@ -3179,6 +3188,25 @@ function renderFun() {
       return popupSection(`${esc(s.reg)}${s.type ? ' · ' + esc(s.type) : ''}`, rows.map((r, i) => (r.v ? flightLi(r.f, i, r.v) : theirLi(r.f, i, s.id))));
     }).join('') + '<p class="muted pl-note">Les avions présents dans deux carnets, que l\'un de vous a pris au moins une fois sans l\'autre.</p>'),
       '🤝', 'Avions partagés', fmtInt(shared.length), `${shared.length > 1 ? 'avions que vous connaissez tous les deux, pris aussi' : 'avion que vous connaissez tous les deux, pris aussi'} l'un sans l'autre. ${esc(s0.reg)} : ${story(s0)}`);
+  }
+
+  // 19 to 21. The temperature at take-off and landing: the coldest, the hottest, the biggest change in one flight.
+  // Only what the airports measured: the extremes of a model are mostly its own errors
+  const wxSeen = (f, k) => f.weather?.[k] && !f.weather[k].model;
+  const wxEnds = dated.flatMap(f => ['from', 'to'].filter(k => wxSeen(f, k)).map(k => ({ f, k, t: f.weather[k].t })));
+  if (wxEnds.length) {
+    const wxNote = `<p class="muted pl-note">Au décollage et à l'atterrissage, sur ${plural(dated.filter(f => wxSeen(f, 'from') || wxSeen(f, 'to')).length, 'vol', 'vols')}. Source : ${WX_CREDIT.report}.</p>`;
+    const endTxt = e => `${e.k === 'from' ? 'au décollage' : 'à l\'atterrissage'}, ${esc(city(e.f[e.k]))}`;
+    const wxCard = (key, icon, title, list) => popCard(key, () => showStatPopup(`${icon} ${title} : les 10 premiers`, `<ul class="stat-popup-list">${list.slice(0, 10).map((e, i) => flightLi(e.f, i, `${degTxt(e.t)} ${esc(e.f[e.k])}`)).join('')}</ul>${wxNote}`),
+      icon, title, degTxt(list[0].t), `${endTxt(list[0])} : ${flightLabel(list[0].f)}`);
+    wxCard('cold', '🥶', 'Le plus froid', [...wxEnds].sort((a, b) => a.t - b.t));
+    wxCard('hot', '🥵', 'Le plus chaud', [...wxEnds].sort((a, b) => b.t - a.t));
+    const gaps = dated.filter(f => wxSeen(f, 'from') && wxSeen(f, 'to')).map(f => ({ f, a: f.weather.from.t, b: f.weather.to.t })).sort((x, y) => Math.abs(y.b - y.a) - Math.abs(x.b - x.a));
+    if (gaps.length) {
+      const g = gaps[0], diff = x => Math.abs(Math.round(x.b) - Math.round(x.a));
+      popCard('wxgap', () => showStatPopup('🌡️ Le plus grand écart : les 10 premiers', `<ul class="stat-popup-list">${gaps.slice(0, 10).map((x, i) => flightLi(x.f, i, `${degTxt(x.a)} → ${degTxt(x.b)}`)).join('')}</ul>${wxNote}`),
+        '🌡️', 'Le plus grand écart', `${diff(g)}°`, `de température entre le départ et l'arrivée, de ${degTxt(g.a)} à ${degTxt(g.b)} : ${flightLabel(g.f)}`);
+    }
   }
 
   // Firsts, year by year: countries, airports, routes, airlines and aircraft seen for the first time.
@@ -6685,6 +6713,9 @@ async function saveFlight(e) {
       flight.real = { ...flight.real, track: trackUploaded };
     }
 
+    const weather = await weatherFor(flight, existing);
+    if (weather) flight.weather = weather;
+
     const ok = await commitChange(() => {
       const idx = flights.findIndex(f => f.id === id);
       if (idx >= 0) flights[idx] = flight; else flights.push(flight);
@@ -6717,6 +6748,22 @@ async function saveFlight(e) {
   } finally {
     saving = false; btn.disabled = false; btn.textContent = 'Enregistrer';
   }
+}
+
+// The weather of a flight being saved: the one it has while its airports and times are the same, else asked (weather.js).
+// Never blocks the save: without an answer in time, the flight is saved without it (outils/meteo.mjs fills it later)
+let wxTable = null;
+async function weatherFor(f, before) {
+  const key = x => JSON.stringify([x.from, x.to, weatherMoments(x, AIRPORTS[x.from], AIRPORTS[x.to])]);
+  const same = before?.weather && key(before) === key(f) ? before.weather : null;
+  if (DEMO || (same?.from && same?.to)) return same;
+  const get = async (url, ms) => { const r = await fetch(url, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error(String(r.status)); return r.text(); };
+  try {
+    wxTable = wxTable || stationTable(await get('stations.txt', 3000));
+  } catch (e) {}
+  try {
+    return normalizeWeather(await flightWeather(f, AIRPORTS[f.from], AIRPORTS[f.to], wxTable || new Map(), (url, kind) => get(url, kind === 'reports' ? 6000 : 4000))) || same;
+  } catch (e) { return same; }
 }
 
 async function deleteFlight(id) {
@@ -7177,6 +7224,28 @@ function groundHTML(f) {
       <table class="pr-table"><thead><tr><th></th>${cols.map(k => `<th>${GROUND[k]}</th>`).join('')}</tr></thead>
         <tbody>${row('Départ', f.from, g.from)}${row('Arrivée', f.to, g.to)}</tbody></table>
       <div class="pr-legend">D'après FlightAware.</div>
+    </div>`;
+}
+// The weather at both airports, with its two sources. The licence of Open-Meteo (CC BY 4.0) asks for the link next to its data
+const WX_LINK = (url, text) => `<a href="${url}" target="_blank" rel="noopener" style="color:inherit">${text}</a>`;
+const WX_CREDIT = {
+  report: `relevé de l'aéroport (${WX_LINK('https://mesonet.agron.iastate.edu/', 'Iowa Environmental Mesonet')})`,
+  model: `modèle météo, à quelques degrés près (${WX_LINK('https://open-meteo.com/', 'Weather data by Open-Meteo.com')}, ${WX_LINK('https://creativecommons.org/licenses/by/4.0/deed.fr', 'CC BY 4.0')})`
+};
+const WX_NAME = { storm: '⛈️ orage', snow: '❄️ neige', rain: '🌧️ pluie', fog: '🌫️ brouillard' };
+const degTxt = t => { const v = Math.round(Math.abs(t)); return `${t < 0 && v ? '−' : ''}${v}°`; };
+function weatherHTML(f) {
+  const w = f.weather;
+  if (!w) return '';
+  const ends = [['Départ', f.from, w.from], ['Arrivée', f.to, w.to]].filter(e => e[2]), wet = ends.some(e => e[2].wx), models = ends.filter(e => e[2].model);
+  const text = x => (x.wx ? WX_NAME[x.wx] + (x.model ? ' probable' : '') : '–');
+  const source = !models.length ? WX_CREDIT.report : models.length === ends.length ? WX_CREDIT.model
+    : `${WX_CREDIT.report} ; pour ${esc(models[0][1])}, ${WX_CREDIT.model}`;
+  return `<div style="margin-top:20px">
+      <div class="section-label">🌡️ Météo</div>
+      <table class="pr-table"><thead><tr><th></th><th>Température</th>${wet ? '<th>Temps</th>' : ''}</tr></thead>
+        <tbody>${ends.map(([t, code, x]) => `<tr><td>${t} ${esc(code)}</td><td>${degTxt(x.t)}</td>${wet ? `<td>${text(x)}</td>` : ''}</tr>`).join('')}</tbody></table>
+      <div class="pr-legend">Au décollage et à l'atterrissage. Source : ${source}.</div>
     </div>`;
 }
 const trackCache = new Map();

@@ -4,7 +4,7 @@
 // de GitHub ; hors ligne, le site montre la copie qu'il garde déjà dans le navigateur (localStorage).
 // Seuls les fichiers du site sont gardés (pas GitHub, pas les autres services), chacun une fois, sans son ?v=.
 const CACHE = 'grand-cirque-1';
-const SHELL = ['./', 'index.html', 'app.js', 'airports.js', 'world.js', 'sky.js', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'app.js', 'airports.js', 'world.js', 'sky.js', 'weather.js', 'manifest.webmanifest',
   'lib/maplibre-gl.js', 'lib/maplibre-gl.css', 'lib/chart.umd.min.js', 'lib/fonts/fonts.css',
   'lib/fonts/Fraunces-latin.woff2', 'lib/fonts/Fraunces-latin-ext.woff2', 'lib/fonts/Inter-latin.woff2',
   'lib/fonts/Inter-latin-ext.woff2', 'lib/fonts/IBMPlexMono-latin.woff2', 'lib/fonts/IBMPlexMono-latin-ext.woff2',

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-22.5">
+  <meta name="app-version" content="2026-12-22.6">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -1871,7 +1871,7 @@
   if (/[?&]v=/.test(location.search)) {
     try { history.replaceState(null, '', location.pathname + (demo ? '?' + demo : '') + location.hash); } catch (e) {}
   }
-  ['airports.js', 'world.js', 'sky.js', 'app.js'].forEach(function (f) {
+  ['airports.js', 'world.js', 'sky.js', 'weather.js', 'app.js'].forEach(function (f) {
     var s = document.createElement('script');
     s.src = f + '?v=' + encodeURIComponent(v);
     s.async = false;

@@ -106,6 +106,10 @@ export function verifierDonnees(dir) {
       for (const k of ['airline', 'flightNumber', 'registration', 'aircraftType', 'seat', 'coTravelers', 'notes', 'historic'])
         if (f?.[k] != null && typeof f[k] !== 'string') err(w, `${k} doit être du texte`);
       if (f?.photo) fileThere(w, f.photo, 'photos/');
+      if (f?.weather != null) {
+        const x = f.weather, bad = s => s != null && (!isNum(s.t, -90, 60) || (s.wx != null && !['storm', 'snow', 'rain', 'fog'].includes(s.wx)) || (s.model != null && s.model !== true) || Object.keys(s).some(k => !['t', 'wx', 'model'].includes(k)));
+        if (typeof x !== 'object' || (!x.from && !x.to) || bad(x.from) || bad(x.to)) err(w, 'weather doit contenir from et to : { t, wx, model }');
+      }
       if (f?.real != null) {
         const r = f.real;
         if (typeof r !== 'object') err(w, 'real doit être un objet');

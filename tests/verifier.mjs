@@ -25,7 +25,7 @@ console.log('Fichiers du site');
 const meta = (readFileSync(join(SITE, 'index.html'), 'utf8').match(/name="app-version" content="([^"]+)"/) || [])[1];
 const file = readFileSync(join(SITE, 'version.txt'), 'utf8').trim();
 meta === file ? ok(`version ${meta} identique dans index.html et version.txt`) : fail(`version différente : index.html = ${meta}, version.txt = ${file}`);
-for (const f of ['app.js', 'airports.js', 'world.js', 'sky.js']) {
+for (const f of ['app.js', 'airports.js', 'world.js', 'sky.js', 'weather.js']) {
   try { execFileSync(process.execPath, ['--check', join(SITE, f)], { stdio: 'pipe' }); ok(`${f} sans erreur de syntaxe`); }
   catch (e) { fail(`${f} : ${String(e.stderr).split('\n').slice(0, 4).join(' ')}`); }
 }

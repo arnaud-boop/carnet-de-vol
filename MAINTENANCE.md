@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.5).
+Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.6).
 
 ---
 
@@ -76,6 +76,8 @@ Rien à faire pour :
 | `airports.js` | 184 aéroports intégrés (les autres viennent du fichier de données ou d'OurAirports) |
 | `world.js` | Contours des pays (Natural Earth, domaine public), pour les petites cartes |
 | `sky.js` | Ce qu'un vol a vu en route : pays survolés, couchers et levers de soleil, calculés depuis le trajet et `world.js`. Utilisé par l'import CSV du site et par `outils/ciel.mjs` (dépôt de données) |
+| `weather.js` | La météo au décollage et à l'atterrissage : relevé de l'aéroport, sinon modèle. Utilisé à l'enregistrement d'un vol et par `outils/meteo.mjs` (dépôt de données) |
+| `stations.txt` | La station météo de chaque aéroport (`OSL ENGM`), d'après OurAirports. Lu seulement à l'enregistrement d'un vol |
 | `version.txt` | Numéro de version, identique à celui d'`index.html` |
 | `icon.svg`, `icon-32.png`, `icon-192.png`, `apple-touch-icon.png` | Le Spitfire, pour l'onglet et l'écran d'accueil |
 | `manifest.webmanifest`, `sw.js` | L'application installable (Android) : sa description (nom, icônes, plein écran) et son démarrage hors ligne (section 7) |
@@ -164,6 +166,7 @@ Code : `setTravelers()`, `loadTravelers()`, `renderWho()`, `openTravelers()`,
 | `seat`, `coTravelers`, `notes` | Siège, compagnons (séparés par des virgules), notes |
 | `photo` | Chemin d'une photo dans `photos/` |
 | `real` | Données réelles, de Flightradar24 (CSV) ou de FlightAware (`source: "FlightAware"`) : `{ offBlock, takeoff, landing, onBlock (UTC), km, maxAltFt, fr24, track, source, ground, over, sun }`. `km` est vide quand le trajet manque ou ne couvre qu'une partie du vol. `ground` : `{ from, to }`, chacun avec `terminal`, `gate`, `runway`, `belt` (tapis à bagages), seulement ce qui est connu. `over` : codes ISO des pays sous le trajet, dans l'ordre du vol (absent sans trajet). `sun` : `{ set, rise }`, couchers et levers de soleil vus en vol. Ces deux champs sont calculés (`sky.js`), et se refont avec `node outils/ciel.mjs --tout --ecrire` |
+| `weather` | Météo au décollage et à l'atterrissage : `{ from, to }`, chacun `{ t (°C), wx?, model? }` ou vide si l'heure n'est pas connue. `wx` : `storm`, `snow`, `rain` ou `fog`. `model` : `true` si la valeur vient du modèle et pas de l'aéroport. Se refait avec `node outils/meteo.mjs --ecrire` |
 | `historic` | Texte d'un vol qui a fait date (rare) |
 
 ### L'album (`album.json`)
@@ -220,6 +223,8 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | adsbdb.com | Trajet depuis un numéro de vol ; type d'avion depuis l'immatriculation | Saisie manuelle | Un autre service de données de vol, ou rien |
 | flightradar24.com | Trajet réel d'un vol : fichier CSV téléchargé à la main sur la page du vol, puis importé dans le formulaire. Le CSV ne contient pas les heures prévues : le formulaire le rappelle (`schedReminder()`) et donne le lien vers la page du vol, colonnes STD et STA (7 derniers jours sans abonnement) | Heures à saisir à la main, pas de trajet réel sur la carte | Rien d'obligatoire |
 | Planespotters, Wikimedia Commons, Wikidata | Photos d'avions dans la fiche d'un vol | Pas de photo, ou la tienne | Rien d'obligatoire |
+| mesonet.agron.iastate.edu (Iowa State University) | Relevés des aéroports (METAR) : température et temps au décollage et à l'atterrissage (`weather.js`). Gratuit, domaine public, une demande par seconde au plus. Reçoit les codes des aéroports et les heures, rien d'autre | Le modèle d'Open-Meteo prend le relais | Une autre archive de METAR |
+| open-meteo.com | La même chose quand il n'y a pas de relevé, d'après un modèle : gratuit pour un usage privé, sans clé, moins de 10,000 demandes par jour, licence CC BY 4.0 (garder le lien « Weather data by Open-Meteo.com » à côté des données). Reçoit la position des aéroports et les jours, rien d'autre | Les nouveaux vols sans relevé n'ont pas de météo, les anciens la gardent | Rien d'obligatoire |
 | timeapi.io | Fuseau horaire d'un aéroport inconnu | Durée à saisir à la main | Un autre service, ou le fuseau saisi dans `airports` |
 | OurAirports (GitHub) | Liste mondiale des aéroports, pour un aéroport absent | Aéroport à ajouter à la main | Copie locale du fichier CSV |
 
@@ -467,5 +472,10 @@ forcément de compte FlightAware.
   partagés dans Insolite ; pays survolés (cinq niveaux) et collection de pistes dans
   Succès, hors du rang. Un pays compte dès 10 km de trajet au-dessus de lui ; dans un
   trou du trajet de plus de 300 km, aucun pays n'est compté.
+- 22/12/2026 : la météo vient d'abord du relevé de l'aéroport. Le modèle d'Open-Meteo, comparé
+  aux relevés de 12 aéroports sur des jours au hasard, se trompe de 1.4 degré en moyenne mais
+  jusqu'à 7 : le plus froid d'Insolite était faux de 6 degrés. Il ne sert donc que sans relevé,
+  et jamais pour un record. Sa pluie et sa neige sont justes deux fois sur trois (« probable ») ;
+  son brouillard est faux quatre fois sur cinq, donc pas affiché.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).
