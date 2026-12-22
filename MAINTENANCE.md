@@ -405,6 +405,28 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 |---|---|
 | La recherche de vols et d'avions dépend de services gratuits | Rien d'obligatoire : la saisie manuelle marche toujours |
 
+### Sortir de Flightradar24 (plan du 22/12/2026)
+
+FlightAware donne tout ce que donnait le CSV de Flightradar24, plus les horaires
+prévus, l'immatriculation, les portes et les pistes. Dans l'ordre :
+
+1. Pendant le mois payant de FlightAware : `flightaware.py chercher` garde aussi les
+   trajets des vols qui en ont déjà un de Flightradar24.
+2. Faire le programme qui remplit seul les nouveaux vols (offre gratuite, vols des
+   10 derniers jours). Tant qu'il n'existe pas, l'import CSV reste utile.
+3. Quand 3 nouveaux vols ont été remplis sans aide, retirer du site : le bouton
+   « Importer le trajet Flightradar24 (CSV) » et sa lecture (`parseFlightradarCSV`,
+   `readFlightradarCSV`, `pendingTrack`), et le rappel des heures prévues
+   (`schedReminder`, `#fr-sched`). Les champs des heures prévues restent.
+4. Décider pour les trajets Flightradar24 déjà enregistrés : les remplacer, ou les
+   garder. S'ils sont remplacés, retirer aussi `real.fr24`, le lien « voir la page du
+   vol », la colonne de l'export et les mentions de Flightradar24.
+5. Outils : `fr24_csv.py` part en dernier. `flightaware.py` utilise ses fonctions
+   `hav`, `simplify`, `time_zones` et sa liste `CARNETS` : les y déplacer d'abord.
+
+Le modèle public `le-grand-cirque` garde l'import CSV : ses utilisateurs n'ont pas
+forcément de compte FlightAware.
+
 ## 14. Décisions à retenir
 
 - 2026 : le site devient la référence des données ; les scripts restent pour les imports.
