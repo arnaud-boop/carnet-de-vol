@@ -238,7 +238,8 @@ function normalizeFlight(f) {
     ...(s(f.historic) ? { historic: s(f.historic).slice(0, 200) } : {})
   };
 }
-// Real data of a flight, from a Flightradar24 track: UTC times, distance flown, highest altitude, track file
+// Real data of a flight, from a Flightradar24 track or from FlightAware (source): UTC times, distance flown, highest altitude,
+// track file. Without a distance, the track is missing or covers only a part of the flight.
 function normalizeReal(r) {
   if (!r || typeof r !== 'object') return null;
   const iso = v => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(String(v || '')) ? String(v) : null);
@@ -247,10 +248,12 @@ function normalizeReal(r) {
     km: Number.isFinite(+r.km) && +r.km > 0 ? Math.round(+r.km) : null,
     maxAltFt: Number.isFinite(+r.maxAltFt) && +r.maxAltFt > 0 ? Math.round(+r.maxAltFt) : null,
     fr24: /^[a-z0-9]{6,12}$/i.test(String(r.fr24 || '')) ? String(r.fr24) : null,
-    track: /^traces\/[A-Za-z0-9_.-]+\.json$/.test(String(r.track || '')) ? String(r.track) : null
+    track: /^traces\/[A-Za-z0-9_.-]+\.json$/.test(String(r.track || '')) ? String(r.track) : null,
+    ...(r.source === 'FlightAware' ? { source: 'FlightAware' } : {})
   };
   return x.takeoff && x.landing ? x : null;
 }
+const realSource = r => r?.source || 'Flightradar24';
 
 // City names in French where French has its own name (Athènes, Lisbonne, Varsovie…). The airport lists are in English:
 // the French name is shown everywhere, the English one is kept (cityEn) for the search and for the data file.
@@ -1854,7 +1857,7 @@ async function flightSheet(f) {
     <div style="margin-top:20px">
       <div class="section-label">🗺️ Trajet</div>
       <div class="pr-track" id="pr-track"><div class="detail-photo-msg" style="padding:16px">Chargement de la carte…</div></div>
-      <div class="pr-legend">${f.real?.track ? 'Trait plein : trajet réel (Flightradar24). Pointillés : ligne la plus courte entre les deux aéroports.' : 'Pointillés : trajet théorique, la ligne la plus courte entre les deux aéroports.'}</div>
+      <div class="pr-legend">${f.real?.track ? `Trait plein : ${f.real.km ? 'trajet réel' : 'partie du trajet qui a été suivie'} (${realSource(f.real)}). Pointillés : ligne la plus courte entre les deux aéroports.` : 'Pointillés : trajet théorique, la ligne la plus courte entre les deux aéroports.'}</div>
     </div>
     ${lineHTML(f.from, f.to, f.id)}
 
@@ -3030,24 +3033,24 @@ function renderFun() {
       '👨‍👧', 'En bonne compagnie', esc(name), `${plural(c.n, 'vol', 'vols')} ensemble sur ${fmtInt(dated.length)}, soit ${fmtInt(c.km)} km${comps.length > 1 ? `. Puis ${comps.slice(1, 3).map(([p, x]) => `${esc(p)} (${x.n})`).join(', ')}` : ''}`);
   }
 
-  // 10 to 13. Records from the Flightradar24 tracks
+  // 10 to 13. Records from the real tracks. Without a known distance, a flight has no detour and no speed
   const tracked = dated.filter(f => f.real);
   const recCard = (icon, title, list, val, fmt, text) => {
     const ok = list.filter(f => Number.isFinite(val(f))).sort((a, b) => val(b) - val(a));
     if (!ok.length) return;
     const f = ok[0];
     popCard('rec' + Object.keys(funPopups).length, () => showStatPopup(`${icon} ${title} : les 10 premiers`, `<ul class="stat-popup-list">${ok.slice(0, 10).map((x, i) => flightLi(x, i, fmt(val(x)))).join('')}</ul>
-      <p class="muted pl-note">Parmi ${plural(ok.length, 'vol', 'vols')} avec trajet réel (Flightradar24).</p>`),
+      <p class="muted pl-note">Parmi ${plural(ok.length, 'vol', 'vols')} avec trajet réel (Flightradar24 ou FlightAware).</p>`),
       icon, title, fmt(val(f)), `${text(f)} · d'après ${plural(ok.length, 'vol', 'vols')} avec trajet réel`);
   };
   const mins = (a, b) => (Date.parse(b) - Date.parse(a)) / 60000;
   recCard('🐢', 'Le plus long roulage', tracked.filter(f => f.real.offBlock), f => mins(f.real.offBlock, f.real.takeoff), v => `${Math.round(v)} min`,
     f => `entre la porte et le décollage, à ${esc(city(f.from))} : ${flightLabel(f)}`);
-  recCard('↪️', 'Le plus gros détour', tracked, f => f.real.km / (getDistance(f.from, f.to) || f.real.km) - 1, v => `+${Math.round(v * 100)} %`,
+  recCard('↪️', 'Le plus gros détour', tracked.filter(f => f.real.km), f => f.real.km / (getDistance(f.from, f.to) || f.real.km) - 1, v => `+${Math.round(v * 100)} %`,
     f => `de distance en plus que la ligne droite (${fmtInt(f.real.km)} km au lieu de ${fmtInt(getDistance(f.from, f.to))}) : ${flightLabel(f)}`);
   recCard('🏔️', 'Le plus haut', tracked, f => f.real.maxAltFt, v => `${fmtInt(v)} ft`,
     f => `soit ${fmtInt(Math.round(f.real.maxAltFt * 0.3048 / 10) * 10)} m d'altitude : ${flightLabel(f)}${f.aircraftType ? ', ' + esc(f.aircraftType) : ''}`);
-  recCard('💨', 'Le plus rapide', tracked, f => f.real.km / (mins(f.real.takeoff, f.real.landing) / 60), v => `${fmtInt(v)} km/h`,
+  recCard('💨', 'Le plus rapide', tracked.filter(f => f.real.km), f => f.real.km / (mins(f.real.takeoff, f.real.landing) / 60), v => `${fmtInt(v)} km/h`,
     f => `de moyenne entre le décollage et l'atterrissage : ${flightLabel(f)}`);
 
   // Firsts, year by year: countries, airports, routes, airlines and aircraft seen for the first time.
@@ -6179,7 +6182,7 @@ function punctHTML() {
   const S = punctStats(flights);
   const typed = flights.filter(f => f.aircraftType), wide = typed.filter(f => isWideBody(f.aircraftType)).length;
   if (!S.nArr) return `<section class="st-card st-wide"><div class="st-card-head"><h2>Ponctualité</h2><span>vols réels</span></div>
-      <p class="muted st-cov">Pas encore de vol avec un trajet Flightradar24 et des heures prévues. Ajoute-les dans la fiche d'un vol.</p></section>`;
+      <p class="muted st-cov">Pas encore de vol avec des heures réelles et des heures prévues. Ajoute-les dans la fiche d'un vol.</p></section>`;
   const tile = (v, t, sub = '') => `<div><b>${v}</b><span>${t}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const w = S.worst;
   return `<section class="st-card st-wide">
@@ -6195,7 +6198,7 @@ function punctHTML() {
       ${w && w.arr > 0 ? `<p class="pu-note">Plus gros retard : <button type="button" class="mp-link" onclick="openFlightDetail('${w.f.id}')">${esc(w.f.from)} → ${esc(w.f.to)}, ${esc([w.f.airline, w.f.flightNumber].filter(Boolean).join(' '))}, ${formatDate(w.f.date)}</button> : ${shortDur(w.arr)} à l'arrivée.</p>` : ''}
       ${S.airlines.some(a => a.n >= 2) ? `<table class="pr-table pu-table"><thead><tr><th>Compagnie</th><th>Vols</th><th>Arrivée moyenne</th><th>À l'heure</th></tr></thead><tbody>
         ${S.airlines.filter(a => a.n >= 2).map(a => `<tr><td>${esc(a.a)}</td><td>${a.n}</td><td>${signMin(a.arr)}</td><td>${a.onTime} sur ${a.n}</td></tr>`).join('')}</tbody></table>` : ''}
-      <p class="muted st-cov">Vols datés avec trajet Flightradar24 et heures prévues : ${S.nArr} sur ${plural(flights.length, 'vol daté', 'vols datés')}. Arrivée mesurée à la porte pour ${S.gate} d'entre eux, à l'atterrissage pour les autres.${typed.length ? ` Avions à deux couloirs : ${plural(wide, 'vol', 'vols')} sur ${typed.length} dont l'avion est connu (${Math.round(wide / typed.length * 100)} %).` : ''}</p>
+      <p class="muted st-cov">Vols datés avec heures réelles (Flightradar24 ou FlightAware) et heures prévues : ${S.nArr} sur ${plural(flights.length, 'vol daté', 'vols datés')}. Arrivée mesurée à la porte pour ${S.gate} d'entre eux, à l'atterrissage pour les autres.${typed.length ? ` Avions à deux couloirs : ${plural(wide, 'vol', 'vols')} sur ${typed.length} dont l'avion est connu (${Math.round(wide / typed.length * 100)} %).` : ''}</p>
     </section>`;
 }
 
@@ -6350,7 +6353,7 @@ function openModal(id) {
     $('arrival-date').value = f.arrivalDate || '';
     $('arrival-time').value = f.arrivalTime;
     $('sched-dep').value = f.schedDep || ''; $('sched-arr').value = f.schedArr || '';
-    if (f.real) setHint('fr-status', `✓ Trajet Flightradar24 enregistré (${formatDist(f.real.km || 0)} parcourus). Importer un autre fichier le remplace.`, 'green');
+    if (f.real) setHint('fr-status', `✓ ${f.real.track ? 'Trajet' : 'Heures réelles'} ${realSource(f.real)} enregistré${f.real.track ? '' : 'es'}${f.real.km ? ` (${formatDist(f.real.km)} parcourus)` : ''}. Importer un fichier Flightradar24 ${f.real.track ? 'le' : 'les'} remplace.`, 'green');
     $('duration').value = fmtDur(f.durationMin);
     $('cabin-class').value = f.cabinClass;
     $('airline').value = f.airline;
@@ -6960,7 +6963,7 @@ function lineHTML(from, to, exceptId) {
   return `<div style="margin-top:20px">
       <div class="section-label">🛫 Sur la ligne ${esc(from)} → ${esc(to)}</div>
       <table class="pr-table line-table"><tbody>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</tbody></table>
-      <div class="pr-legend">Tous les vols dans ce sens${S.nArr >= 2 ? `, dont ${S.nArr} avec trajet Flightradar24 et heures prévues` : ''}. Avions et immatriculations : vols datés seulement.</div>
+      <div class="pr-legend">Tous les vols dans ce sens${S.nArr >= 2 ? `, dont ${S.nArr} avec heures réelles et heures prévues` : ''}. Avions et immatriculations : vols datés seulement.</div>
     </div>`;
 }
 function planVsRealHTML(f) {
@@ -6990,7 +6993,7 @@ function planVsRealHTML(f) {
       <div class="section-label">🕒 Prévu et réel</div>
       <table class="pr-table"><thead><tr><th></th><th>Prévu</th><th>Réel</th><th>Écart</th></tr></thead>
         <tbody>${rows.map(c => `<tr>${c.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>
-      <div class="pr-legend">Heures locales de chaque aéroport. Réel : d'après le trajet Flightradar24${r?.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte : l'écart se mesure à la porte quand le trajet va jusqu'à elle, sinon à l'atterrissage.</div>
+      <div class="pr-legend">Heures locales de chaque aéroport. Réel : d'après ${r?.source ? 'les données de ' + r.source : 'le trajet Flightradar24'}${r?.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte : l'écart se mesure à la porte quand le trajet va jusqu'à elle, sinon à l'atterrissage.</div>
     </div>`;
 }
 const trackCache = new Map();
@@ -7521,7 +7524,7 @@ async function exportBackup() {
       'depot-de-donnees : une copie exacte du dépôt GitHub de données.',
       ...counts,
       `- photos : ${nPhotos} photo(s) des vols et des avions`,
-      `- traces : ${nTraces} trajet(s) réel(s) Flightradar24`,
+      `- traces : ${nTraces} trajet(s) réel(s)`,
       `- album.json, photos/album, videos, music : l'album des récaps, ${nAlbum} photo(s), ${nVideos} vidéo(s), ${nMusic} musique(s)`,
       `- recaps : ${nRecaps} récap(s) figé(s) le 15 janvier de l'année suivante`,
       '',
