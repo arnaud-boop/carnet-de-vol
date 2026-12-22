@@ -361,6 +361,9 @@ une configuration de test (`localStorage.carnet_config` avec `owner: 'test'`,
 2. Commit dans le dépôt du site, puis **Push** (avec GitHub Desktop).
 3. GitHub Pages publie en une à deux minutes. Vérifier la version en ligne :
    le code source de la page contient `<meta name="app-version" content="…">`.
+   Le fichier vide `.nojekyll` demande à GitHub de servir les fichiers tels quels,
+   sans l'étape Jekyll : elle a fait échouer une publication le 22/12/2026 (erreur
+   503 de GitHub). Si la publication reste bloquée, un nouveau commit la relance.
 4. Si le format des données change, publier **le site d'abord**, puis les données.
 
 ## 11. Sauvegarder et restaurer
