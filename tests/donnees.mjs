@@ -114,6 +114,9 @@ export function verifierDonnees(dir) {
           if (r.takeoff && r.landing && Date.parse(r.landing) <= Date.parse(r.takeoff)) err(w, 'real : atterrissage avant le décollage');
           if (r.km != null && !isNum(r.km, 1, 25000)) err(w, 'real.km invalide');
           if (r.track) fileThere(w, r.track, 'traces/');
+          if (r.source != null && r.source !== 'FlightAware') err(w, `real.source « ${r.source} » inconnue`);
+          for (const side of ['from', 'to']) for (const [k, v] of Object.entries(r.ground?.[side] || {}))
+            if (!['terminal', 'gate', 'runway', 'belt'].includes(k) || typeof v !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 /.-]{0,11}$/.test(v)) err(w, `real.ground.${side}.${k} « ${v} » invalide`);
         }
       }
       if (isDate(f?.date) && f.from && f.to) flightKeys[carnet].add(`${f.date}|${f.from}|${f.to}`);

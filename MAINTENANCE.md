@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.3).
+Dernière mise à jour : 22/12/2026 (version du site 2026-12-22.4).
 
 ---
 
@@ -162,7 +162,7 @@ Code : `setTravelers()`, `loadTravelers()`, `renderWho()`, `openTravelers()`,
 | `registration`, `aircraftType` | Immatriculation et type d'avion |
 | `seat`, `coTravelers`, `notes` | Siège, compagnons (séparés par des virgules), notes |
 | `photo` | Chemin d'une photo dans `photos/` |
-| `real` | Données réelles, de Flightradar24 (CSV) ou de FlightAware (`source: "FlightAware"`) : `{ offBlock, takeoff, landing, onBlock (UTC), km, maxAltFt, fr24, track, source }`. `km` est vide quand le trajet manque ou ne couvre qu'une partie du vol |
+| `real` | Données réelles, de Flightradar24 (CSV) ou de FlightAware (`source: "FlightAware"`) : `{ offBlock, takeoff, landing, onBlock (UTC), km, maxAltFt, fr24, track, source, ground }`. `km` est vide quand le trajet manque ou ne couvre qu'une partie du vol. `ground` : `{ from, to }`, chacun avec `terminal`, `gate`, `runway`, `belt` (tapis à bagages), seulement ce qui est connu |
 | `historic` | Texte d'un vol qui a fait date (rare) |
 
 ### L'album (`album.json`)

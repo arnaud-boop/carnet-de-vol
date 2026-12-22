@@ -251,7 +251,16 @@ function normalizeReal(r) {
     track: /^traces\/[A-Za-z0-9_.-]+\.json$/.test(String(r.track || '')) ? String(r.track) : null,
     ...(r.source === 'FlightAware' ? { source: 'FlightAware' } : {})
   };
+  const ground = normalizeGround(r.ground);
+  if (ground) x.ground = ground;
   return x.takeoff && x.landing ? x : null;
+}
+// At the two airports, from FlightAware: terminal, gate, runway, baggage belt. Only what is known.
+const GROUND = { terminal: 'Terminal', gate: 'Porte', runway: 'Piste', belt: 'Tapis à bagages' };
+function normalizeGround(g) {
+  const side = x => Object.fromEntries(Object.keys(GROUND).map(k => [k, String(x?.[k] ?? '').trim()]).filter(([, v]) => /^[A-Za-z0-9][A-Za-z0-9 /.-]{0,11}$/.test(v)));
+  const from = side(g?.from), to = side(g?.to);
+  return Object.keys(from).length || Object.keys(to).length ? { from, to } : null;
 }
 const realSource = r => r?.source || 'Flightradar24';
 
@@ -1854,6 +1863,7 @@ async function flightSheet(f) {
     ${f.notes ? `<div class="detail-notes">📝 ${esc(f.notes)}</div>` : ''}
 
     ${planVsRealHTML(f)}
+    ${groundHTML(f)}
     <div style="margin-top:20px">
       <div class="section-label">🗺️ Trajet</div>
       <div class="pr-track" id="pr-track"><div class="detail-photo-msg" style="padding:16px">Chargement de la carte…</div></div>
@@ -6483,7 +6493,7 @@ async function saveFlight(e) {
     seat: $('seat').value.toUpperCase(), coTravelers: $('co-travelers').value, notes: $('notes').value,
     distKm: dist, co2kg: calcCO2(dist, cabinClass),
     schedDep: $('sched-dep').value, schedArr: $('sched-arr').value,
-    real: pendingTrack ? pendingTrack.real : existing?.real,
+    real: pendingTrack ? { ...pendingTrack.real, ground: existing?.real?.ground } : existing?.real,
     historic: existing?.historic
   });
   if (flight.arrivalDate === flight.date) flight.arrivalDate = null;
@@ -6511,7 +6521,7 @@ async function saveFlight(e) {
       setStatus('busy', 'Envoi du trajet…');
       trackUploaded = `traces/${id}-${Date.now().toString(36)}.json`;
       await queue(() => putFile(trackUploaded, utf8ToB64(JSON.stringify(pendingTrack.file) + '\n'), `Trajet Flightradar24 du vol ${label}`));
-      flight.real = { ...pendingTrack.real, track: trackUploaded };
+      flight.real = { ...flight.real, track: trackUploaded };
     }
 
     const ok = await commitChange(() => {
@@ -6994,6 +7004,18 @@ function planVsRealHTML(f) {
       <table class="pr-table"><thead><tr><th></th><th>Prévu</th><th>Réel</th><th>Écart</th></tr></thead>
         <tbody>${rows.map(c => `<tr>${c.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>
       <div class="pr-legend">Heures locales de chaque aéroport. Réel : d'après ${r?.source ? 'les données de ' + r.source : 'le trajet Flightradar24'}${r?.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte : l'écart se mesure à la porte quand le trajet va jusqu'à elle, sinon à l'atterrissage.</div>
+    </div>`;
+}
+function groundHTML(f) {
+  const g = f.real?.ground;
+  if (!g) return '';
+  const cols = Object.keys(GROUND).filter(k => g.from[k] || g.to[k]);
+  const row = (t, code, x) => `<tr><td>${t} ${esc(code)}</td>${cols.map(k => `<td>${esc(x[k] || '–')}</td>`).join('')}</tr>`;
+  return `<div style="margin-top:20px">
+      <div class="section-label">🚪 À l'aéroport</div>
+      <table class="pr-table"><thead><tr><th></th>${cols.map(k => `<th>${GROUND[k]}</th>`).join('')}</tr></thead>
+        <tbody>${row('Départ', f.from, g.from)}${row('Arrivée', f.to, g.to)}</tbody></table>
+      <div class="pr-legend">D'après FlightAware.</div>
     </div>`;
 }
 const trackCache = new Map();
