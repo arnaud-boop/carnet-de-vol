@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 23/12/2026 (version du site 2026-12-23.1).
+Dernière mise à jour : 23/12/2026 (version du site 2026-12-23.2).
 
 ---
 
@@ -185,9 +185,10 @@ Code : `setTravelers()`, `loadTravelers()`, `renderWho()`, `openTravelers()`,
 Toutes les valeurs du récap, en données simples : `frozen` (date), `Y`, `carnet`,
 `who`, `rank`, `rankName`, `n`, `km`, `mins`, `home`, `countries`, `dests`,
 `destCodes`, `newCountries`, `newAirports`, `newAirlines`, `newTypes`, `airlines`,
-`types`, `people`, `trips`, `profile`, `earned`, `compare`, `records`, `next`,
+`types`, `people`, `trips`, `profile`, `earned`, `ticks` (cases cochées dans les collections),
+`total` (compteurs du carnet au 31 décembre), `compare`, `records`, `next`,
 `flights` (les vols de l'année, réduits aux champs utiles, avec leur durée) et
-`longest`. Code : `recapSnapshot()`, `recapFromSnapshot()`, `recapFreezeDue()`.
+`longest`. Un succès mystère n'y garde que son nom et sa date, jamais sa condition. Code : `recapSnapshot()`, `recapFromSnapshot()`, `recapFreezeDue()`.
 
 ### Dans le navigateur (`localStorage`)
 
@@ -323,8 +324,8 @@ Principes :
 Le test vérifie que les deux numéros de version sont identiques, que le code se
 lit sans erreur, et que les données respectent leur format (ci-dessous), puis ouvre les deux carnets dans un Chrome caché avec une copie
 des données (les vraies ne sont jamais modifiées) : tous les onglets, le rang,
-l'album, le récap entier, le mode film, et la fabrication d'une courte vidéo et
-de trois pages du livre. Il échoue à la moindre erreur JavaScript.
+l'album, le récap entier, le mode film, la fabrication d'une courte vidéo et
+de trois pages du livre, et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il échoue à la moindre erreur JavaScript.
 
 ```bash
 node tests/verifier.mjs
@@ -483,5 +484,13 @@ forcément de compte FlightAware.
   comptent, jamais le modèle. Un carnet sans météo ni heures réelles, comme la démo, ne les montre pas.
 - 23/12/2026 : pistes manquantes calculées d'après les trajets et la position des pistes (OurAirports,
   domaine public). Une piste qui a changé de nom à Bangkok ne compte plus deux fois dans Succès.
+- 23/12/2026 : livre du récap. Fond blanc (le papier) à la place du beige, qui jaunit à côté des photos : les
+  couleurs sont les variables `--bk-…` de `.bk-page`, dans `index.html`. CEWE imprime la page 1 seule à droite, en
+  face de l'intérieur de la couverture (jamais imprimé), et la dernière page seule à gauche : ce sont le titre et le
+  profil de l'année. Les pages 2-3, 4-5… se font face. L'ordre est récap, voyage, récap, voyage… (`bookOrder()`) :
+  un voyage n'est jamais coupé, il s'ouvre toujours à gauche sur sa carte et ses vols, en face de sa première photo.
+  À la fin, le tableau des vols de l'année, puis les succès avec l'année prochaine à côté : ces deux doubles pages
+  commencent aussi toujours à gauche. S'il manque une page, c'est une page de notes. La page des succès montre ceux de l'année, les cases cochées et
+  les compteurs (`bookAchievements()`) ; un succès mystère n'y montre que son nom.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

@@ -160,6 +160,22 @@ try {
         // The book maker: its first 3 pages must give a PDF
         await openRecap(); await wait(300);
         const book = await recapMakeBook({ limit: 3, silent: true });
+        // The order of the book: the title first, the traveller of the year last, CEWE's count, each trip whole, from a left page;
+        // the flights, then the achievements with next year beside them, from a left page too. Checked with fewer and fewer photos
+        // The copy of the data has no photo files: an empty picture stands for each one
+        const realURL = mediaURL; mediaURL = async () => 'data:,';
+        const is = (h, c) => h.includes('bk-page ' + c), RY = await recapFor(lastRecapYear()); let P;
+        const order = P => {
+          const at = c => P.map((h, i) => i).filter(i => is(P[i], c)), row = l => l.every((i, k) => !k || i === l[k - 1] + 1);
+          const logs = at('bk-logpage'), news = [...at('bk-achpage'), ...at('bk-nextpage')];
+          return P.length >= BOOK.minPages && (P.length - BOOK.minPages) % BOOK.step === 0 && is(P[0], 'bk-title') && is(P[P.length - 1], 'bk-closing')
+            && at('bk-opener').every(i => i % 2 === 1 && is(P[i + 1], 'bk-photos')) && at('bk-photos').every(i => is(P[i - 1], 'bk-photos') || is(P[i - 1], 'bk-opener'))
+            && row(logs) && (logs.length === 1 || (logs.length % 2 === 0 && logs[0] % 2 === 1)) && at('bk-achpage').length > 0 && row(news) && news[0] % 2 === 1;
+        };
+        let good = true;
+        for (let k = 6; k >= 0; k--) { P = await bookPages({ ...RY, chapters: RY.chapters.map((c, i) => ({ ...c, items: c.items.slice(0, Math.max(0, c.items.length - k * (i % 3 + 1))) })) }); good = good && order(P); }
+        mediaURL = realURL;
+        out.push('pages du livre:' + (good ? P.length : 0));
         closeRecap();
         out.push('livre:' + (book && book.size > 50000 ? Math.round(book.size / 1024) + 'Ko' : 0));
         return out;

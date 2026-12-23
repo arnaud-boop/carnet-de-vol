@@ -4973,6 +4973,18 @@ function recapData(Y) {
   const earned = [];
   P.badges.forEach((list, key) => { const f = flights.find(x => x.id === key); if (f && f.date.startsWith(ys)) list.forEach(b => earned.push({ ...b, f })); });
   earned.sort((a, b) => a.f.date.localeCompare(b.f.date));
+  // Boxes ticked this year in the collections and series (aircraft ranges, months, days), when they are not achievements themselves
+  const DAY_FULL = { lun: 'lundi', mar: 'mardi', mer: 'mercredi', jeu: 'jeudi', ven: 'vendredi', sam: 'samedi', dim: 'dimanche' };
+  const full = (T, l) => (T.name === 'Douze mois' ? MONTHS[MONTHS_SHORT.indexOf(l)] : T.name === 'Sept jours' ? DAY_FULL[l] : '') || l;
+  const ticks = P.tracks.map(T => ({ icon: T.icon, name: T.name, labels: T.tiers.filter(x => x.done && !x.t && (x.f?.date || '').startsWith(ys)).map(x => full(T, x.label)) })).filter(t => t.labels.length);
+  // The counters of the logbook at the end of the year (without the flights of the next year: a recap is frozen in January)
+  const later = P.ordered.filter(f => String(f.date || f.year || '').slice(0, 4) > ys);
+  const old = new Set(routes.flatMap(r => [r.from, r.to]));
+  const total = {
+    flights: P.value.flights - later.length, km: P.value.km - Math.round(later.reduce((s, f) => s + (f.distKm || 0), 0)),
+    airports: P.value.airports - Object.keys(firstA).filter(c => firstA[c] > ys && !old.has(c)).length,
+    countries: P.value.countries - Object.keys(firstC).filter(cc => firstC[cc] > ys && ![...old].some(c => AIRPORTS[c]?.country === cc)).length
+  };
   // The traveller of the year
   const pairs = count(yf, f => [city(f.from), city(f.to)].sort().join(' ↔ '));
   const longHaul = yf.filter(f => (f.distKm || 0) >= LONG_HAUL_KM).length;
@@ -4987,7 +4999,7 @@ function recapData(Y) {
   return {
     Y, n: yf.length, flights: yf, km, mins, home, dests, destCode, countries,
     newCountries: newOf(firstC), newAirports: newOf(firstA).filter(c => AIRPORTS[c]), newAirlines: newOf(firstL), newTypes: newOf(firstT),
-    airlines: count(yf, f => f.airline), types: count(yf, f => f.aircraftType), longest, night, people, trips, earned, profile,
+    airlines: count(yf, f => f.airline), types: count(yf, f => f.aircraftType), longest, night, people, trips, earned, ticks, total, profile,
     rank: P.ultimate ? 5 : P.rankIdx, rankName: RANK_NAMES()[P.ultimate ? 5 : P.rankIdx], who: CARNETS[carnet].label,
     // From the album: the chosen photos and videos of each trip, and the background photos of the first and last screens
     ...recapAlbumPart(Y),
@@ -5087,15 +5099,16 @@ function recapRecords(ys, yf, P) {
 }
 
 // The map of the year: the world cropped to the year's flights, each flight drawn in turn (CSS, so a pause stops it)
-function recapMapSVG(R, stepS) {
+function recapMapSVG(R, stepS, ratio = 0.8) {
   const X = lon => (lon - MINI.x0) * MINI.k, Yp = lat => (MINI.y0 - lat) * MINI.k;
   const codes = [...new Set(R.flights.flatMap(f => [f.from, f.to]))].filter(c => AIRPORTS[c]);
   const xs = codes.map(c => X(AIRPORTS[c].lon)), ys = codes.map(c => Yp(AIRPORTS[c].lat));
   let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const pad = Math.max(24, (x1 - x0) * 0.12, (y1 - y0) * 0.12);
   x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
-  // a portrait screen: make the box at least as tall as 0.8 × its width
-  const w = x1 - x0, h = Math.max(y1 - y0, w * 0.8), cy = (y0 + y1) / 2;
+  // a portrait screen: make the box at least as tall as 0.8 × its width. The book asks for a wide box (a smaller ratio): it is then never taller
+  if (ratio < 0.8 && (y1 - y0) / ratio > x1 - x0) { const c = (x0 + x1) / 2, half = (y1 - y0) / ratio / 2; x0 = c - half; x1 = c + half; }
+  const w = x1 - x0, h = Math.max(y1 - y0, w * ratio), cy = (y0 + y1) / 2;
   const vb = `${x0.toFixed(1)} ${(cy - h / 2).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`;
   const arcs = R.flights.map((f, i) => {
     const a = AIRPORTS[f.from], b = AIRPORTS[f.to];
@@ -5817,130 +5830,129 @@ async function recapMakeFilm(opts = {}) {
 // ─── The recap as a printed book: CEWE Kompakt kvadratisk, 15 × 15 cm, hard cover ───
 // Each page is HTML drawn at print size, turned into a picture (html-to-image, as for the video), then put in a PDF
 // (jsPDF): 15 cm pages plus a bleed on each side (cut away by the printer), at 300 dots per inch.
-// Inner pages: at least 26, then by 4 (CEWE's rule); pages for notes fill what is missing.
+// Inner pages: at least 26, then by 4 (CEWE's rule). Photos that get a page of their own fill what is missing, then pages for notes.
 const BOOK = { mm: 150, bleed: 3, px: 4, dpi: 300, minPages: 26, step: 4 };
 const JSPDF_URL = 'lib/jspdf.umd.min.js';
 const BOOK_SIDE = (BOOK.mm + 2 * BOOK.bleed) * BOOK.px;   // a page, bleed included, in CSS pixels
 const spitPaths = () => document.querySelector('.logo-mark svg')?.innerHTML || '';   // the Spitfire of the header
 
-// The pages of the book, in order (covers apart)
+// The pages of the book, in order (covers apart). CEWE prints page 1 alone on the right, facing the inside of the cover, and
+// the last page alone on the left: the title and the traveller of the year. Pages 2-3, 4-5... face each other.
 async function bookPages(R) {
-  const P = [];
-  const page = (cls, inner, extra = '') => P.push(`<div class="bk-page ${cls}">${extra}<div class="bk-in">${inner}</div><div class="bk-folio"></div></div>`);
+  const page = (cls, inner, foot = '') => `<div class="bk-page ${cls}"><div class="bk-in">${inner}</div><div class="bk-folio${foot ? ' bk-cap' : ''}">${foot}</div></div>`;
   const flags = ccs => ccs.map(cc => countryFlag(cc)).join(' ');
+  const dm = d => esc(formatDate(d).slice(0, 5));
+  const dur = f => { const m = durMinutes(f); return m ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : ''; };
+  const flightName = f => esc([f.airline, f.flightNumber].filter(Boolean).join(' ') || '–');
   const earth = R.km / 40075;
-  // 1. Title
-  page('bk-title', `
+  const lines = title => page('bk-notes', `<div class="bk-kicker">${title}</div><div class="bk-lines">${'<i></i>'.repeat(11)}</div>`);
+
+  // ── The opening: the title, then the map facing the trips ──
+  const map = page('bk-mappage', `
+    <div class="bk-kicker">Ton année, vol après vol</div>
+    <div class="bk-map">${recapMapSVG(R, 0)}</div>
+    <p class="bk-p">${plural(R.countries.length, 'pays', 'pays')} · ${plural(new Set(R.flights.flatMap(f => [f.from, f.to])).size, 'aéroport', 'aéroports')} · ${flags(R.countries)}</p>`);
+  const title = page('bk-title', `
     <div class="bk-brand"><svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg> Le Grand Cirque</div>
     <div class="bk-emb">${rankEmblemSVG(R.rank)}</div>
     <div class="bk-year">${R.Y}</div>
     <h1 class="bk-h">Ton année en vol</h1>
     <div class="bk-kicker">${esc(R.who)} · ${esc(R.rankName)}</div>`);
-  // 2. The figures
-  page('', `
+  const figures = page('', `
     <div class="bk-kicker">Cette année, tu as pris</div>
     <div class="bk-big">${R.n}</div><div class="bk-unit">vols</div>
     <div class="bk-row"><b>${fmtInt(R.km)}</b> km · <b>${fmtInt(Math.round(R.mins / 60))}</b> heures dans les airs</div>
     <p class="bk-p">soit ${earth >= 1 ? `${earth.toFixed(1)} fois le` : `${Math.round(earth * 100)} % du`} tour de la Terre</p>`);
-  // 3. The map
-  page('bk-mappage', `
-    <div class="bk-kicker">Ton année, vol après vol</div>
-    <div class="bk-map">${recapMapSVG(R, 0)}</div>
-    <p class="bk-p">${plural(R.countries.length, 'pays', 'pays')} · ${plural(new Set(R.flights.flatMap(f => [f.from, f.to])).size, 'aéroport', 'aéroports')} · ${flags(R.countries)}</p>`);
-  // 4. Against the other years
-  if (R.compare) {
-    const C = R.compare, max = Math.max(...C.bars.map(b => b.km)) || 1, nb = C.bars.length, bw = 300 / nb;
-    const bars = C.bars.map((b, i) => { const h = Math.max(1.5, b.km / max * 108); return `<rect x="${(10 + i * bw + bw * 0.14).toFixed(1)}" y="${(118 - h).toFixed(1)}" width="${(bw * 0.72).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(2, bw * 0.2).toFixed(1)}" fill="${b.y === R.Y ? '#74202C' : '#d8c9b2'}"/>`; }).join('');
-    const sign = (d, u = '') => d > 0 ? `+${fmtInt(d)}${u}` : d < 0 ? `−${fmtInt(-d)}${u}` : 'autant';
-    const pct = C.prev.km ? Math.round((C.now.km - C.prev.km) / C.prev.km * 100) : null;
-    const line = C.rank === 1 ? 'Ta plus grosse année en kilomètres.' : C.lastBigger && C.lastBigger < R.Y - 1 ? `Ta plus grosse année depuis ${C.lastBigger}.` : `Ta ${C.rank}e année en kilomètres, sur ${C.count} années de vol.`;
-    const cell = (now, label, prev, delta) => `<div><b>${now}</b><span>${label}</span>${delta ? `<i>${delta}</i>` : ''}<small>en ${C.prev.y} : ${prev}</small></div>`;
-    page('', `
-      <div class="bk-kicker">Ton année face aux autres</div>
-      <svg class="bk-years" viewBox="0 0 320 136">${bars}
-        <text x="10" y="132" font-size="9" fill="#8a7560" font-family="Inter, sans-serif">${C.bars[0].y}</text>
-        <text x="310" y="132" font-size="9" fill="#74202C" font-weight="700" text-anchor="end" font-family="Inter, sans-serif">${R.Y}</text></svg>
-      <p class="bk-p"><b>${esc(line)}</b></p>
-      ${C.prev.n ? `<div class="bk-cmp">${cell(R.n, 'vols', C.prev.n, sign(C.now.n - C.prev.n))}${cell(fmtInt(C.now.km), 'km', fmtInt(C.prev.km), pct == null ? '' : sign(pct, ' %'))}${cell(C.now.countries, 'pays', C.prev.countries, sign(C.now.countries - C.prev.countries))}</div>` : ''}`);
-  }
-  // 5. Destination and favourites
+  const trips = R.trips.length ? page('', `
+    <div class="bk-kicker">Tes voyages</div>
+    <ol class="bk-trips${R.trips.length > 9 ? ' bk-dense' : ''}">${R.trips.map(t => `<li><span>${dm(t.start)}</span><b>${esc(t.title)}</b><small>${flags(t.countries)} · ${plural(t.n, 'vol', 'vols')}</small></li>`).join('')}</ol>`) : '';
+
+  // ── The recap pages, set between the trips: two that go together make a double page ──
   const [dc, dn] = R.dests[0] || [], dcode = dc && R.destCode(dc);
-  page('', `
-    ${dc ? `<div class="bk-kicker">Ta destination de l'année</div>
+  const dest = dc ? `<div class="bk-kicker">Ta destination de l'année</div>
     <div class="bk-flag">${countryFlag(AIRPORTS[dcode]?.country)}</div>
-    <h2 class="bk-h">${esc(dc)}</h2><p class="bk-p">${plural(dn, 'arrivée', 'arrivées')}${R.dests[1]?.[1] >= 2 ? ` · juste derrière : ${esc(R.dests[1][0])}` : ''}</p>` : ''}
-    <div class="bk-kicker bk-gap">Tes favoris</div>
+    <h2 class="bk-h bk-hbig">${esc(dc)}</h2><p class="bk-p">${plural(dn, 'arrivée', 'arrivées')}${R.dests[1]?.[1] >= 2 ? ` · juste derrière : ${esc(R.dests[1][0])}` : ''}</p>` : '';
+  const favs = gap => `<div class="bk-kicker${gap}">Tes favoris</div>
     <div class="bk-cards">
       ${R.airlines[0] ? `<div><small>Compagnie</small><b>${esc(R.airlines[0][0])}</b><span>${plural(R.airlines[0][1], 'vol', 'vols')}</span></div>` : ''}
       ${R.types[0] ? `<div><small>Avion</small><b>${esc(R.types[0][0])}</b><span>${plural(R.types[0][1], 'vol', 'vols')}</span></div>` : ''}
       ${R.people[0] ? `<div><small>Compagnon de route</small><b>${esc(R.people[0][0])}</b><span>${plural(R.people[0][1], 'vol', 'vols')} ensemble</span></div>` : ''}
-    </div>`);
-  // 6. Firsts
-  if (R.newCountries.length || R.newAirports.length || R.newAirlines.length || R.newTypes.length) page('', `
+    </div>`;
+  let compare = '';
+  if (R.compare) {
+    const C = R.compare, max = Math.max(...C.bars.map(b => b.km)) || 1, nb = C.bars.length, bw = 300 / nb;
+    const bars = C.bars.map((b, i) => { const h = Math.max(1.5, b.km / max * 108); return `<rect class="${b.y === R.Y ? 'on' : ''}" x="${(10 + i * bw + bw * 0.14).toFixed(1)}" y="${(118 - h).toFixed(1)}" width="${(bw * 0.72).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(2, bw * 0.2).toFixed(1)}"/>`; }).join('');
+    const sign = (d, u = '') => d > 0 ? `+${fmtInt(d)}${u}` : d < 0 ? `−${fmtInt(-d)}${u}` : 'autant';
+    const pct = C.prev.km ? Math.round((C.now.km - C.prev.km) / C.prev.km * 100) : null;
+    const line = C.rank === 1 ? 'Ta plus grosse année en kilomètres.' : C.lastBigger && C.lastBigger < R.Y - 1 ? `Ta plus grosse année depuis ${C.lastBigger}.` : `Ta ${C.rank}e année en kilomètres, sur ${C.count} années de vol.`;
+    const cell = (now, label, prev, delta) => `<div><b>${now}</b><span>${label}</span>${delta ? `<i>${delta}</i>` : ''}<small>en ${C.prev.y} : ${prev}</small></div>`;
+    compare = page('', `
+      <div class="bk-kicker">Ton année face aux autres</div>
+      <svg class="bk-years" viewBox="0 0 320 136">${bars}
+        <text x="10" y="132" font-size="9" font-family="Inter, sans-serif">${C.bars[0].y}</text>
+        <text class="on" x="310" y="132" font-size="9" font-weight="700" text-anchor="end" font-family="Inter, sans-serif">${R.Y}</text></svg>
+      <p class="bk-p"><b>${esc(line)}</b></p>
+      ${C.prev.n ? `<div class="bk-cmp">${cell(R.n, 'vols', C.prev.n, sign(C.now.n - C.prev.n))}${cell(fmtInt(C.now.km), 'km', fmtInt(C.prev.km), pct == null ? '' : sign(pct, ' %'))}${cell(C.now.countries, 'pays', C.prev.countries, sign(C.now.countries - C.prev.countries))}</div>` : ''}`);
+  }
+  const L = R.longest;
+  const longest = page('', `
+    <div class="bk-kicker">Ton plus long vol</div>
+    <div class="bk-route"><b>${esc(L.from)}</b><i>✈</i><b>${esc(L.to)}</b></div>
+    <p class="bk-p">${esc(city(L.from))} → ${esc(city(L.to))}, le ${esc(formatDate(L.date))}</p>
+    <div class="bk-big bk-big2">${fmtInt(L.distKm)}<small> km</small></div>
+    <p class="bk-p">${dur(L) ? `${dur(L)} de vol` : ''}${L.airline ? ` avec ${esc(L.airline)}` : ''}</p>
+    ${R.records.length ? `<div class="bk-kicker bk-gap">${R.records.length > 1 ? 'Records battus' : 'Record battu'}</div>
+    <div class="bk-list bk-small">${R.records.map(r => `<div><b>${r.icon} ${esc(r.title)} : ${esc(r.what)}, ${esc(r.value)}</b><span>ancien record : ${esc(r.old)}</span></div>`).join('')}</div>` : ''}`);
+  const stamps = page('', `
+    <div class="bk-kicker">Tes tampons ${R.Y}</div>
+    <div class="bk-stamps${R.countries.length > 9 ? ' bk-dense' : ''}">${R.countries.map((cc, i) => `<div class="bk-stamp" style="transform:rotate(${[-8, 5, -3, 7, -6, 4][i % 6]}deg)"><span>${countryFlag(cc)}</span><b>${esc(countryName(cc))}</b><small>${R.Y}</small></div>`).join('')}</div>`);
+  // Every flight of the year, like a pilot's log: 10 flights a page at most, the same number on each page
+  const rows = R.flights.map(f => `<tr><td>${dm(f.date)}</td><td><b>${esc(f.from)} → ${esc(f.to)}</b><small>${esc(city(f.from))} → ${esc(city(f.to))}</small></td><td>${flightName(f)}</td><td>${esc(f.aircraftType || '–')}</td><td>${dur(f) || '–'}</td></tr>`);
+  // One page, or an even number of them: they face each other
+  const nLog = rows.length <= 10 ? 1 : 2 * Math.ceil(rows.length / 20), perLog = Math.ceil(rows.length / nLog);
+  const logs = Array.from({ length: nLog }, (_, k) => page('bk-logpage', `
+    <div class="bk-kicker">Carnet de vol ${R.Y}${nLog > 1 ? ` · ${k + 1}/${nLog}` : ''}</div>
+    <table class="bk-log"><thead><tr><th>Date</th><th>Trajet</th><th>Vol</th><th>Avion</th><th>Durée</th></tr></thead><tbody>${rows.slice(k * perLog, (k + 1) * perLog).join('')}</tbody></table>`));
+
+  // ── A chapter per trip with photos: its page of the logbook (map and flights), then its photos ──
+  const chapters = [];
+  for (const c of R.chapters) {
+    const photos = c.items.filter(x => x.kind === 'photo');
+    const urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
+    const items = photos.map((x, i) => ({ url: urls[i], wide: (x.w || 4) >= (x.h || 3) })).filter(x => x.url);
+    if (!items.length) continue;
+    const trip = R.trips.find(t => t.start === c.start), fl = R.flights.filter(f => f.date >= c.start && f.date <= c.end);
+    const shown = fl.length > 8 ? fl.slice(0, 7) : fl;
+    const opener = page('bk-opener', `
+      <div class="bk-kicker">${c.end !== c.start ? `${esc(formatDate(c.start))} → ${esc(formatDate(c.end))}` : esc(formatDate(c.start))}</div>
+      <h2 class="bk-h${c.title.length > 18 ? '' : ' bk-hbig'}">${esc(c.title)}</h2>
+      <p class="bk-p">${flags(c.countries)}${trip ? ` · ${plural(trip.n, 'vol', 'vols')}${trip.km ? ` · ${fmtInt(trip.km)} km` : ''}` : ''}</p>
+      ${fl.length ? `<div class="bk-map bk-tripmap" style="--h:${shown.length > 6 ? 130 : shown.length > 4 ? 180 : 230}px">${recapMapSVG({ flights: fl, countries: [] }, 0, 0.44)}</div>
+      <table class="bk-log"><tbody>${shown.map(f => `<tr><td>${dm(f.date)}</td><td><b>${esc(f.from)} → ${esc(f.to)}</b></td><td>${flightName(f)}</td><td>${dur(f)}</td></tr>`).join('')}</tbody></table>
+      ${fl.length > shown.length ? `<p class="bk-p">et ${fl.length - shown.length} autres vols</p>` : ''}` : ''}`);
+    // Two landscape photos one above the other, two upright ones side by side, otherwise one per page; never cropped
+    const img = x => `<div class="bk-ph"><img src="${x.url}" alt=""></div>`;
+    const shots = [];   // the photos of each page: one or two
+    for (let i = 0; i < items.length; i++) { const a = items[i], b = items[i + 1]; if (b && a.wide === b.wide) { shots.push([a, b]); i++; } else shots.push([a]); }
+    const draw = g => page(`bk-photos ${g.length > 1 ? (g[0].wide ? 'bk-two-rows' : 'bk-two-cols') : 'bk-one'}`, g.map(img).join(''), esc(c.title));
+    chapters.push({ title: c.title, opener, shots, draw });
+  }
+
+  const firsts = R.newCountries.length || R.newAirports.length || R.newAirlines.length || R.newTypes.length ? page('', `
     <div class="bk-kicker">Pour la première fois</div>
     <div class="bk-list">
       ${R.newCountries.length ? `<div><b>${plural(R.newCountries.length, 'nouveau pays', 'nouveaux pays')}</b><span>${flags(R.newCountries)} ${R.newCountries.map(cc => esc(countryName(cc))).join(', ')}</span></div>` : ''}
       ${R.newAirports.length ? `<div><b>${plural(R.newAirports.length, 'nouvel aéroport', 'nouveaux aéroports')}</b><span>${R.newAirports.map(c => `${esc(c)} ${esc(city(c))}`).join(' · ')}</span></div>` : ''}
       ${R.newAirlines.length ? `<div><b>${plural(R.newAirlines.length, 'nouvelle compagnie', 'nouvelles compagnies')}</b><span>${R.newAirlines.map(esc).join(' · ')}</span></div>` : ''}
       ${R.newTypes.length ? `<div><b>${plural(R.newTypes.length, 'nouvel avion', 'nouveaux avions')}</b><span>${R.newTypes.map(esc).join(' · ')}</span></div>` : ''}
-    </div>`);
-  // 7. The longest flight, and the records
-  const L = R.longest;
-  page('', `
-    <div class="bk-kicker">Ton plus long vol</div>
-    <div class="bk-route"><b>${esc(L.from)}</b><i>✈</i><b>${esc(L.to)}</b></div>
-    <p class="bk-p">${esc(city(L.from))} → ${esc(city(L.to))}, le ${esc(formatDate(L.date))}</p>
-    <div class="bk-big bk-big2">${fmtInt(L.distKm)}<small> km</small></div>
-    <p class="bk-p">${durMinutes(L) ? `${Math.floor(durMinutes(L) / 60)} h ${String(durMinutes(L) % 60).padStart(2, '0')} de vol` : ''}${L.airline ? ` avec ${esc(L.airline)}` : ''}</p>
-    ${R.records.length ? `<div class="bk-kicker bk-gap">${R.records.length > 1 ? 'Records battus' : 'Record battu'}</div>
-    <div class="bk-list bk-small">${R.records.map(r => `<div><b>${r.icon} ${esc(r.title)} : ${esc(r.what)}, ${esc(r.value)}</b><span>ancien record : ${esc(r.old)}</span></div>`).join('')}</div>` : ''}`);
-  // 8. The logbook: every flight of the year, like a pilot's log
-  const rows = R.flights.map(f => `<tr><td>${esc(formatDate(f.date).slice(0, 5))}</td><td><b>${esc(f.from)} → ${esc(f.to)}</b><small>${esc(city(f.from))} → ${esc(city(f.to))}</small></td><td>${esc([f.airline, f.flightNumber].filter(Boolean).join(' ') || '–')}</td><td>${esc(f.aircraftType || '–')}</td><td>${durMinutes(f) ? `${Math.floor(durMinutes(f) / 60)} h ${String(durMinutes(f) % 60).padStart(2, '0')}` : '–'}</td></tr>`);
-  for (let k = 0; k < rows.length; k += 11) page('bk-logpage', `
-    <div class="bk-kicker">Carnet de vol ${R.Y}${rows.length > 11 ? ` · ${k / 11 + 1}/${Math.ceil(rows.length / 11)}` : ''}</div>
-    <table class="bk-log"><thead><tr><th>Date</th><th>Trajet</th><th>Vol</th><th>Avion</th><th>Durée</th></tr></thead><tbody>${rows.slice(k, k + 11).join('')}</tbody></table>`);
-  // 9. Stamps: the countries of the year
-  page('', `
-    <div class="bk-kicker">Tes tampons ${R.Y}</div>
-    <div class="bk-stamps">${R.countries.map((cc, i) => `<div class="bk-stamp" style="transform:rotate(${[-8, 5, -3, 7, -6, 4][i % 6]}deg)"><span>${countryFlag(cc)}</span><b>${esc(countryName(cc))}</b><small>${R.Y}</small></div>`).join('')}</div>`);
-  // 10. The trips, then a chapter of photos for each trip that has some
-  if (R.trips.length) page('', `
-    <div class="bk-kicker">Tes voyages</div>
-    <ol class="bk-trips">${R.trips.map(t => `<li><span>${esc(formatDate(t.start).slice(0, 5))}</span><b>${esc(t.title)}</b><small>${flags(t.countries)} · ${plural(t.n, 'vol', 'vols')}</small></li>`).join('')}</ol>`);
-  for (const c of R.chapters) {
-    const photos = c.items.filter(x => x.kind === 'photo');
-    if (!photos.length) continue;
-    const trip = R.trips.find(t => t.start === c.start);
-    page('bk-opener', `
-      <div class="bk-kicker">${esc(formatDate(c.start))} → ${esc(formatDate(c.end))}</div>
-      <div class="bk-flag">${flags(c.countries)}</div>
-      <h2 class="bk-h bk-hbig">${esc(c.title)}</h2>
-      ${trip ? `<p class="bk-p">${plural(trip.n, 'vol', 'vols')}${trip.km ? ` · ${fmtInt(trip.km)} km` : ''}</p>` : ''}`);
-    // Two landscape photos one above the other, two upright ones side by side, otherwise one per page; never cropped
-    const urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
-    const items = photos.map((x, i) => ({ url: urls[i], wide: (x.w || 4) >= (x.h || 3) })).filter(x => x.url);
-    for (let i = 0; i < items.length;) {
-      const a = items[i], b = items[i + 1];
-      const pair = b && a.wide === b.wide;
-      const img = x => `<div class="bk-ph"><img src="${x.url}" alt=""></div>`;
-      page(`bk-photos ${pair ? (a.wide ? 'bk-two-rows' : 'bk-two-cols') : 'bk-one'}`, pair ? img(a) + img(b) : img(a), '');
-      P[P.length - 1] = P[P.length - 1].replace('<div class="bk-folio"></div>', `<div class="bk-folio bk-cap">${esc(c.title)}</div>`);
-      i += pair ? 2 : 1;
-    }
-  }
-  // 11. Achievements of the year
-  if (R.earned.length) page('', `
-    <div class="bk-kicker">Tes succès ${R.Y}</div>
-    <div class="bk-big bk-big2">${R.earned.length}</div><div class="bk-unit">${R.earned.length > 1 ? 'succès déverrouillés' : 'succès déverrouillé'}</div>
-    <div class="bk-badges">${R.earned.slice(0, 12).map(b => `<span>${b.icon} ${esc(b.title)}</span>`).join('')}</div>
-    ${R.earned.length > 12 ? `<p class="bk-p">et ${R.earned.length - 12} autres</p>` : ''}`);
-  // 12. Next year
-  if (R.next.length) page('', `
+    </div>`) : '';
+
+  // ── The end: the flights, the achievements, next year, the traveller of the year ──
+  const next = R.next.length ? page('bk-nextpage', `
     <div class="bk-kicker">Et en ${R.Y + 1} ?</div>
     <p class="bk-p">Les prochains succès à ta portée :</p>
-    <div class="bk-list bk-small">${R.next.map(x => `<div><b>${x.icon} ${esc(x.title)}</b><span>${esc(x.when)} · ${esc(x.sub)}</span></div>`).join('')}</div>`);
-  // 13. The traveller of the year, and the summary
-  page('', `
+    <div class="bk-list bk-small">${R.next.map(x => `<div><b>${x.icon} ${esc(x.title)}</b><span>${esc(x.when)} · ${esc(x.sub)}</span></div>`).join('')}</div>`) : '';
+  const closing = page('bk-closing', `
     <div class="bk-kicker">Cette année, tu étais</div>
     <h2 class="bk-h bk-hbig">${esc(R.profile.name)}</h2>
     <p class="bk-p">${esc(R.profile.line)}</p>
@@ -5949,12 +5961,101 @@ async function bookPages(R) {
       <div><b>${R.countries.length}</b><small>pays</small></div><div><b>${R.newCountries.length}</b><small>nouveaux pays</small></div>
     </div>
     <p class="bk-p">À l'année prochaine ✈</p>`);
-  // Pages for notes, up to CEWE's count (26 at least, then by 4)
-  let total = Math.max(BOOK.minPages, P.length);
-  if ((total - BOOK.minPages) % BOOK.step) total += BOOK.step - (total - BOOK.minPages) % BOOK.step;
-  while (P.length < total) page('bk-notes', `<div class="bk-kicker">Notes</div><div class="bk-lines">${'<i></i>'.repeat(11)}</div>`);
-  // page numbers
-  return P.map((h, i) => h.replace('<div class="bk-folio"></div>', `<div class="bk-folio">${i + 1}</div>`));
+
+  // ── The order. Destination and favourites take two pages, or one when that makes the double pages fall right ──
+  let inner = null;
+  for (const place of [[...(dest ? [page('', dest)] : []), page('', favs(''))], [page('', dest + favs(' bk-gap'))]]) {
+    const recap = [figures, compare, ...place, longest, stamps, firsts].filter(Boolean);
+    const o = bookOrder([map, trips || recap.shift()], chapters.map(c => ({ ...c, shots: c.shots.map(g => [...g]) })), recap, logs, [...bookAchievements(R, page), ...(next ? [next] : [])], lines);
+    if (!inner || o.fill < inner.fill) inner = o;   // the fewest pages for notes, and none in the middle if possible
+  }
+  // The page numbers: none on the title, as in a real book
+  return [title.replace('<div class="bk-folio"></div>', ''), ...inner.pages, closing].map((h, i) => h.replace('<div class="bk-folio"></div>', `<div class="bk-folio">${i + 1}</div>`));
+}
+// The achievements of the year: each with its flight, the boxes ticked in the collections, and the counters of the logbook.
+// A mystery achievement shows only its name: never its condition, nor the flight that would give it away.
+function bookAchievements(R, page) {
+  const E = R.earned, ticks = R.ticks || [], T = R.total;
+  if (!E.length && !ticks.length && !T) return [];
+  const card = b => {
+    const f = b.f || b, mystery = b.kind === 'mystery';
+    return `<div><i>${b.icon}</i><span><b>${b.approx ? '≈ ' : ''}${esc(b.title)}</b>${mystery ? '<small>Succès mystère</small>' : `${b.sub ? `<small>${esc(b.sub)}</small>` : ''}<em>${esc([f.date && formatDate(f.date), f.from && `${f.from} → ${f.to}`].filter(Boolean).join(' · '))}</em>`}</span></div>`;
+  };
+  const extras = `
+    ${ticks.length ? `<div class="bk-kicker bk-gap">Cases cochées dans tes collections</div>
+    <div class="bk-badges">${ticks.map(t => `<span>${t.icon} ${esc(t.name)} : ${esc(t.labels.join(', '))}</span>`).join('')}</div>` : ''}
+    ${T ? `<div class="bk-kicker bk-gap">Au compteur, fin ${R.Y}</div>
+    <div class="bk-card">
+      <div><b>${fmtInt(T.flights)}</b><small>vols</small></div><div><b>${fmtInt(T.km)}</b><small>km</small></div>
+      <div><b>${fmtInt(T.airports)}</b><small>aéroports</small></div><div><b>${fmtInt(T.countries)}</b><small>pays</small></div>
+    </div>` : ''}`;
+  // 10 achievements a page, two by two; fewer on the last page, which also has the boxes and the counters (heights in CSS pixels)
+  const tall = E.some(b => b.kind !== 'mystery' && ((b.sub || '').length > 38 || b.title.length > 28)) ? 92 : 74;
+  let tickRows = 0, room = 0;   // the lines of boxes, from the length of their texts
+  ticks.forEach(x => { const w = Math.min(480, 52 + 6.5 * (x.name.length + 3 + x.labels.join(', ').length)); if (w > room) { tickRows++; room = 480; } room -= w; });
+  const free = 480 - (ticks.length ? 52 + 36 * tickRows : 0) - (T ? 136 : 0), rows = h => 2 * Math.max(0, Math.floor(h / tall));
+  const single = E.length <= rows(free - 34), n = single ? 1 : 1 + Math.max(1, Math.ceil((E.length - rows(free)) / 10));
+  const last = single ? E.length : Math.min(rows(free), Math.floor(E.length / n)), per = single ? 0 : Math.ceil((E.length - last) / (n - 1));
+  return Array.from({ length: n }, (_, k) => {
+    const list = k < n - 1 ? E.slice(k * per, Math.min((k + 1) * per, E.length - last)) : E.slice(E.length - last);
+    const wide = single && list.length <= 3 && list.length * 84 <= free - 34;   // few achievements: one a line, larger
+    return page('bk-achpage', `
+      <div class="bk-kicker">Tes succès et jalons ${R.Y}${n > 1 ? ` · ${k + 1}/${n}` : ''}</div>
+      ${k ? '' : `<p class="bk-p">${E.length ? `<b>${plural(E.length, 'succès déverrouillé', 'succès déverrouillés')}</b> cette année` : 'Pas de nouveau succès cette année, mais le carnet avance.'}</p>`}
+      ${list.length ? `<div class="bk-ach${wide ? '' : ' bk-ach2'}">${list.map(card).join('')}</div>` : ''}
+      ${k === n - 1 ? extras : ''}`);
+  });
+}
+// The order of the pages between the title and the last page: recap, trip, recap, trip... A trip is never cut: its page (map and
+// flights) on the left, facing its first photo, then all its photos. Between two trips comes a double page of recap, or a
+// single page facing the last photo when the trip ends on a left page. The rest goes to the end, with the flights of the year.
+// Three things always start on a left page: a trip, the table of the flights, and the achievements with next year beside them
+// (news). So each part has an even number of pages. The total fits CEWE's count (26, then by 4).
+function bookOrder(open, chapters, recap, logs, news, lines) {
+  const pairs = c => c.shots.filter(g => g.length > 1).length, len = c => 1 + c.shots.length, sum = f => chapters.reduce((t, c) => t + f(c), 0);
+  const split = c => {   // two photos of a page get a page each: the first page if it can (it faces the trip), then the one in the middle
+    const at = c.shots.map((g, i) => (g.length > 1 ? i : -1)).filter(i => i >= 0), i = at[0] === 0 ? 0 : at[at.length >> 1];
+    c.shots.splice(i, 1, [c.shots[i][0]], [c.shots[i][1]]);
+  };
+  // q: the recap pages after each trip. Too few of them: one page after the shortest trips, then none
+  const gaps = chapters.slice(0, -1), end = chapters[chapters.length - 1], free = c => len(c) % 2 === 0 || pairs(c) > 0;
+  chapters.forEach(c => { c.q = 0; });
+  gaps.forEach(c => { c.q = free(c) ? 2 : 1; });
+  while (sum(c => c.q) > recap.length) {
+    const list = [...gaps].sort((a, b) => a.shots.length - b.shots.length);
+    const one = list.find(c => c.q === 2 && len(c) % 2) || list.find(c => c.q === 2 && pairs(c));
+    if (one) one.q = 1;
+    else { const c = list.find(x => x.q && free(x)) || list.find(x => x.q > 1); if (!c) break; c.q = 0; }
+  }
+  gaps.forEach(c => { if ((len(c) + c.q) % 2) split(c); });
+  // More of them than needed: two at a time where there are the fewest, the opening and the end included
+  const alone = logs.length % 2, last = logs.length + news.length;
+  let more = 0, rest = 0, extra = Math.max(0, recap.length - sum(c => c.q));
+  while (extra >= 2) {
+    const c = gaps.length ? gaps.reduce((a, b) => (b.q < a.q ? b : a)) : null, least = Math.min(open.length + more, last + rest, c ? c.q : 1e9);
+    if (c && c.q === least) c.q += 2; else if (open.length + more === least) more += 2; else rest += 2;
+    extra -= 2;
+  }
+  rest += extra;
+  // After the last trip: what is left of the recap, then the flights when they take a single page
+  let odd = ((end ? len(end) : 0) + rest + alone) % 2;
+  if (odd && end && pairs(end)) { split(end); odd = 0; }
+  const oddNews = news.length % 2;
+  // CEWE's count: two photos more get a page of their own, else pages for notes at the end
+  const short = n => n < BOOK.minPages || (n - BOOK.minPages) % BOOK.step;
+  const total = () => 2 + open.length + more + sum(c => len(c) + c.q) + rest + odd + last + oddNews;
+  while (short(total())) { const c = chapters.filter(x => pairs(x) > 1).sort((a, b) => pairs(b) / b.shots.length - pairs(a) / a.shots.length)[0]; if (!c) break; split(c); split(c); }
+  const left = [...recap], pages = [...open, ...left.splice(0, more)];
+  let fill = 0; const notes = (cost = 1) => { fill += cost; return lines('Notes'); };   // in the middle of the book, one counts for three
+  chapters.forEach(c => { pages.push(c.opener, ...c.shots.map(c.draw)); for (let k = 0; k < c.q; k++) pages.push(left.shift() || notes(3)); });
+  pages.push(...left);
+  if (alone) pages.push(...logs);
+  if (odd) pages.push(notes(3));
+  if (!alone) pages.push(...logs);
+  pages.push(...news);
+  if (oddNews) pages.push(notes());
+  while (short(pages.length + 2)) pages.push(notes());
+  return { pages, fill };
 }
 async function bookCovers(R) {
   const bg = R.bgIntro || R.bgOutro || R.chapters.flatMap(c => c.items).find(x => x.kind === 'photo');
@@ -6142,7 +6243,8 @@ function recapSnapshot(R) {
     dests: R.dests, destCodes: Object.fromEntries(R.dests.map(([c]) => [c, R.destCode(c)])),
     newCountries: R.newCountries, newAirports: R.newAirports, newAirlines: R.newAirlines, newTypes: R.newTypes,
     airlines: R.airlines, types: R.types, people: R.people, trips: R.trips, profile: R.profile,
-    earned: R.earned.map(b => ({ icon: b.icon, title: b.title, date: b.f?.date || '' })),
+    earned: R.earned.map(b => ({ icon: b.icon, title: b.title, date: b.f?.date || '', ...(b.kind === 'mystery' ? { kind: 'mystery' } : { sub: b.sub || '', from: b.f?.from || '', to: b.f?.to || '', approx: !!b.approx }) })),
+    ticks: R.ticks, total: R.total,
     compare: R.compare, records: R.records, next: R.next,
     flights: R.flights.map(fl), longest: fl(R.longest)
   };
