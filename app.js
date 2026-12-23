@@ -5196,7 +5196,7 @@ function recapSlides(R) {
     <div class="rc-film-row"><button type="button" class="rc-share rc-film-btn" data-rc-film>🎬 Mode film</button>
     ${RECAP_CAN_MAKE ? '<button type="button" class="rc-share rc-film-btn" data-rc-make>🎞 Créer la vidéo</button>' : ''}
     <button type="button" class="rc-share rc-film-btn" data-rc-book>📖 Créer le livre</button></div>
-    <p class="rc-film-note">${RECAP_CAN_MAKE ? 'Créer la vidéo : le site fabrique un fichier MP4 avec la musique, à garder ou à partager. ' : ''}Créer le livre : un PDF de 15 × 15 cm à faire imprimer (CEWE Kompakt kvadratisk). Mode film : tout défile seul, pour regarder ou enregistrer l\'écran.</p>` });
+    <p class="rc-film-note">${RECAP_CAN_MAKE ? 'Créer la vidéo : le site fabrique un fichier MP4 avec la musique, à garder ou à partager. ' : ''}Créer le livre : deux PDF, les pages et la couverture, à faire imprimer en 21 × 21 cm (CEWE Kvadratisk). Mode film : tout défile seul, pour regarder ou enregistrer l\'écran.</p>` });
   S.push({ kind: 'anim', dur: 7, bg: 'rc-bg-2', html: `
     <div class="rc-kicker">Cette année, tu as pris</div>
     <div class="rc-big"><span data-count="${R.n}">0</span></div><div class="rc-unit">vols</div>
@@ -5827,13 +5827,19 @@ async function recapMakeFilm(opts = {}) {
   }
   return result;
 }
-// ─── The recap as a printed book: CEWE Kompakt kvadratisk, 15 × 15 cm, hard cover ───
-// Each page is HTML drawn at print size, turned into a picture (html-to-image, as for the video), then put in a PDF
-// (jsPDF): 15 cm pages plus a bleed on each side (cut away by the printer), at 300 dots per inch.
+// ─── The recap as a printed book: CEWE Kvadratisk, "21 × 21 cm" (20.5 cm in fact), hard cover, Digitaltrykk standard ───
+// Each page is HTML drawn at print size, turned into a picture (html-to-image, as for the video), then put in a PDF (jsPDF)
+// at 300 dots per inch. CEWE takes two PDFs, with sizes to the millimeter (from its InDesign templates, December 2026):
+// - the pages: 3 mm of bleed on three sides, none on the side of the spine;
+// - the cover, in one piece: back, spine and front, each board 5 mm larger than a page, 10 mm of bleed all around. The spine
+//   is 7 mm wide for 26 pages, then 1.3 mm more every 16 pages (another paper has another spine).
 // Inner pages: at least 26, then by 4 (CEWE's rule). Photos that get a page of their own fill what is missing, then pages for notes.
-const BOOK = { mm: 150, bleed: 3, px: 4, dpi: 300, minPages: 26, step: 4 };
+const BOOK = { mm: 205, bleed: 3, dpi: 300, minPages: 26, maxPages: 178, step: 4, coverMore: 5, coverBleed: 10 };
+const BOOK_ART = { page: 600, bleed: 12 };   // a page is drawn 600 CSS pixels wide, with 12 more on each side to cut in
+const bookSpine = pages => 7 + 1.3 * Math.floor((pages - BOOK.minPages) / 16);   // in mm
 const JSPDF_URL = 'lib/jspdf.umd.min.js';
-const BOOK_SIDE = (BOOK.mm + 2 * BOOK.bleed) * BOOK.px;   // a page, bleed included, in CSS pixels
+const BOOK_SEND = 'https://www.cewe.no/cewe-fotobok/fotobok-fra-pdf/valgmuligheter.html';   // where the two PDFs go
+const BOOK_SIDE = BOOK_ART.page + 2 * BOOK_ART.bleed;
 const spitPaths = () => document.querySelector('.logo-mark svg')?.innerHTML || '';   // the Spitfire of the header
 
 // The pages of the book, in order (covers apart). CEWE prints page 1 alone on the right, facing the inside of the cover, and
@@ -6057,24 +6063,22 @@ function bookOrder(open, chapters, recap, logs, news, lines) {
   while (short(pages.length + 2)) pages.push(notes());
   return { pages, fill };
 }
-async function bookCovers(R) {
-  const bg = R.bgIntro || R.bgOutro || R.chapters.flatMap(c => c.items).find(x => x.kind === 'photo');
-  const url = bg ? await mediaURL(bg).catch(() => null) : null;
-  const front = `<div class="bk-page bk-cover">${url ? `<img class="bk-cover-img" src="${url}" alt="">` : ''}<div class="bk-cover-shade"></div>
-    <div class="bk-in bk-cover-in">
-      <div class="bk-brand"><svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg> Le Grand Cirque</div>
-      <div class="bk-year">${R.Y}</div><h1 class="bk-h">Ton année en vol</h1>
-      <div class="bk-kicker">${esc(R.who)}</div></div></div>`;
-  // The back: the closing photo of the recap (or the last photo of the year), with only a small title at the bottom
+// The cover, in one piece: the back, the spine, the front. The spine and the 9 mm that fold on each side stay white,
+// like the pages: the photos start after the fold, and a small shift in production does not show.
+// The title is in a white band under the photo, never over a face. Without a photo, the title has the whole front.
+// CEWE prints its bar code at the bottom of the back: the text stays above it.
+async function bookCover(R, pages) {
   const photos = R.chapters.flatMap(c => c.items).filter(x => x.kind === 'photo');
-  const bgBack = R.bgOutro && R.bgOutro !== bg ? R.bgOutro : [...photos].reverse().find(x => x !== bg);
-  const urlBack = bgBack ? await mediaURL(bgBack).catch(() => null) : null;
-  const back = urlBack ? `<div class="bk-page bk-back bk-back-photo"><img class="bk-cover-img" src="${urlBack}" alt=""><div class="bk-back-shade"></div>
-      <div class="bk-back-foot"><svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg> Le Grand Cirque · ${R.Y} · ${esc(R.who)}</div></div>`
-    : `<div class="bk-page bk-back"><div class="bk-in">
-      <svg class="bk-back-logo" viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg>
-      <div class="bk-back-name">Le Grand Cirque</div><div class="bk-kicker">${esc(R.who)} · ${R.Y}</div></div></div>`;
-  return { front, back };
+  const bg = R.bgIntro || R.bgOutro || photos[0], bgBack = R.bgOutro && R.bgOutro !== bg ? R.bgOutro : [...photos].reverse().find(x => x !== bg);
+  const [url, urlBack] = await Promise.all([bg, bgBack].map(x => (x ? mediaURL(x).catch(() => null) : null)));
+  const plane = `<svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg>`, img = u => (u ? `<img class="bk-cover-img" src="${u}" alt="">` : '');
+  return `<div class="bk-page bk-sheet" style="--spine:${bookSpine(pages)}">
+    <div class="bk-board bk-back">${img(urlBack)}${urlBack ? `<div class="bk-back-shade"></div><div class="bk-back-foot">${plane} Le Grand Cirque · ${R.Y} · ${esc(R.who)}</div>`
+    : `<div class="bk-back-in">${plane}<div class="bk-back-name">Le Grand Cirque</div><div class="bk-kicker">${esc(R.who)} · ${R.Y}</div></div>`}</div>
+    <div class="bk-spine"><div><span>Le Grand Cirque</span><span>${esc(R.who)} · ${R.Y}</span></div></div>
+    <div class="bk-board bk-cover${url ? ' bk-band' : ''}">${img(url)}
+      <div class="bk-cover-in">${url ? '' : `<div class="bk-brand">${plane} Le Grand Cirque</div>`}
+        <div class="bk-year">${R.Y}</div><h1 class="bk-h">Ton année en vol</h1><div class="bk-kicker">${url ? 'Le Grand Cirque · ' : ''}${esc(R.who)}</div></div></div></div>`;
 }
 
 async function recapMakeBook(opts = {}) {
@@ -6096,36 +6100,57 @@ async function recapMakeBook(opts = {}) {
     await Promise.all([needLib(HTML2IMG_URL, 'htmlToImage'), needLib(JSPDF_URL, 'jspdf')]);
     await document.fonts.ready;
     const fontEmbedCSS = await filmFonts();
-    const inner = await bookPages(R), cov = await bookCovers(R);
-    const all = [cov.front, ...inner, cov.back].slice(0, opts.limit || 1e9);
-    const sideMm = BOOK.mm + 2 * BOOK.bleed, sidePx = Math.round(sideMm / 25.4 * BOOK.dpi);
-    const pdf = new jspdf.jsPDF({ unit: 'mm', format: [sideMm, sideMm], orientation: 'portrait', compress: true });
-    for (let i = 0; i < all.length; i++) {
+    const inner = await bookPages(R), cover = await bookCover(R, inner.length);
+    if (inner.length > BOOK.maxPages) throw new Error(`${inner.length} pages, et ${BOOK.maxPages} au maximum : retire des photos de l'album`);
+    const list = inner.slice(0, opts.limit || 1e9), k = BOOK.dpi / 25.4, art = BOOK_ART.page / BOOK.mm, r = k / art;   // art: CSS pixels in a mm
+    // The picture of a page or of the cover, at 300 dots per inch
+    const draw = async (html, i) => {
       check();
-      say(`Page ${i + 1} sur ${all.length}`, i / all.length);
-      stage.innerHTML = all[i];
+      say(i < list.length ? `Page ${i + 1} sur ${list.length}` : 'La couverture', i / (list.length + 1));
+      stage.innerHTML = html;
       const pg = stage.firstElementChild;
       await Promise.all([...pg.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
       bookPrep(pg);
-      const canvas = await htmlToImage.toCanvas(pg, { pixelRatio: sidePx / BOOK_SIDE, width: BOOK_SIDE, height: BOOK_SIDE, ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }) });
-      if (i) pdf.addPage([sideMm, sideMm], 'portrait');
-      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, sideMm, sideMm, undefined, 'FAST');
-      if (opts.thumbs) { const t = document.createElement('canvas'), z = opts.thumbSize || 300; t.width = t.height = z; t.getContext('2d').drawImage(canvas, 0, 0, z, z); opts.thumbs.push(t.toDataURL('image/jpeg', 0.8)); }
+      return htmlToImage.toCanvas(pg, { pixelRatio: r, width: pg.offsetWidth, height: pg.offsetHeight, ...(fontEmbedCSS ? { fontEmbedCSS } : { skipFonts: true }) });
+    };
+    // A part of a picture (in mm), as another one: the exact size asked by the printer
+    const part = (from, x, y, w, h, scale = k) => {
+      const c = document.createElement('canvas'), [fw, fh] = from.mm || [from.width / k, from.height / k]; c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+      c.getContext('2d').drawImage(from, -x * scale, -y * scale, fw * scale, fh * scale); return c;
+    };
+    const box = (pdf, l, t, rg, b, w, h) => {   // where the page is cut
+      const f = 72 / 25.4; pdf.internal.getCurrentPageInfo().pageContext.trimBox = { bottomLeftX: l * f, bottomLeftY: b * f, topRightX: (w - rg) * f, topRightY: (h - t) * f };
+    };
+    const newPDF = (w, h) => new jspdf.jsPDF({ unit: 'mm', format: [w, h], orientation: w > h ? 'landscape' : 'portrait', compress: true });
+    const w = BOOK.mm + BOOK.bleed, h = BOOK.mm + 2 * BOOK.bleed, pdf = newPDF(w, h), edge = BOOK_ART.bleed / art, thumbs = [];
+    const thumb = c => c.toDataURL('image/jpeg', 0.8), tk = (opts.thumbSize || 300) / BOOK.mm;
+    for (let i = 0; i < list.length; i++) {
+      const canvas = await draw(list[i], i), right = i % 2 === 0;   // page 1 is on the right: the spine is on its left
+      if (i) pdf.addPage([w, h], 'portrait');
+      pdf.addImage(part(canvas, right ? edge : edge - BOOK.bleed, edge - BOOK.bleed, w, h).toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, w, h, undefined, 'FAST');
+      box(pdf, right ? 0 : BOOK.bleed, BOOK.bleed, right ? BOOK.bleed : 0, BOOK.bleed, w, h);
+      if (opts.thumbs) thumbs.push(thumb(part(canvas, edge, edge, BOOK.mm, BOOK.mm, tk)));
     }
+    const board = BOOK.mm + BOOK.coverMore, cb = BOOK.coverBleed, cw = 2 * board + bookSpine(inner.length) + 2 * cb, ch = board + 2 * cb;
+    const sheet = await draw(cover, list.length), pdfCover = newPDF(cw, ch);
+    sheet.mm = [cw, ch];   // its exact size: the browser rounds it to a whole pixel
+    pdfCover.addImage(part(sheet, 0, 0, cw, ch).toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, cw, ch, undefined, 'FAST');
+    box(pdfCover, cb, cb, cb, cb, cw, ch);
+    if (opts.thumbs) opts.thumbs.push(thumb(part(sheet, cw - cb - board, cb, board, board, tk * BOOK.mm / board)), ...thumbs, thumb(part(sheet, cb, cb, board, board, tk * BOOK.mm / board)));   // front, pages, back
     say('Finition du fichier…', 1);
-    const blob = pdf.output('blob');
-    result = blob;
-    const name = `Le Grand Cirque - ${R.Y} - ${R.who} - livre 15x15.pdf`;
+    result = { pages: pdf.output('blob'), cover: pdfCover.output('blob') };
     if (!opts.silent) {
-      const file = new File([blob], name, { type: 'application/pdf' });
-      const canShare = !!navigator.canShare?.({ files: [file] });
+      const name = `Le Grand Cirque - ${R.Y} - ${R.who} - livre 21x21`, files = [['pages', 'Les pages'], ['cover', 'La couverture']].map(([id, label]) => ({
+        id, label, file: new File([result[id]], `${name} - ${id === 'pages' ? 'pages' : 'couverture'}.pdf`, { type: 'application/pdf' }) }));
+      const canShare = !!navigator.canShare?.({ files: files.map(f => f.file) });
       ui.querySelector('.rc-making-box b').textContent = '📖 Livre prêt';
-      say(`${all.length} pages (${all.length - 2} intérieures et la couverture) · ${(blob.size / 1048576).toFixed(1)} Mo`, 1);
-      ui.querySelector('.rc-making-btns').innerHTML = `<button type="button" data-mk="save">⬇ Enregistrer</button>${canShare ? '<button type="button" data-mk="share">↗ Partager</button>' : ''}<button type="button" data-mk="close">Fermer</button>`;
+      say(`${list.length} pages (${(result.pages.size / 1048576).toFixed(1)} Mo) et la couverture (${(result.cover.size / 1048576).toFixed(1)} Mo). Enregistre les deux fichiers, puis envoie-les à CEWE : format Kvadratisk, hardcover, papier Digitaltrykk standard.`, 1);
+      ui.querySelector('.rc-making-btns').innerHTML = `${files.map(f => `<button type="button" data-mk="${f.id}">⬇ ${f.label}</button>`).join('')}${canShare ? '<button type="button" data-mk="share">↗ Partager</button>' : ''}<button type="button" data-mk="send">Page d'envoi de CEWE</button><button type="button" data-mk="close">Fermer</button>`;
       await new Promise(done => {
-        ui.querySelector('[data-mk="save"]').onclick = e => { e.stopPropagation(); download(blob, name); showToast('📖 Livre enregistré dans Téléchargements.'); };
+        files.forEach(f => { ui.querySelector(`[data-mk="${f.id}"]`).onclick = e => { e.stopPropagation(); download(f.file, f.file.name); showToast(`📖 ${f.label} : fichier enregistré dans Téléchargements.`); }; });
         const sh = ui.querySelector('[data-mk="share"]');
-        if (sh) sh.onclick = e => { e.stopPropagation(); navigator.share({ files: [file], title: `Mon année en vol ${R.Y}` }).catch(() => {}); };
+        if (sh) sh.onclick = e => { e.stopPropagation(); navigator.share({ files: files.map(f => f.file), title: `Mon année en vol ${R.Y}` }).catch(() => {}); };
+        ui.querySelector('[data-mk="send"]').onclick = e => { e.stopPropagation(); window.open(BOOK_SEND, '_blank', 'noopener'); };
         ui.querySelector('[data-mk="close"]').onclick = e => { e.stopPropagation(); done(); };
         const iv = setInterval(() => { if (!RC || RC.el !== el || !el.contains(ui)) { clearInterval(iv); done(); } }, 500);
       });

@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 23/12/2026 (version du site 2026-12-23.2).
+Dernière mise à jour : 23/12/2026 (version du site 2026-12-23.3).
 
 ---
 
@@ -58,7 +58,7 @@ Rien à faire pour :
 |---|---|---|
 | À chaque nouvelle version du code | Changer le numéro de version aux deux endroits (`index.html`, balise `app-version`, et `version.txt`), lancer le test (section 9), puis pousser | Sinon les téléphones gardent l'ancienne version |
 | En décembre, chaque année | Ouvrir le récap de l'année dans les deux carnets | Le rang affiché dans un récap est enregistré quand on l'ouvre pendant l'année (`album.ranks`). Sans cela, un vieux récap montrera le rang du moment |
-| Après le 15 janvier, chaque année | Ouvrir une fois chaque carnet : le récap de l'année écoulée se fige. Puis exporter la vidéo (« Créer la vidéo ») et le livre (« Créer le livre ») et les ranger avec les sauvegardes | Le récap ne bougera plus ; un MP4 et un PDF se liront encore dans 20 ans |
+| Après le 15 janvier, chaque année | Ouvrir une fois chaque carnet : le récap de l'année écoulée se fige. Puis exporter la vidéo (« Créer la vidéo ») et le livre (« Créer le livre ») et les ranger avec les sauvegardes | Le récap ne bougera plus ; un MP4 et des PDF se liront encore dans 20 ans |
 | Pour refaire un récap figé (après la correction d'un vieux vol, par exemple) | Supprimer son fichier `recaps/<année>-<carnet>.json` dans le dépôt de données, puis rouvrir le carnet | Le récap se recalcule et se fige de nouveau |
 | Chaque mois | Rien : la sauvegarde se fait seule (section 11). Une notification du Mac la confirme ; en cas d'échec, elle dit pourquoi | Une sauvegarde par mois dans Google Drive, sans Claude |
 | Chaque mois (conseillé) | Faire « Pull » sur `carnet-de-vol-data` dans GitHub Desktop | La copie du Mac est une deuxième sauvegarde complète |
@@ -325,7 +325,7 @@ Le test vérifie que les deux numéros de version sont identiques, que le code s
 lit sans erreur, et que les données respectent leur format (ci-dessous), puis ouvre les deux carnets dans un Chrome caché avec une copie
 des données (les vraies ne sont jamais modifiées) : tous les onglets, le rang,
 l'album, le récap entier, le mode film, la fabrication d'une courte vidéo et
-de trois pages du livre, et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il échoue à la moindre erreur JavaScript.
+de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il échoue à la moindre erreur JavaScript.
 
 ```bash
 node tests/verifier.mjs
@@ -445,11 +445,18 @@ forcément de compte FlightAware.
 - 2026 : le site devient la référence des données ; les scripts restent pour les imports.
 - 10/12/2026 : nom « Le Grand Cirque » (livre de Pierre Clostermann), logo Spitfire.
   L'adresse et les dépôts gardent le nom `carnet-de-vol`.
-- Livre du récap : format CEWE Kompakt kvadratisk 15 × 15 cm, couverture rigide,
-  commandé à partir du PDF ; 3 mm de marge de coupe, 300 points par pouce,
-  au moins 26 pages intérieures puis par 4. Marges et séparation de la couverture
-  à confirmer avec CEWE (66 82 26 60) à la première commande ; le format A4
-  portrait (21 × 28 cm) reste possible.
+- Livre du récap : format CEWE Kvadratisk « 21 × 21 cm » (20,5 cm en vrai), couverture rigide, papier
+  Digitaltrykk standard, commandé à partir de deux PDF. Le 15 × 15 cm a été abandonné le 23/12/2026 : CEWE
+  ne le propose pas en PDF (absent de leur générateur de modèles InDesign, et refusé par leur page d'envoi
+  en 145, 148 et 150 mm). Les règles, lues dans ce générateur et vérifiées avec des PDF vides :
+  - les pages : 208 × 211 mm, soit 3 mm de marge de coupe sur trois côtés et aucune du côté de la reliure ;
+    au moins 26 pages, puis par 4, 178 au plus ; 300 points par pouce, sRGB, PDF 1.3 ;
+  - la couverture, d'un seul tenant (dos, tranche, avant) : 230 mm de haut, 440 mm + la tranche de large, dont
+    10 mm de marge de coupe. Tranche : 7 mm à 26 pages, puis 1,3 mm de plus toutes les 16 pages. Un autre papier
+    a une autre tranche (mat : 7,5 mm, puis 1,5 mm) ;
+  - rien d'important à moins de 9 mm de la coupe, ni dans les 9 mm de pli de chaque côté de la tranche ; CEWE
+    imprime son code-barres en bas du dos.
+  Code : `BOOK`, `bookSpine()`, `bookCover()`, `recapMakeBook()`. Service client de CEWE : 66 82 26 60.
 - 10/12/2026 : premier lancement « Qui voyage ? » sur un dépôt de données vide,
   et menu « Voyageurs… » pour ajouter ou renommer.
 - 10/12/2026 : un carnet par voyageur, en nombre libre, listés dans
@@ -492,5 +499,7 @@ forcément de compte FlightAware.
   À la fin, le tableau des vols de l'année, puis les succès avec l'année prochaine à côté : ces deux doubles pages
   commencent aussi toujours à gauche. S'il manque une page, c'est une page de notes. La page des succès montre ceux de l'année, les cases cochées et
   les compteurs (`bookAchievements()`) ; un succès mystère n'y montre que son nom.
+  Le site donne deux PDF, les pages et la couverture, aux tailles de CEWE. Sur la couverture, le titre est dans une
+  bande blanche sous la photo, jamais sur un visage.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

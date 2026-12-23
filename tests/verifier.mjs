@@ -157,7 +157,7 @@ try {
           const dur = await new Promise(r => { v.onloadedmetadata = () => r(v.duration); v.onerror = () => r(0); setTimeout(() => r(0), 5000); });
           out.push('vidéo:' + (dur > 10 ? dur.toFixed(1) + 's' : 0));
         } else out.push('vidéo:0');
-        // The book maker: its first 3 pages must give a PDF
+        // The book maker: its first 3 pages and its cover must give two PDFs, at CEWE's sizes (in mm)
         await openRecap(); await wait(300);
         const book = await recapMakeBook({ limit: 3, silent: true });
         // The order of the book: the title first, the traveller of the year last, CEWE's count, each trip whole, from a left page;
@@ -174,10 +174,12 @@ try {
         };
         let good = true;
         for (let k = 6; k >= 0; k--) { P = await bookPages({ ...RY, chapters: RY.chapters.map((c, i) => ({ ...c, items: c.items.slice(0, Math.max(0, c.items.length - k * (i % 3 + 1))) })) }); good = good && order(P); }
-        mediaURL = realURL;
+        mediaURL = realURL; const nPages = (await bookPages(RY)).length;   // the width of the spine depends on it
         out.push('pages du livre:' + (good ? P.length : 0));
         closeRecap();
-        out.push('livre:' + (book && book.size > 50000 ? Math.round(book.size / 1024) + 'Ko' : 0));
+        const mm = async b => [...new Set([...(await b.text()).matchAll(/MediaBox \\[0 0 ([\\d.]+) ([\\d.]+)/g)].map(m => (m[1] / 72 * 25.4).toFixed(1) + 'x' + (m[2] / 72 * 25.4).toFixed(1)))].join('/');
+        const sizes = book ? await mm(book.pages) + ' ' + await mm(book.cover) : '', spine = 7 + 1.3 * Math.floor((nPages - 26) / 16);
+        out.push('livre:' + (book && book.pages.size > 50000 && book.cover.size > 20000 && sizes === '208.0x211.0 ' + (440 + spine).toFixed(1) + 'x230.0' ? Math.round((book.pages.size + book.cover.size) / 1024) + 'Ko' : 0));
         return out;
       })()`);
       const empty = r.filter(x => /:(0|-1)$/.test(x) && !/album/.test(x));

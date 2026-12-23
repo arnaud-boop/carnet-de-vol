@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-23.2">
+  <meta name="app-version" content="2026-12-23.3">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -571,7 +571,7 @@
     .rc-recs b{font:700 19px/1.2 var(--serif);}
     .rc-recs em{font-style:normal;font-weight:800;margin-left:6px;color:#fff;}
     .rc-recs i{display:block;font-style:normal;font-size:12px;opacity:.75;}
-    /* The printed book: 15 × 15 cm + 3 mm of bleed, at 4 px per mm (624 px); the safe area keeps 10 mm from the cut */
+    /* The printed book: a page of 20.5 cm is 600 px wide, plus 12 px to cut on each side; what matters stays 9 mm from the cut */
     .bk-stage{position:fixed;left:0;top:0;z-index:5;pointer-events:none;}
     .bk-page{width:624px;height:624px;position:relative;overflow:hidden;background:var(--bk-bg);color:var(--bk-ink);font-family:var(--sans);
       /* The colors of the book. White is the paper itself: no ink behind the photos */
@@ -667,7 +667,7 @@
     .bk-ach2 em{font-size:10px;}
     .bk-badges{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:480px;}
     .bk-badges span{background:var(--bk-card);border-radius:999px;padding:6px 12px;font-size:12.5px;}
-    .bk-photos .bk-in{inset:34px 34px 58px;gap:14px;}
+    .bk-photos .bk-in{inset:38px 38px 58px;gap:14px;}
     .bk-two-cols .bk-in{flex-direction:row;}
     .bk-ph{flex:1;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;width:100%;height:100%;}
     .bk-ph img{max-width:100%;max-height:100%;object-fit:contain;display:block;border-radius:4px;}
@@ -675,21 +675,26 @@
     .bk-notes .bk-kicker{text-align:left;}
     .bk-lines{flex:1;display:flex;flex-direction:column;justify-content:space-evenly;}
     .bk-lines i{display:block;border-bottom:1px solid var(--bk-line);}
-    .bk-cover{background:#74202C;color:#F6F0E4;}
+    /* The cover in one piece, in mm: 10 to cut, the back (210), the spine, the front (210), 10 to cut. The boards start after the fold (9) */
+    .bk-sheet{--mm:calc(600px / 205);width:calc(var(--mm) * (440 + var(--spine)));height:calc(var(--mm) * 230);}
+    .bk-board{position:absolute;top:0;bottom:0;width:calc(var(--mm) * 211);overflow:hidden;}
+    .bk-back{left:0;color:var(--bk-accent);}
+    .bk-cover{right:0;}
     .bk-cover-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
-    .bk-cover-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(40,10,15,.55),rgba(40,10,15,.15) 40%,rgba(40,10,15,.85));}
-    .bk-cover-in{justify-content:flex-end;padding-bottom:20px;}
-    .bk-cover .bk-brand{position:absolute;top:0;color:#E3C58C;}
-    .bk-cover .bk-year{background:linear-gradient(90deg,#ffd27a,#e3c58c);-webkit-background-clip:text;background-clip:text;}
-    .bk-cover .bk-h{color:#fff;}
-    .bk-cover .bk-kicker{color:#E3C58C;}
-    .bk-back{background:#74202C;color:#E3C58C;}
-    .bk-back-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(40,10,15,0) 60%,rgba(40,10,15,.75));}
-    .bk-back-foot{position:absolute;left:0;right:0;bottom:44px;display:flex;align-items:center;justify-content:center;gap:8px;font:700 15px var(--serif);color:#F6F0E4;letter-spacing:.02em;}
+    .bk-cover-in{position:absolute;inset:calc(var(--mm) * 22) calc(var(--mm) * 19) calc(var(--mm) * 24) calc(var(--mm) * 9);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;text-align:center;gap:12px;}
+    .bk-band .bk-cover-img{height:calc(var(--mm) * 158);}
+    .bk-band .bk-cover-in{top:calc(var(--mm) * 159);bottom:calc(var(--mm) * 19);justify-content:center;gap:9px;}
+    .bk-band .bk-year{font-size:68px;line-height:.9;}
+    .bk-band .bk-h{font-size:25px;}
+    .bk-spine{position:absolute;left:calc(var(--mm) * 220);width:calc(var(--mm) * var(--spine));top:0;bottom:0;}
+    .bk-spine div{position:absolute;left:50%;top:50%;width:calc(var(--mm) * 180);transform:translate(-50%,-50%) rotate(90deg);display:flex;justify-content:space-between;font:700 11px/1 var(--serif);letter-spacing:.06em;color:var(--bk-accent);white-space:nowrap;}
+    .bk-cover .bk-brand{position:absolute;top:0;}
+    .bk-back-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(40,10,15,0) 55%,rgba(40,10,15,.75));}
+    .bk-back-foot{position:absolute;left:calc(var(--mm) * 19);right:calc(var(--mm) * 9);bottom:calc(var(--mm) * 38);display:flex;align-items:center;justify-content:center;gap:8px;font:700 15px var(--serif);color:#F6F0E4;letter-spacing:.02em;}
     .bk-back-foot svg{width:24px;height:24px;color:#E3C58C;}
-    .bk-back-logo{width:150px;height:150px;}
+    .bk-back-in{position:absolute;inset:0 calc(var(--mm) * 9) calc(var(--mm) * 20) calc(var(--mm) * 19);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;}
+    .bk-back-in svg{width:150px;height:150px;}
     .bk-back-name{font:700 40px var(--serif);}
-    .bk-back .bk-kicker{color:#E3C58C;opacity:.8;}
     /* Album */
     .al-intro{font-size:13px;margin:0 0 8px;}
     /* Page d'accueil (#landing) */
