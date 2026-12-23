@@ -266,7 +266,7 @@ function normalizeReal(r) {
   if (r.sun && typeof r.sun === 'object') { const n = v => Math.max(0, Math.min(9, Math.round(+v) || 0)); x.sun = { set: n(r.sun.set), rise: n(r.sun.rise) }; }
   return x.takeoff && x.landing ? x : null;
 }
-// At the two airports, from FlightAware: terminal, gate, runway, baggage belt. Only what is known.
+// At the two airports, from FlightAware: terminal, gate, runway (sometimes worked out from the track), baggage belt. Only what is known.
 const GROUND = { terminal: 'Terminal', gate: 'Porte', runway: 'Piste', belt: 'Tapis à bagages' };
 function normalizeGround(g) {
   const side = x => Object.fromEntries(Object.keys(GROUND).map(k => [k, String(x?.[k] ?? '').trim()]).filter(([, v]) => /^[A-Za-z0-9][A-Za-z0-9 /.-]{0,11}$/.test(v)));
@@ -3324,8 +3324,8 @@ const PG_FAMILIES = [
 ];
 // Outside the rank: levels like a family, but no point. Set on 22/12/2026: Silver is about today, Gold in about 10 years
 const PG_OVER = { k: 'over', icon: '🔭', name: 'Pays survolés', steps: [20, 50, 100, 130, 160], fmt: v => fmtInt(v), unit: ['pays survolé', 'pays survolés'] };
-// Runways, as named by FlightAware. Some changed names when the magnetic north moved: one name for the same runway
-const RUNWAY_RENAMED = { ORY: { '08': '07', '26': '25' } };
+// Runways, as named on the day of the flight. Some changed names, because the magnetic north moved or a new runway opened: one name for the same runway
+const RUNWAY_RENAMED = { ORY: { '08': '07', '26': '25' }, BKK: { '01L': '02R', '19R': '20L', '01R': '01', '19L': '19' } };
 const RUNWAY_SETS = { CDG: ['Toutes les pistes de Roissy', ['08L', '08R', '09L', '09R', '26L', '26R', '27L', '27R']], OSL: ['Toutes les pistes d\'Oslo', ['01L', '01R', '19L', '19R']] };
 // Weather achievements: the four kinds of weather, then one band per ten degrees (whole degrees, both ends included)
 const WX_KINDS = [['Pluie', 'rain'], ['Neige', 'snow'], ['Brouillard', 'fog'], ['Orage', 'storm']];
@@ -3719,7 +3719,7 @@ function progression() {
     if (done) { const t = trophy(group, icon, name, sub, have.map(g => g.f).sort((a, b) => when(a).localeCompare(when(b)))[needed - 1]); t.track = T; T.complete = t; }
     T.value = needed < items.length ? `${have.length} sur ${items.length}, objectif ${needed}` : `${have.length} sur ${needed}`;
   };
-  // Runways (known from FlightAware): how many different ones, then every direction of the two home airports
+  // Runways (from FlightAware, or worked out from the track): how many different ones, then every direction of the two home airports
   {
     const rw = f => ['from', 'to'].map(s => { const r = f.real?.ground?.[s]?.runway; return r ? `${f[s]} ${RUNWAY_RENAMED[f[s]]?.[r] || r}` : ''; }).filter(Boolean);
     const withRw = ordered.filter(f => rw(f).length), all = new Set(withRw.flatMap(rw));
@@ -3727,7 +3727,7 @@ function progression() {
       const T = newTrack('Géographie', '🛣️', 'Pistes', 'les pistes différentes où tu as décollé ou atterri');
       const steps = [10, 25, 50, 75, 100, 150], seen = new Set();
       const cross = crossingsOf(steps, 0, withRw, f => rw(f).filter(x => !seen.has(x) && seen.add(x)).length);
-      countTrack(T, steps, all.size, cross, n => `${n} pistes`, n => `${n} pistes différentes, d'après FlightAware`, () => false);
+      countTrack(T, steps, all.size, cross, n => `${n} pistes`, n => `${n} pistes différentes, d'après FlightAware ou le trajet`, () => false);
       T.value = plural(all.size, 'piste', 'pistes');
       Object.entries(RUNWAY_SETS).forEach(([ap, [name, list]]) => {
         if (list.some(r => all.has(`${ap} ${r}`))) collect('Géographie', '🛬', name, list.map(r => [r, withRw.find(f => rw(f).includes(`${ap} ${r}`)) || null]), list.length, 'toutes les pistes, dans les deux sens');
@@ -3936,9 +3936,9 @@ function progression() {
 
   // How each series is counted, shown when it is opened
   const HOW = {
-    'Pistes': 'Les pistes de décollage et d\'atterrissage, d\'après FlightAware : une piste prise dans l\'autre sens compte à part (01L et 19R). Les vols sans cette information ne comptent pas.',
-    'Toutes les pistes de Roissy': 'Les quatre pistes de Paris Charles-de-Gaulle, chacune dans les deux sens, au décollage ou à l\'atterrissage, d\'après FlightAware.',
-    'Toutes les pistes d\'Oslo': 'Les deux pistes d\'Oslo Gardermoen, chacune dans les deux sens, au décollage ou à l\'atterrissage, d\'après FlightAware.',
+    'Pistes': 'Les pistes de décollage et d\'atterrissage, d\'après FlightAware ou le trajet : une piste prise dans l\'autre sens compte à part (01L et 19R). Les vols sans cette information ne comptent pas.',
+    'Toutes les pistes de Roissy': 'Les quatre pistes de Paris Charles-de-Gaulle, chacune dans les deux sens, au décollage ou à l\'atterrissage, d\'après FlightAware ou le trajet.',
+    'Toutes les pistes d\'Oslo': 'Les deux pistes d\'Oslo Gardermoen, chacune dans les deux sens, au décollage ou à l\'atterrissage, d\'après FlightAware ou le trajet.',
     'Par tous les temps': 'Le temps relevé à l\'aéroport au moment du décollage ou de l\'atterrissage : pluie, neige, brouillard et orage. Le vol affiché est le premier avec ce temps. Sans relevé, le vol ne compte pas.',
     'Thermomètre': 'La température relevée à l\'aéroport au décollage ou à l\'atterrissage, arrondie au degré. Une par tranche de 10 degrés, de −10° ou moins à 40° ou plus. Le vol affiché est le premier dans cette tranche. Sans relevé, le vol ne compte pas.',
     'Soleil vu du ciel': 'Les levers et les couchers de soleil entre le décollage et l\'atterrissage, calculés minute par minute à la position et à l\'altitude de l\'avion. Les nuages et le côté du hublot ne sont pas pris en compte. Les vols sans heures réelles ne comptent pas.',
@@ -7245,7 +7245,7 @@ function groundHTML(f) {
       <div class="section-label">🚪 À l'aéroport</div>
       <table class="pr-table"><thead><tr><th></th>${cols.map(k => `<th>${GROUND[k]}</th>`).join('')}</tr></thead>
         <tbody>${row('Départ', f.from, g.from)}${row('Arrivée', f.to, g.to)}</tbody></table>
-      <div class="pr-legend">D'après FlightAware.</div>
+      <div class="pr-legend">D'après FlightAware${cols.includes('runway') ? ', ou le trajet pour la piste' : ''}.</div>
     </div>`;
 }
 // The weather at both airports, with its two sources. The licence of Open-Meteo (CC BY 4.0) asks for the link next to its data
