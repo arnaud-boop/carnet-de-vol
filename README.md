@@ -56,6 +56,12 @@ ne servent plus qu'aux imports ponctuels (Excel, Flightradar24, souvenirs).
 Avant de lancer un script, faire « Pull » sur le depot de donnees, pour partir
 de ce que le site a deja enregistre.
 
+## Vols a venir
+
+Un vol reserve va dans `a-venir.json` (depot de donnees), hors des carnets : il ne
+compte nulle part. Une fois l'heure d'arrivee passee, le site demande s'il a ete pris,
+et « Oui » l'ajoute aux carnets.
+
 ## Photos, videos et musique du recap
 
 `album.json` (depot de donnees) range les photos (`photos/album/`), les videos

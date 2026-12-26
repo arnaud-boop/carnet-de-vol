@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-23.3">
+  <meta name="app-version" content="2026-12-26.1">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -165,6 +165,50 @@
     #setup ol{margin:10px 0 18px 20px;}
     #setup a{color:var(--accent2);}
     #setup-error{color:var(--red);font-size:13px;margin:10px 0;min-height:18px;}
+
+    /* Upcoming flights: booked, not counted yet (dashed edge) */
+    .up-box{max-width:980px;margin:0 auto 22px;}
+    .up-title{font:500 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--text2);margin:0 2px 8px;}
+    .up-card + .up-title{margin-top:16px;}
+    .up-card{background:var(--card);border:1.5px dashed var(--border);border-radius:var(--radius);overflow:hidden;margin-bottom:8px;}
+    .up-card.ask{border-color:var(--accent);}
+    .up-main{display:grid;grid-template-columns:76px minmax(0,1.2fr) minmax(0,1.6fr) auto;align-items:center;gap:0 16px;width:100%;padding:0 16px 0 0;background:none;border:none;font:inherit;color:inherit;text-align:left;cursor:pointer;}
+    .up-main:hover{background:var(--hover);}
+    .up-main:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+    .up-route,.up-air{display:flex;flex-direction:column;padding:11px 0;min-width:0;}
+    .up-air > span:first-child{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .up-when{font:600 13px var(--sans);color:var(--accent2);background:var(--accent-bg);border-radius:999px;padding:4px 11px;white-space:nowrap;}
+    .up-ask{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:var(--accent-bg);}
+    .up-ask b{margin-right:6px;}
+    .up-more{background:none;border:none;padding:4px 2px;font:600 13px var(--sans);color:var(--accent2);cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
+    .up-lead{margin-bottom:12px;}
+    .up-note{font-size:13px;color:var(--text2);margin:12px 0 0;}
+    .up-dl{margin:0;font-size:14px;}
+    .up-dl > div{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid var(--border);}
+    .up-dl dt{flex:0 0 120px;color:var(--text3);}
+    .up-dl dd{margin:0;min-width:0;overflow-wrap:anywhere;}
+    #stat-popup-body .up-ask{border-radius:10px;margin-top:12px;}
+    .up-who-list{display:flex;flex-wrap:wrap;gap:8px 20px;}
+    .up-who-list label{display:inline-flex;align-items:center;gap:8px;font-weight:500;cursor:pointer;}
+    .up-who-list input{accent-color:var(--accent);width:18px;height:18px;}
+    .up-form-note{font-size:13px;line-height:1.45;background:var(--accent-bg);border-radius:10px;padding:10px 12px;margin:0 0 14px;}
+    #flight-form:not(.up) .up-only,#flight-form.up .no-up,#up-who-wrap.alone{display:none;}
+    #flight-form.up .when,#flight-form.up .what{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;}
+    #flight-form.up :is(.when,.what) .form-row{display:contents;}
+    #flight-form.up .wide{grid-column:1/-1;}
+    .nav-tab.has-ask::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:6px;vertical-align:middle;}
+    @media(max-width:768px){
+      #flight-form.up .when,#flight-form.up .what{grid-template-columns:1fr;}
+    }
+    @media(max-width:620px){
+      .up-main{grid-template-columns:62px minmax(0,1fr) auto;gap:0 12px;padding-right:12px;}
+      .up-main .fl-date{grid-column:1;grid-row:1 / span 2;}
+      .up-route{grid-column:2;grid-row:1;padding-bottom:0;}
+      .up-when{grid-column:3;grid-row:1;}
+      .up-air{grid-column:2 / -1;grid-row:2;padding-top:2px;}
+      .up-dl dt{flex-basis:100px;}
+      .form-actions{flex-wrap:wrap;}
+    }
 
     /* Passport cover */
     .passport{max-width:980px;margin:0 auto;}
@@ -1619,6 +1663,7 @@
 
 <main>
   <div class="view active" id="view-passport">
+    <div class="up-box" id="up-passport" hidden></div>
     <div class="passport" id="passport"></div>
   </div>
 
@@ -1644,6 +1689,7 @@
         <h1 class="fl-title">Mes vols</h1>
         <span class="muted" id="flights-count"></span>
       </div>
+      <div class="up-box" id="up-flights" hidden></div>
       <div class="seg fl-switch" id="flights-switch" role="tablist" aria-label="Affichage" hidden></div>
       <p class="muted fl-switch-note" id="flights-switch-note" hidden></p>
       <div class="filter-bar">
@@ -1708,7 +1754,7 @@
         <input type="file" id="bp-file" accept="image/*" hidden onchange="readBoardingPass(this)">
         <div class="form-hint" id="bp-status"></div>
       </div>
-      <div class="bp-wrap">
+      <div class="bp-wrap no-up">
         <button type="button" class="btn btn-ghost bp-btn" onclick="document.getElementById('fr-file').click()">📡 Importer le trajet Flightradar24 (CSV)</button>
         <input type="file" id="fr-file" accept=".csv,text/csv" hidden onchange="readFlightradarCSV(this)">
         <div class="form-hint" id="fr-status"></div>
@@ -1734,13 +1780,15 @@
         </div>
       </div>
 
+      <div class="up-form-note up-only"><b>🗓️ Il ne compte pas encore.</b> Ce vol ira dans « À venir ». Le site demandera s'il a été pris, une fois l'heure d'arrivée passée.</div>
+      <div class="when">
       <div class="form-row">
         <div class="form-group">
           <label class="lbl" for="flight-date">Date de départ</label>
           <input type="date" id="flight-date" required oninput="recalcDuration()">
           <div class="form-hint" id="date-hint"></div>
         </div>
-        <div class="form-group">
+        <div class="form-group no-up">
           <label class="lbl" for="departure-time">Décollage (heure locale)</label>
           <input type="time" id="departure-time" oninput="recalcDuration()">
         </div>
@@ -1751,7 +1799,7 @@
           <label class="lbl" for="arrival-date">Date d'arrivée <span style="font-weight:400;text-transform:none">(si différente)</span></label>
           <input type="date" id="arrival-date" oninput="recalcDuration()">
         </div>
-        <div class="form-group">
+        <div class="form-group no-up">
           <label class="lbl" for="arrival-time">Atterrissage (heure locale)</label>
           <input type="time" id="arrival-time" oninput="recalcDuration()">
         </div>
@@ -1767,9 +1815,11 @@
           <input type="time" id="sched-arr" oninput="schedReminder()">
         </div>
       </div>
+      </div>
 
+      <div class="what">
       <div class="form-row">
-        <div class="form-group">
+        <div class="form-group no-up">
           <label class="lbl" for="duration">Durée en vol</label>
           <input type="text" id="duration" placeholder="Calculée, ou ex. 8h 30m" maxlength="12" oninput="onDurationTyped()">
           <div class="form-hint" id="duration-hint"></div>
@@ -1799,12 +1849,12 @@
       </div>
 
       <div class="form-row">
-        <div class="form-group">
+        <div class="form-group no-up">
           <label class="lbl" for="registration">Immatriculation</label>
           <input type="text" id="registration" placeholder="ex. F-GSQA" maxlength="12" oninput="onRegistrationInput()" style="text-transform:uppercase" autocapitalize="characters">
           <div class="form-hint" id="reg-status"></div>
         </div>
-        <div class="form-group">
+        <div class="form-group no-up">
           <label class="lbl" for="aircraft-type">Type d'avion</label>
           <input type="text" id="aircraft-type" placeholder="Rempli depuis l'immatriculation" maxlength="60" list="type-list" oninput="this.dataset.auto=''">
           <datalist id="type-list"></datalist>
@@ -1816,10 +1866,15 @@
           <label class="lbl" for="seat">Siège (facultatif)</label>
           <input type="text" id="seat" placeholder="ex. 14A" maxlength="6" autocapitalize="characters">
         </div>
-        <div class="form-group">
+        <div class="form-group wide">
           <label class="lbl" for="co-travelers">Voyagé avec (facultatif)</label>
           <input type="text" id="co-travelers" placeholder="ex. Papa, Maman" maxlength="120">
         </div>
+      </div>
+      </div>
+
+      <div class="also-other up-only" id="up-who-wrap">
+        <span><span>Qui part ?</span><span class="also-other-list" id="up-who-list"></span></span>
       </div>
 
       <div class="form-group">
@@ -1827,12 +1882,12 @@
         <textarea id="notes" placeholder="Souvenirs de ce vol…"></textarea>
       </div>
 
-      <div class="also-other" id="also-other-wrap">
+      <div class="also-other no-up" id="also-other-wrap">
         <span><span>Ajouter aussi au carnet de :</span><span class="also-other-list" id="also-other-list"></span><small>Pour un vol fait ensemble. Le siège et la photo restent dans ce carnet.</small></span>
       </div>
 
       <input type="hidden" id="remove-photo" value="0">
-      <div class="form-group">
+      <div class="form-group no-up">
         <span class="lbl" style="display:block;font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px">📷 Photo du vol (facultatif)</span>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <label for="flight-photo" class="btn btn-ghost btn-sm">📷 Choisir une photo</label>
@@ -1845,6 +1900,7 @@
       <div class="pg-preview" id="pg-preview" hidden aria-live="polite"></div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" onclick="closeModal('flight-modal')">Annuler</button>
+        <button type="button" class="btn btn-secondary up-only" id="up-return-btn" onclick="upThenReturn=this.form.reportValidity();if(upThenReturn)this.form.requestSubmit()">Enregistrer, puis le retour</button>
         <button type="submit" class="btn btn-primary" id="save-btn">Enregistrer</button>
       </div>
     </form>

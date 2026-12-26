@@ -1,7 +1,7 @@
 // Automatic check of the site, to run before each commit:
 //   node tests/verifier.mjs [data folder]
 // It checks that the two version numbers match and that the data follow their format (tests/donnees.mjs), then opens both logbooks in a hidden Chrome, with a copy of the data
-// (the real data folder is never written), goes through every tab, the rank panel, the album and the whole recap,
+// (the real data folder is never written), goes through every tab, the rank panel, the album and the whole recap, follows an upcoming flight until it is taken,
 // checks that the film goes on by itself and that the site can make the recap's MP4 video and PDF book, and fails on the smallest JavaScript error.
 // Needs Node 22 or later and Google Chrome. No package to install.
 import { spawn, execFileSync } from 'node:child_process';
@@ -72,7 +72,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'carnet-test-'));
 const copy = join(tmp, 'data');
 // The travelers of the data folder (config.json), and their files
 const TRAVELERS = existsSync(join(DATA, 'config.json')) ? JSON.parse(readFileSync(join(DATA, 'config.json'), 'utf8')).travelers || [] : [];
-for (const f of ['config.json', 'album.json', ...TRAVELERS.map(t => t.file)]) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
+for (const f of ['config.json', 'album.json', 'a-venir.json', ...TRAVELERS.map(t => t.file)]) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
 const server = spawn('python3', ['-I', join(SITE, 'tests', 'fake_github.py'), SITE, copy, String(PORT)], { stdio: 'ignore' });
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${join(tmp, 'chrome')}`,
   '--no-first-run', '--no-default-browser-check',
@@ -185,6 +185,33 @@ try {
       const empty = r.filter(x => /:(0|-1)$/.test(x) && !/album/.test(x));
       empty.length ? fail('vide : ' + empty.join(', ')) : ok('onglets, rang, album et récap : ' + r.join(' · '));
     } catch (e) { fail('parcours interrompu : ' + e.message); }
+    // An upcoming flight: typed in the form, it changes no figure of the logbook; once past, "yes" puts it there. No weather request
+    try {
+      const bad = await evaluate(`(async () => {
+        const until = async t => { for (let k = 0; k < 60; k++) { if (t()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+        const figures = () => JSON.stringify([logTotals(), flights.length, progression().points, countryInfo().visited.length, buildTrips().length]);
+        const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('input', { bubbles: true })); };
+        const realWeather = weatherFor, bad = [], check = (t, m) => { if (!t) bad.push(m); }, file = async f => JSON.stringify((await readDataFile(f)).doc);
+        weatherFor = async () => null;
+        const before = figures(), n = flights.length, was = upcoming.map(u => u.id), book = await file(dataFile()), old = flights[flights.length - 1];
+        openModal(); selectAirport('from', old.to); selectAirport('to', old.from); set('flight-date', addDays(todayISO(), 40)); set('sched-dep', '10:00'); set('sched-arr', '18:00');
+        check($('modal-title').textContent === 'Vol à venir', 'le formulaire ne passe pas en « Vol à venir »');
+        $('flight-form').requestSubmit(); await until(() => !$('flight-modal').classList.contains('open') && !saving);
+        const u = upcoming.find(x => !was.includes(x.id));
+        check(u && u.who.join() === carnet, 'le vol à venir n\\'est pas enregistré');
+        check(figures() === before && await file(dataFile()) === book, 'un vol à venir change le carnet ou ses chiffres');
+        check(/dans 40 jours/.test($('up-flights').innerHTML), 'le vol à venir ne s\\'affiche pas');
+        if (u) {
+          await changeUpcoming(list => list.map(x => x.id === u.id ? { ...x, date: addDays(todayISO(), -3) } : x), 'test'); renderUpcoming();
+          check(document.querySelector('#up-passport [data-up-yes="' + u.id + '"]'), 'la question « Tu l\\'as pris ? » manque');
+          await takeUpcoming(u.id, u.who); pgcClose();
+          check(flights.length === n + 1 && !upcoming.some(x => x.id === u.id) && (await file(dataFile())) !== book, '« Oui » n\\'ajoute pas le vol au carnet');
+        }
+        weatherFor = realWeather;
+        return bad;
+      })()`);
+      bad.length ? bad.forEach(m => fail('vols à venir : ' + m)) : ok('vol à venir : saisi sans compter, puis ajouté au carnet une fois confirmé');
+    } catch (e) { fail('vols à venir : ' + e.message); }
     const mine = errors.slice(before);
     mine.length ? mine.forEach(e => fail('erreur JavaScript : ' + e)) : ok('aucune erreur JavaScript');
   }

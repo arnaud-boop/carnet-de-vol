@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 23/12/2026 (version du site 2026-12-23.3).
+Dernière mise à jour : 26/12/2026 (version du site 2026-12-26.1).
 
 ---
 
@@ -100,6 +100,7 @@ Rien à faire pour :
 | `config.json` | La liste des voyageurs : identifiant, prénom, fichier, genre (section 5) |
 | `arnaud.json`, `flights.json` | Les carnets de Liv et d'Arnaud (format en section 5) |
 | `album.json` | Photos, vidéos et musique des récaps, communs aux deux carnets |
+| `a-venir.json` | Les vols réservés, pas encore pris, communs aux deux carnets (section 5). Créé au premier vol à venir |
 | `photos/` | Photos des vols et des avions ; `photos/album/` : photos des récaps |
 | `videos/`, `music/` | Vidéos courtes et musiques des récaps |
 | `traces/` | Trajets réels des vols (Flightradar24 ou FlightAware) |
@@ -169,6 +170,25 @@ Code : `setTravelers()`, `loadTravelers()`, `renderWho()`, `openTravelers()`,
 | `weather` | Météo au décollage et à l'atterrissage : `{ from, to }`, chacun `{ t (°C), wx?, model? }` ou vide si l'heure n'est pas connue. `wx` : `storm`, `snow`, `rain` ou `fog`. `model` : `true` si la valeur vient du modèle et pas de l'aéroport. Se refait avec `node outils/meteo.mjs --ecrire` |
 | `historic` | Texte d'un vol qui a fait date (rare) |
 
+### Les vols à venir (`a-venir.json`)
+
+`{ "schema": 1, "airports": { ... }, "flights": [ ... ] }`. Ces vols ne sont dans aucun
+carnet : ils ne comptent nulle part (chiffres, succès, carte, journal, récap).
+
+- un vol : `{ id, from, to, date, arrivalDate, schedDep, schedArr, airline, flightNumber, cabinClass, coTravelers, notes, who, seats }` ;
+- `who` : les voyageurs qui partent (`["arnaud", "liv"]`) ; `seats` : `{ arnaud: "12A" }` ;
+- `airports` : comme dans un carnet.
+
+Dans le formulaire, un départ dans le futur suffit : le vol va dans « À venir ». Une
+fois l'heure d'arrivée prévue passée (sans heure : le lendemain), le site demande « Vous
+l'avez pris ? ». « Oui » écrit le vol dans le carnet de chaque personne cochée, cherche la
+météo, montre les succès, puis le retire du fichier. « Non » le retire. « Reporté »
+demande une nouvelle date. Sans réponse, il reste « à confirmer ».
+
+Si une écriture échoue au milieu, le vol reste « à confirmer » : répondre de nouveau ne
+crée pas de doublon. Code : section UPCOMING FLIGHTS de `app.js` (`changeUpcoming()`,
+`upState()`, `renderUpcoming()`, `takeUpcoming()`, `formUpcoming()`, `saveUpcoming()`).
+
 ### L'album (`album.json`)
 
 `{ items: [...], music: { liv, arnaud }, ranks: { "2026": { liv, arnaud } } }`
@@ -194,7 +214,8 @@ Toutes les valeurs du récap, en données simples : `frozen` (date), `Y`, `carne
 
 `carnet_config` (dépôt et clé de cet appareil), `carnet_current` (dernier carnet
 ouvert), `carnet_travelers` (copie de `config.json`), `carnet_cache_<id>` (copie
-de chaque carnet pour un affichage immédiat et hors ligne), `carnet_theme`, `carnet_mystery_reveal`,
+de chaque carnet pour un affichage immédiat et hors ligne), `carnet_avenir` (copie de
+`a-venir.json`), `carnet_theme`, `carnet_mystery_reveal`,
 `carnet_mystery_seen`. Rien d'irremplaçable : tout se reconstruit depuis GitHub.
 
 ## 6. Listes de référence écrites dans le code
@@ -303,7 +324,7 @@ DATA FORMAT, GITHUB STORE (lecture et écriture des fichiers, file d'attente
 `queue`, `commitChange`), VIEWS (`showView`, `renderAll`), PASSPORT, STAT POPUPS,
 FLIGHTS TABLE, FLIGHT DETAIL, MAP, JOURNAL, INSOLITE, PROGRESSION (niveaux,
 rang, succès, célébrations), RÉCAP DE L'ANNÉE (récap, album, vidéo, livre),
-ANALYTICS, ADD / EDIT (formulaire), recherche d'aéroports et d'avions,
+ANALYTICS, UPCOMING FLIGHTS (vols à venir), ADD / EDIT (formulaire), recherche d'aéroports et d'avions,
 EXPORT / IMPORT, START.
 
 Principes :
@@ -325,7 +346,7 @@ Le test vérifie que les deux numéros de version sont identiques, que le code s
 lit sans erreur, et que les données respectent leur format (ci-dessous), puis ouvre les deux carnets dans un Chrome caché avec une copie
 des données (les vraies ne sont jamais modifiées) : tous les onglets, le rang,
 l'album, le récap entier, le mode film, la fabrication d'une courte vidéo et
-de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il échoue à la moindre erreur JavaScript.
+de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il saisit aussi un vol à venir, vérifie qu'aucun chiffre ne change, puis le confirme. Il échoue à la moindre erreur JavaScript.
 
 ```bash
 node tests/verifier.mjs
@@ -501,5 +522,8 @@ forcément de compte FlightAware.
   les compteurs (`bookAchievements()`) ; un succès mystère n'y montre que son nom.
   Le site donne deux PDF, les pages et la couverture, aux tailles de CEWE. Sur la couverture, le titre est dans une
   bande blanche sous la photo, jamais sur un visage.
+- 26/12/2026 : vols à venir dans un fichier à part, et non dans les carnets : un vol réservé ne peut
+  donc compter nulle part par erreur, et une page ouverte dans une ancienne version ne l'efface pas.
+  Rien n'est demandé à FlightAware ni à la météo avant la réponse « Oui ».
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

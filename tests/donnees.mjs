@@ -52,20 +52,14 @@ export function verifierDonnees(dir) {
       if (!/^[a-z0-9-]{1,30}$/.test(t?.id || '')) err(w, `identifiant « ${t?.id} » invalide (lettres minuscules, chiffres, tirets)`);
       else if (CARNETS[t.id]) err(w, `identifiant ${t.id} en double`);
       if (typeof t?.name !== 'string' || !t.name.trim()) err(w, 'prénom manquant');
-      if (typeof t?.file !== 'string' || !/^[A-Za-z0-9_.-]+\.json$/.test(t.file) || ['config.json', 'album.json'].includes(t.file)) err(w, `fichier « ${t?.file} » invalide`);
+      if (typeof t?.file !== 'string' || !/^[A-Za-z0-9_.-]+\.json$/.test(t.file) || ['config.json', 'album.json', 'a-venir.json'].includes(t.file)) err(w, `fichier « ${t?.file} » invalide`);
       if (t?.gender != null && !['f', 'm', ''].includes(t.gender)) err(w, `genre « ${t.gender} » : f ou m attendu`);
       if (t?.id && t?.file) CARNETS[t.id] = t.file;
     }
     counts.voyageurs = Object.keys(CARNETS).length;
   }
-  const flightKeys = {};   // carnet -> Set of 'date|from|to'
-  for (const [carnet, file] of Object.entries(CARNETS)) {
-    const d = read(file);
-    if (!d) continue;
-    scanPrivate(file, d);
-    if (d.schema !== 1) err(file, `schema = ${JSON.stringify(d.schema)}, attendu 1`);
-    // Airports
-    const ap = d.airports;
+  // The airports of a file: { code: airport }
+  const checkAirports = (file, ap) => {
     if (!ap || typeof ap !== 'object' || Array.isArray(ap)) err(file, 'airports doit être un objet { code: aéroport }');
     for (const [code, a] of Object.entries(ap || {})) {
       const w = `${file}, aéroport ${code}`;
@@ -78,6 +72,16 @@ export function verifierDonnees(dir) {
       if (a?.tz == null) warn(w, 'fuseau horaire manquant (heures et durées moins précises)');
       if (a?.elev != null && !isNum(a.elev, -500, 15000)) err(w, 'altitude invalide');
     }
+  };
+  const flightKeys = {};   // carnet -> Set of 'date|from|to'
+  for (const [carnet, file] of Object.entries(CARNETS)) {
+    const d = read(file);
+    if (!d) continue;
+    scanPrivate(file, d);
+    if (d.schema !== 1) err(file, `schema = ${JSON.stringify(d.schema)}, attendu 1`);
+    // Airports
+    const ap = d.airports;
+    checkAirports(file, ap);
     const known = code => !!ap?.[code];
     // Flights
     if (!Array.isArray(d.flights)) { err(file, 'flights doit être un tableau'); d.flights = []; }
@@ -93,6 +97,7 @@ export function verifierDonnees(dir) {
       }
       // from === to is allowed: a local flight (circuit, flying club)
       if (!isDate(f?.date)) err(w, `date « ${f?.date} » invalide (AAAA-MM-JJ)`);
+      else if (Date.parse(f.date) > Date.now() + 864e5) warn(w, 'date à venir : ce vol compte déjà, sa place est dans « À venir »');
       if (f?.arrivalDate != null && f.arrivalDate !== '') {
         if (!isDate(f.arrivalDate)) err(w, `date d'arrivée « ${f.arrivalDate} » invalide`);
         else if (isDate(f.date) && (f.arrivalDate < f.date || Date.parse(f.arrivalDate) - Date.parse(f.date) > 2 * 864e5)) err(w, 'date d\'arrivée incohérente avec la date de départ');
@@ -174,6 +179,31 @@ export function verifierDonnees(dir) {
     for (const m of d.milestones || []) {
       if (!isInt(m?.n, 1, 100000)) err(file, `jalon : numéro ${m?.n} invalide`);
       if (!ids.has(m?.id)) err(file, `jalon n° ${m?.n} : le vol ${m?.id} n'existe pas`);
+    }
+  }
+
+  // Upcoming flights: booked, in no logbook yet
+  const next = existsSync(join(dir, 'a-venir.json')) ? read('a-venir.json') : null;
+  if (next) {
+    const KEYS = ['id', 'from', 'to', 'date', 'arrivalDate', 'schedDep', 'schedArr', 'airline', 'flightNumber', 'cabinClass', 'coTravelers', 'notes', 'who', 'seats'], ids = new Set();
+    scanPrivate('a-venir.json', next);
+    if (next.schema !== 1) err('a-venir.json', `schema = ${JSON.stringify(next.schema)}, attendu 1`);
+    checkAirports('a-venir.json', next.airports);
+    if (!Array.isArray(next.flights)) { err('a-venir.json', 'flights doit être un tableau'); next.flights = []; }
+    counts['à venir'] = next.flights.length;
+    for (const f of next.flights) {
+      const w = `a-venir.json, vol ${f?.date || '?'} ${f?.from || '?'}-${f?.to || '?'}`;
+      if (typeof f?.id !== 'string' || !/^[a-z0-9]+$/i.test(f.id)) err(w, 'identifiant manquant ou invalide');
+      else if (ids.has(f.id)) err(w, 'identifiant en double'); else ids.add(f.id);
+      for (const k of Object.keys(f || {})) if (!KEYS.includes(k)) err(w, `champ « ${k} » inconnu`);
+      for (const k of ['from', 'to']) if (!next.airports?.[f?.[k]]) err(w, `aéroport ${f?.[k]} absent de la liste airports`);
+      if (!isDate(f?.date)) err(w, `date « ${f?.date} » invalide (AAAA-MM-JJ)`);
+      if (f?.arrivalDate && (!isDate(f.arrivalDate) || f.arrivalDate < f.date || Date.parse(f.arrivalDate) - Date.parse(f.date) > 2 * 864e5)) err(w, `date d'arrivée « ${f.arrivalDate} » invalide`);
+      for (const k of ['schedDep', 'schedArr']) if (f?.[k] && !TIME.test(f[k])) err(w, `${k} « ${f[k]} » invalide (HH:MM)`);
+      if (!CABINS.includes(f?.cabinClass ?? '')) err(w, `classe « ${f.cabinClass} » inconnue`);
+      if (!Array.isArray(f?.who) || !f.who.length || f.who.some(x => !CARNETS[x])) err(w, 'who doit être une liste de voyageurs connus');
+      for (const [x, v] of Object.entries(f?.seats || {})) if (!f.who?.includes(x) || typeof v !== 'string') err(w, `seats.${x} invalide`);
+      if (isDate(f?.date) && Date.parse(f.date) < Date.now() - 10 * 864e5) warn(w, 'à confirmer depuis plus de 10 jours : pris ou non ?');
     }
   }
 

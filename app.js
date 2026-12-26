@@ -378,12 +378,14 @@ function applyDoc(doc) {
 // The file content: flights sorted by date, plus every airport they use.
 // Airports are saved with the flights so the map, the countries and the
 // durations never depend on a download. The history (routes) is kept as it is.
+// An airport as the data files keep it: its city in English
+const airportDoc = a => ({ name: a.name, city: a.cityEn || a.city, country: a.country, lat: a.lat, lon: a.lon, tz: a.tz || null, ...(Number.isFinite(a.elev) ? { elev: a.elev } : {}) });
 function buildDoc() {
   const sorted = [...flights].sort((a, b) => (a.date + a.departureTime).localeCompare(b.date + b.departureTime));
   const airports = {};
   [...new Set([...sorted, ...routes].flatMap(f => [f.from, f.to]).filter(Boolean))].sort().forEach(c => {
     const a = AIRPORTS[c];
-    if (a) airports[c] = { name: a.name, city: a.cityEn || a.city, country: a.country, lat: a.lat, lon: a.lon, tz: a.tz || null, ...(Number.isFinite(a.elev) ? { elev: a.elev } : {}) };
+    if (a) airports[c] = airportDoc(a);
   });
   const doc = { schema: 1, airports, flights: sorted };
   if (routes.length) {
@@ -562,6 +564,7 @@ async function loadRemote() {
   else applyDoc({ flights: [] });
   dataSha = sha;
   writeCache();
+  refreshUpcoming();
 }
 
 async function putFile(path, b64, message, sha) {
@@ -588,19 +591,23 @@ function copyToOtherCarnet(f, to) {
   if (!people.some(p => norm(p) === norm(CARNETS[from].inOther))) people.unshift(CARNETS[from].inOther);
   // The track file stays with the original flight; the real times and figures are copied
   const copy = { ...f, id: uid(), seat: '', photo: null, coTravelers: people.join(', '), real: f.real ? { ...f.real, track: null } : null };
+  return addToCarnet(to, copy, `ajout du vol ${f.from}-${f.to} du ${formatDate(f.date)} (copié du carnet ${CARNETS[from].of})`);
+}
+// Writes one more flight in a logbook that is not the open one. A flight already there (same day, same airports) stays as it is
+function addToCarnet(to, f, message) {
   return queue(async () => {
     const { doc, sha } = await readDataFile(CARNETS[to].file);
     const d = doc && !Array.isArray(doc) ? doc : { schema: 1, airports: {}, flights: Array.isArray(doc) ? doc : [] };
     d.flights = Array.isArray(d.flights) ? d.flights : [];
     if (d.flights.some(x => x.date === f.date && x.from === f.from && x.to === f.to)) return 'exists';
-    d.flights.push(copy);
+    d.flights.push(f);
     d.flights.sort((a, b) => ((a.date || '') + (a.departureTime || '')).localeCompare((b.date || '') + (b.departureTime || '')));
     d.airports = d.airports && typeof d.airports === 'object' ? d.airports : {};
     [f.from, f.to].forEach(c => {
       const a = AIRPORTS[c];
-      if (a && !d.airports[c]) d.airports[c] = { name: a.name, city: a.city, country: a.country, lat: a.lat, lon: a.lon, tz: a.tz || null };
+      if (a && !d.airports[c]) d.airports[c] = airportDoc(a);
     });
-    await putFile(CARNETS[to].file, utf8ToB64(JSON.stringify(d, null, 2) + '\n'), `${CARNETS[to].label} : ajout du vol ${f.from}-${f.to} du ${formatDate(f.date)} (copié du carnet ${CARNETS[from].of})`, sha);
+    await putFile(CARNETS[to].file, utf8ToB64(JSON.stringify(d, null, 2) + '\n'), `${CARNETS[to].label} : ${message}`, sha);
     try { localStorage.removeItem(CARNETS[to].cache); } catch (e) {}
     otherLogs.delete(to); otherLogsAsked.delete(to);
     return 'added';
@@ -855,8 +862,9 @@ function disconnect() {
   if (!confirm('Supprimer la clé d\'accès et la copie locale de cet appareil ?\n\nLes vols restent enregistrés sur GitHub.')) return;
   try {
     localStorage.removeItem(CFG_KEY); localStorage.removeItem(CARNET_KEY);
-    Object.values(CARNETS).forEach(c => localStorage.removeItem(c.cache)); localStorage.removeItem(TRAVELERS_KEY);
+    Object.values(CARNETS).forEach(c => localStorage.removeItem(c.cache)); localStorage.removeItem(TRAVELERS_KEY); localStorage.removeItem(UP_CACHE);
   } catch (e) {}
+  upcoming = [];
   cfg = null; flights = []; routes = []; dataSha = null;
   photoCache.forEach(u => { if (u.startsWith('blob:')) URL.revokeObjectURL(u); });
   photoCache.clear();
@@ -1108,6 +1116,7 @@ setTimeout(updateNavFade, 0);
 function renderAll() {
   updateCarnetUI();
   if ($('app').hidden) return;
+  renderUpcoming();
   const active = document.querySelector('.view.active')?.id;
   if (active === 'view-passport') renderPassport();
   else if (active === 'view-map') renderMap();
@@ -4441,7 +4450,7 @@ function updatePgPreview() {
   const box = $('pg-preview');
   if (!box || !$('flight-modal').classList.contains('open')) return;
   const from = $('from-code').value, to = $('to-code').value, date = $('flight-date').value;
-  if (!AIRPORTS[from] || !AIRPORTS[to] || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { box.hidden = true; return; }
+  if ($('flight-form').classList.contains('up') || !AIRPORTS[from] || !AIRPORTS[to] || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { box.hidden = true; return; }
   const id = $('flight-id').value;
   const cand = normalizeFlight({
     id: id || 'pg-preview', from, to, date, airline: $('airline').value, flightNumber: $('flight-number').value,
@@ -6647,6 +6656,345 @@ function renderSeatSummary() {
 }
 
 // ═══════════════════════════════════════
+//  UPCOMING FLIGHTS
+// ═══════════════════════════════════════
+// Booked flights, kept apart from the logbooks in a-venir.json (one file for every traveler), so they count nowhere.
+// Once the planned arrival is past, the site asks if the flight was taken. "Yes" puts it in the logbook of each traveler
+// who took it, and removes it from this file. An older version of the site does not know the file and cannot damage it.
+//   { schema: 1, airports, flights: [{ id, from, to, date, arrivalDate, schedDep, schedArr, airline, flightNumber,
+//     cabinClass, coTravelers, notes, who: [traveler ids], seats: { traveler id: seat } }] }
+const UP_FILE = 'a-venir.json', UP_CACHE = 'carnet_avenir';
+let upcoming = [];
+let upEdit = null, upReturn = false, upThenReturn = false;   // the form: the upcoming flight being edited, a return being added, "save, then the return"
+let upMoved = null;   // times moved to "planned" when the date became a future one
+
+function normalizeUpcoming(u) {
+  const f = normalizeFlight(u);
+  if (!f || !f.from || !f.to || !f.date) return null;
+  const who = [...new Set((Array.isArray(u.who) ? u.who : []).map(String))].filter(id => /^[a-z0-9-]{1,30}$/.test(id));
+  const seats = Object.fromEntries(Object.entries(u.seats || {}).map(([id, s]) => [id, String(s || '').trim().toUpperCase().slice(0, 6)]).filter(([id, s]) => who.includes(id) && s));
+  return {
+    id: f.id, from: f.from, to: f.to, date: f.date, arrivalDate: f.arrivalDate, schedDep: f.schedDep, schedArr: f.schedArr,
+    airline: f.airline, flightNumber: f.flightNumber, cabinClass: f.cabinClass, coTravelers: f.coTravelers, notes: f.notes, who, seats
+  };
+}
+function readUpcoming(doc) {
+  addAirports(doc?.airports);
+  upcoming = (Array.isArray(doc?.flights) ? doc.flights : []).map(normalizeUpcoming).filter(Boolean);
+}
+function upcomingDoc(list) {
+  const sorted = [...list].sort((a, b) => (a.date + a.schedDep).localeCompare(b.date + b.schedDep));
+  const codes = [...new Set(sorted.flatMap(u => [u.from, u.to]))].sort().filter(c => AIRPORTS[c]);
+  return { schema: 1, airports: Object.fromEntries(codes.map(c => [c, airportDoc(AIRPORTS[c])])), flights: sorted };
+}
+function cacheUpcoming() { try { localStorage.setItem(UP_CACHE, JSON.stringify(upcomingDoc(upcoming))); } catch (e) {} }
+// Read after the logbook, without holding it back. Without an answer, the copy of this device stays
+function refreshUpcoming() {
+  queue(() => readDataFile(UP_FILE)).then(({ doc }) => { readUpcoming(doc); cacheUpcoming(); renderUpcoming(); }).catch(() => {});
+}
+// Every change starts from the file as it is now: two devices never erase each other's flights
+function changeUpcoming(change, message) {
+  return queue(async () => {
+    for (let tries = 0; ; tries++) {
+      const { doc, sha } = await readDataFile(UP_FILE);
+      const before = upcoming;
+      readUpcoming(doc);
+      const next = change(upcoming);
+      try { await putFile(UP_FILE, utf8ToB64(JSON.stringify(upcomingDoc(next), null, 2) + '\n'), message, sha); }
+      catch (e) {
+        if ((e.status === 409 || e.status === 422) && tries < 2) { await new Promise(r => setTimeout(r, 800)); continue; }
+        upcoming = before;
+        throw e;
+      }
+      upcoming = next;
+      cacheUpcoming();
+      return;
+    }
+  });
+}
+
+const upLabel = u => `${u.from}-${u.to} du ${formatDate(u.date)}`;
+const upMs = (date, time, code) => localToUTCDate(date, time, AIRPORTS[code]?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone).getTime();
+// Planned departure and arrival. Without an arrival time: estimated from the distance. Without any time: the whole day
+function upTimes(u) {
+  const day = 864e5, dep = upMs(u.date, u.schedDep || '00:00', u.from);
+  if (!u.schedArr) return { dep, arr: u.schedDep ? dep + (estFlightMin(getDistance(u.from, u.to) || 0) + 45) * 6e4 : dep + day };
+  const arr = upMs(u.arrivalDate || u.date, u.schedArr, u.to);
+  return { dep, arr: arr <= dep ? arr + day : arr };
+}
+// 'wait' before the departure, 'air' until the planned arrival, then 'ask'
+function upState(u) { const { dep, arr } = upTimes(u), now = Date.now(); return now < dep ? 'wait' : now < arr ? 'air' : 'ask'; }
+function upWhen(u) {
+  const st = upState(u);
+  if (st === 'ask') return 'à confirmer';
+  if (st === 'air' && u.schedDep) return 'en cours';
+  const n = Math.round((Date.parse(u.date + 'T12:00:00Z') - Date.parse(todayISO() + 'T12:00:00Z')) / 864e5);
+  return n <= 0 ? 'aujourd\'hui' : n === 1 ? 'demain' : `dans ${n} jours`;
+}
+// The flights of the open logbook, first departure first
+const myUpcoming = () => upcoming.filter(u => u.who.includes(carnet)).sort((a, b) => upTimes(a).dep - upTimes(b).dep);
+const upHours = u => (u.schedDep || u.schedArr ? `${u.schedDep || '?'} → ${u.schedArr || '?'}` : '');
+// Names of the people on board, seen from one traveler: the other travelers, then the names written by hand
+function upMates(u, id, who = u.who) {
+  const known = [id, ...u.who].filter(x => CARNETS[x]).flatMap(x => [CARNETS[x].inOther, CARNETS[x].label]).map(norm);
+  const others = who.filter(x => x !== id && CARNETS[x]).map(x => CARNETS[x].inOther);
+  return [...others, ...u.coTravelers.split(',').map(p => p.trim()).filter(p => p && !known.includes(norm(p)))];
+}
+
+function upAskHTML(u) {
+  return `<div class="up-ask"><b>${u.who.length > 1 ? 'Vous l\'avez pris ?' : 'Tu l\'as pris ?'}</b>
+    <button type="button" class="btn btn-primary btn-sm" data-up-yes="${esc(u.id)}">Oui</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-up-no="${esc(u.id)}">Non</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-up-move="${esc(u.id)}">Reporté</button></div>`;
+}
+function upCard(u) {
+  const ask = upState(u) === 'ask', mates = upMates(u, carnet);
+  const sub = [upHours(u), mates.length ? `avec ${mates.join(', ')}` : ''].filter(Boolean).join(' · ');
+  return `<article class="up-card${ask ? ' ask' : ''}">
+    <button type="button" class="up-main" data-up="${esc(u.id)}" aria-label="Vol à venir, ${esc(city(u.from))} vers ${esc(city(u.to))}, ${esc(formatDate(u.date))}, ${esc(upWhen(u))}">
+      <span class="fl-date"><b>${esc(u.date.slice(8, 10))}</b><span>${esc(monthShort(u.date))} ${esc(u.date.slice(0, 4))}</span></span>
+      <span class="up-route"><span class="fl-codes">${esc(u.from)}<i aria-hidden="true">✈</i>${esc(u.to)}</span><span class="fl-sub">${esc(city(u.from))} → ${esc(city(u.to))}</span></span>
+      <span class="up-air"><span>${esc(u.airline || 'Compagnie à préciser')}${u.flightNumber ? ` <span class="fl-mono">${esc(u.flightNumber)}</span>` : ''}</span><span class="fl-sub">${esc(sub || 'Heures à préciser')}</span></span>
+      <span class="up-when">${esc(upWhen(u))}</span>
+    </button>${ask ? upAskHTML(u) : ''}</article>`;
+}
+// The Passport shows the flights to confirm and the next one; "Mes vols" shows them all, above the logbook
+function renderUpcoming() {
+  if ($('app').hidden || !CARNETS[carnet]) return;
+  const list = myUpcoming(), ask = list.filter(u => upState(u) === 'ask'), next = list.filter(u => upState(u) !== 'ask');
+  const put = (id, html) => { const el = $(id); if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } el.hidden = !html; };
+  const more = next.length - 1;
+  put('up-passport', list.length ? `${ask.length ? `<h2 class="up-title">À confirmer</h2>${ask.map(upCard).join('')}` : ''}
+    ${next.length ? `<h2 class="up-title">Prochain vol</h2>${upCard(next[0])}` : ''}
+    ${more > 0 ? `<button type="button" class="up-more" onclick="showView('flights')">${more > 1 ? `Voir les ${more} autres vols à venir` : 'Voir l\'autre vol à venir'}</button>` : ''}` : '');
+  put('up-flights', list.length ? `<div class="fl-year-head"><h2>À venir</h2><span>${plural(list.length, 'vol, pas encore compté', 'vols, pas encore comptés')}</span></div>${[...ask, ...next].map(upCard).join('')}` : '');
+  document.querySelector('.nav-tab[data-view="flights"]').classList.toggle('has-ask', ask.length > 0);
+}
+// The countdown and the question follow the clock
+setInterval(renderUpcoming, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderUpcoming(); });
+
+function openUpcomingSheet(id) {
+  const u = upcoming.find(x => x.id === id);
+  if (!u) return;
+  const st = upState(u), seats = Object.entries(u.seats).filter(([x]) => CARNETS[x]);
+  const row = (k, v) => (v ? `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>` : '');
+  showStatPopup(`${u.from} → ${u.to}`, `<p class="up-lead">${esc(city(u.from))} → ${esc(city(u.to))}, <b>${esc(upWhen(u))}</b></p>
+    <dl class="up-dl">
+      ${row('Date', formatDate(u.date) + (u.arrivalDate ? `, arrivée le ${formatDate(u.arrivalDate)}` : ''))}
+      ${row('Heures prévues', upHours(u))}
+      ${row('Vol', [u.airline, u.flightNumber].filter(Boolean).join(' '))}
+      ${row('Classe', CABIN_LABEL[u.cabinClass])}
+      ${row('Distance', formatDist(getDistance(u.from, u.to)))}
+      ${travelerIds().length > 1 ? row('Qui part', u.who.filter(x => CARNETS[x]).map(x => CARNETS[x].label).join(', ')) : ''}
+      ${row('Avec', upMates(u, carnet, []).join(', '))}
+      ${row('Siège', seats.map(([x, s]) => (travelerIds().length > 1 ? `${CARNETS[x].label} : ${s}` : s)).join(', '))}
+      ${row('Notes', u.notes)}
+    </dl>
+    ${st === 'wait' ? `<p class="up-note">Ce vol ne compte pas encore. ${u.who.length > 1 ? 'Le site vous demandera si vous l\'avez pris' : 'Le site te demandera si tu l\'as pris'}, une fois l'heure d'arrivée passée.</p>` : upAskHTML(u)}
+    <div class="detail-actions">
+      <button type="button" class="btn btn-secondary" data-up-edit="${esc(u.id)}">Modifier</button>
+      <button type="button" class="btn btn-secondary" data-up-return="${esc(u.id)}">↩ Ajouter le retour</button>
+      ${st === 'wait' ? `<button type="button" class="btn btn-danger" style="margin-left:auto" data-up-no="${esc(u.id)}">Retirer</button>` : ''}
+    </div>`);
+}
+
+// "Yes": a flight booked for several travelers asks who took it
+function upcomingTaken(id) {
+  const u = upcoming.find(x => x.id === id);
+  if (!u) return;
+  if (u.who.length < 2) { takeUpcoming(id, u.who); return; }
+  showStatPopup('Qui l\'a pris ?', `<p class="up-lead">${esc(city(u.from))} → ${esc(city(u.to))}, ${esc(formatDate(u.date))}</p>
+    <div class="up-who-list" id="up-taken">${upWhoHTML(u.who)}</div>
+    <p class="up-note">Le vol entre dans le carnet de chaque personne cochée, et il compte à partir de maintenant.</p>
+    <div class="detail-actions"><button type="button" class="btn btn-primary" data-up-take="${esc(u.id)}">Ajouter</button></div>`);
+}
+const upWhoHTML = on => travelerIds().map(id => `<label><input type="checkbox" value="${esc(id)}"${on.includes(id) ? ' checked' : ''}> ${esc(CARNETS[id].label)}</label>`).join('');
+const upTicked = boxId => [...document.querySelectorAll(`#${boxId} input:checked`)].map(i => i.value).filter(id => CARNETS[id]);
+
+// The flight as it enters one logbook: planned times only, the real ones come later
+function upcomingFlight(u, id, who) {
+  const distKm = getDistance(u.from, u.to);
+  return normalizeFlight({
+    id: uid(), from: u.from, to: u.to, date: u.date, arrivalDate: u.arrivalDate, schedDep: u.schedDep, schedArr: u.schedArr,
+    airline: u.airline, flightNumber: u.flightNumber, cabinClass: u.cabinClass, seat: u.seats[id] || '',
+    coTravelers: upMates(u, id, who).join(', '), notes: u.notes, distKm, co2kg: calcCO2(distKm, u.cabinClass)
+  });
+}
+// Writes the flight in each logbook, then removes it from the list. If something fails half way, the flight stays
+// "to confirm": answering again adds it only where it is still missing.
+async function takeUpcoming(id, who) {
+  const u = upcoming.find(x => x.id === id);
+  if (!u || saving) return;
+  who = who.filter(x => CARNETS[x]);
+  if (!who.length) { showToast('Coche au moins une personne, ou réponds « Non ».', true); return; }
+  saving = true;
+  const mine = who.includes(carnet), before = mine ? pgEarned(progression()) : null;
+  document.querySelectorAll('[data-up-take],[data-up-yes]').forEach(b => { b.disabled = true; });
+  try {
+    setStatus('busy', 'Recherche de la météo…');
+    const weather = await weatherFor(upcomingFlight(u, who[0], who));
+    const flightFor = x => ({ ...upcomingFlight(u, x, who), ...(weather ? { weather } : {}) });
+    const same = f => f.date === u.date && f.from === u.from && f.to === u.to;
+    if (mine && !flights.some(same)) {
+      const f = flightFor(carnet);
+      if (!(await commitChange(() => { flights.push(f); }, `Ajout du vol ${upLabel(u)}`))) return;
+    }
+    for (const x of who.filter(x => x !== carnet)) {
+      setStatus('busy', `Ajout au carnet ${CARNETS[x].of}…`);
+      await addToCarnet(x, flightFor(x), `ajout du vol ${upLabel(u)}`);
+    }
+    await changeUpcoming(list => list.filter(x => x.id !== id), `Vol pris : ${upLabel(u)}`);
+    setStatus('ok');
+    closeModal('stat-popup-modal');
+    showToast(`✅ Vol ajouté ${who.length > 1 ? 'aux carnets' : 'au carnet'} ${who.map(x => CARNETS[x].of).join(' et ')}.`);
+    pgQuiet = true;
+    try { renderAll(); } finally { pgQuiet = false; }
+    celebrateNew(before);
+  } catch (e) {
+    setStatus('error', e.message);
+    showToast(`Le vol reste « à confirmer ». ${e.message || ''}`, true);
+    renderAll();
+  } finally {
+    saving = false;
+    document.querySelectorAll('[data-up-take],[data-up-yes]').forEach(b => { b.disabled = false; });
+  }
+}
+async function removeUpcoming(id) {
+  const u = upcoming.find(x => x.id === id);
+  if (!u || saving) return;
+  const asked = upState(u) !== 'wait';
+  if (!confirm(`Retirer le vol ${upLabel(u)} ?\n\nIl n'entrera dans aucun carnet.${asked && u.who.length > 1 ? ' Si une seule personne l\'a pris, réponds plutôt « Oui » et décoche les autres.' : ''}`)) return;
+  saving = true;
+  setStatus('busy', 'Enregistrement…');
+  try {
+    await changeUpcoming(list => list.filter(x => x.id !== id), `${asked ? 'Vol non pris' : 'Vol à venir retiré'} : ${upLabel(u)}`);
+    setStatus('ok');
+    closeModal('stat-popup-modal');
+    showToast('Vol retiré. Il n\'a été ajouté à aucun carnet.');
+  } catch (e) { setStatus('error', e.message); showToast(`Non enregistré. ${e.message || ''}`, true); }
+  finally { saving = false; renderUpcoming(); }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-up],[data-up-yes],[data-up-no],[data-up-move],[data-up-edit],[data-up-return],[data-up-take]');
+  if (!b) return;
+  const d = b.dataset, leave = () => closeModal('stat-popup-modal');
+  if (d.up) openUpcomingSheet(d.up);
+  else if (d.upYes) upcomingTaken(d.upYes);
+  else if (d.upTake) takeUpcoming(d.upTake, upTicked('up-taken'));
+  else if (d.upNo) removeUpcoming(d.upNo);
+  else if (d.upMove) { leave(); openUpcomingForm(d.upMove, true); }
+  else if (d.upEdit) { leave(); openUpcomingForm(d.upEdit); }
+  else if (d.upReturn) { leave(); openUpcomingReturn(upcoming.find(x => x.id === d.upReturn)); }
+});
+
+// ─── The form ───
+// The same form as a flight taken. A departure in the future switches it to "upcoming": only what a booking tells is shown.
+function formUpcoming() {
+  if (upEdit) return true;
+  if ($('flight-id').value || pendingTrack) return false;
+  const date = $('flight-date').value, from = $('from-code').value, time = $('sched-dep').value || $('departure-time').value;
+  if (!date) return upReturn;
+  if (time && AIRPORTS[from]?.tz) return upMs(date, time, from) > Date.now();
+  return date > todayISO();
+}
+function updateFormMode() {
+  const form = $('flight-form'), up = formUpcoming(), was = form.classList.contains('up');
+  if (up === was) return;
+  form.classList.toggle('up', up);
+  const move = (a, b) => { if ($(a).value && !$(b).value) { $(b).value = $(a).value; $(a).value = ''; return true; } return false; };
+  const others = document.querySelectorAll('#also-other-list input'), who = document.querySelectorAll('#up-who-list input');
+  if (up) {
+    // What is typed so far follows: the times are planned ones, and the other logbooks ticked are the people leaving
+    upMoved = { dep: move('departure-time', 'sched-dep'), arr: move('arrival-time', 'sched-arr') };
+    others.forEach(o => { if (o.checked) who.forEach(w => { if (w.value === o.value) w.checked = true; }); });
+  } else {
+    if (upMoved?.dep) move('sched-dep', 'departure-time');
+    if (upMoved?.arr) move('sched-arr', 'arrival-time');
+    upMoved = null;
+    others.forEach(o => { o.checked = [...who].some(w => w.value === o.value && w.checked); });
+  }
+  $('modal-title').textContent = upEdit ? 'Modifier le vol à venir' : up ? 'Vol à venir' : form.dataset.title || 'Ajouter un vol';
+  $('up-return-btn').hidden = !!upEdit;
+  schedulePgPreview();
+}
+function fillUpcomingForm(u, back) {
+  const from = back ? u.to : u.from, to = back ? u.from : u.to;
+  $('from-input').value = airportLabel(from); $('from-code').value = from;
+  $('to-input').value = airportLabel(to); $('to-code').value = to;
+  $('airline').value = u.airline; $('cabin-class').value = u.cabinClass; $('co-travelers').value = u.coTravelers;
+  document.querySelectorAll('#up-who-list input').forEach(i => { i.checked = u.who.includes(i.value); });
+}
+function openUpcomingForm(id, moved) {
+  const u = upcoming.find(x => x.id === id);
+  if (!u) return;
+  openModal();
+  upEdit = id;
+  fillUpcomingForm(u, false);
+  $('flight-date').value = moved ? '' : u.date;
+  $('arrival-date').value = moved ? '' : u.arrivalDate || '';
+  $('sched-dep').value = u.schedDep; $('sched-arr').value = u.schedArr;
+  $('flight-number').value = u.flightNumber; $('seat').value = u.seats[carnet] || ''; $('notes').value = u.notes;
+  updateFormMode();
+  if (moved) { setHint('date-hint', `Il était prévu le ${formatDate(u.date)}. Indique la nouvelle date, puis vérifie les heures et le numéro.`); setTimeout(() => $('flight-date').focus(), 50); }
+}
+function openUpcomingReturn(u) {
+  if (!u) return;
+  openModal();
+  upReturn = true;
+  fillUpcomingForm(u, true);
+  $('flight-date').value = ''; $('flight-date').min = u.arrivalDate || u.date;
+  updateFormMode();
+  $('modal-title').textContent = `Vol retour ${u.to} → ${u.from}`;
+  setHint('date-hint', `Aller le ${formatDate(u.date)}. Indique la date du retour.`);
+  setTimeout(() => $('flight-date').focus(), 50);
+}
+async function saveUpcoming(thenReturn) {
+  const id = upEdit;
+  const from = $('from-code').value, to = $('to-code').value;
+  const who = travelerIds().length > 1 ? upTicked('up-who-list') : [carnet];
+  if (!who.length) { showToast('Coche au moins une personne qui part.', true); return; }
+  const old = upcoming.find(x => x.id === id);
+  const seat = $('seat').value.trim();
+  const u = normalizeUpcoming({
+    id: id || uid(), from, to, date: $('flight-date').value, arrivalDate: $('arrival-date').value,
+    schedDep: $('sched-dep').value, schedArr: $('sched-arr').value, airline: $('airline').value,
+    flightNumber: normFlightNumber($('flight-number').value), cabinClass: $('cabin-class').value,
+    coTravelers: $('co-travelers').value, notes: $('notes').value, who, seats: { ...(old?.seats || {}), [carnet]: seat }
+  });
+  if (!u) { showToast('Indique la date du vol.', true); return; }
+  if (u.arrivalDate === u.date) u.arrivalDate = null;
+  if (u.schedDep && u.schedArr) {
+    const dep = upMs(u.date, u.schedDep, from), arr = upMs(u.arrivalDate || u.date, u.schedArr, to);
+    if (arr <= dep && u.arrivalDate) { showToast('L\'arrivée doit être après le départ.', true); return; }
+    if (arr <= dep) u.arrivalDate = addDays(u.date, 1);   // it lands the next day
+    if (upTimes(u).arr - dep > 864e5) { showToast('Plus de 24 heures de vol : vérifie les dates et les heures.', true); return; }
+  }
+  const btn = $('save-btn'), back = $('up-return-btn');
+  saving = true; btn.disabled = back.disabled = true; btn.textContent = 'Enregistrement…';
+  setStatus('busy', 'Enregistrement…');
+  let merged = false;
+  try {
+    await changeUpcoming(list => {
+      // The same flight noted from another logbook: one entry, with everyone
+      const twin = list.find(x => x.id !== u.id && x.date === u.date && x.from === u.from && x.to === u.to);
+      merged = !!twin;
+      const typed = Object.fromEntries(Object.entries(u).filter(([k, v]) => v && !(k === 'cabinClass' && v === 'economy')));   // an empty field erases nothing
+      const next = twin ? { ...twin, ...typed, id: twin.id, who: [...new Set([...twin.who, ...u.who])], seats: { ...twin.seats, ...u.seats } } : u;
+      return [...list.filter(x => x.id !== u.id && x !== twin), next];
+    }, `${id ? 'Vol à venir modifié' : 'Vol à venir'} : ${upLabel(u)}`);
+    setStatus('ok');
+    closeModal('flight-modal');
+    showToast(merged ? '🗓️ Ce vol était déjà dans « À venir » : il est complété.' : id ? '🗓️ Vol à venir modifié.' : '🗓️ Vol à venir enregistré. Il ne compte pas encore.');
+    renderUpcoming();
+    if (thenReturn) openUpcomingReturn(u);
+  } catch (e) {
+    setStatus('error', e.message);
+    showToast(`Non enregistré. ${e.message || ''}`, true);
+  } finally { saving = false; btn.disabled = back.disabled = false; btn.textContent = 'Enregistrer'; }
+}
+
+// ═══════════════════════════════════════
 //  ADD / EDIT
 // ═══════════════════════════════════════
 function airportLabel(code) { return AIRPORTS[code] ? `${code} · ${AIRPORTS[code].city}` : (code || ''); }
@@ -6675,6 +7023,8 @@ function openModal(id) {
   setHint('fn-status', ''); clearTimeout(fnTimer); fnFound = null;
   setHint('bp-status', ''); setHint('fr-status', ''); schedReminder(false);
   pendingTrack = null;
+  upEdit = null; upReturn = false; upThenReturn = false; upMoved = null;
+  $('flight-form').classList.remove('up');
   $('flight-date').removeAttribute('min');
   $('remove-photo').value = '0';
   $('photo-preview').innerHTML = '';
@@ -6684,13 +7034,15 @@ function openModal(id) {
 
   const f = id ? flights.find(x => x.id === id) : null;
   if (id && !f) return;
-  $('modal-title').textContent = f ? 'Modifier le vol' : `Ajouter un vol · ${CARNETS[carnet].label}`;
+  $('modal-title').textContent = $('flight-form').dataset.title = f ? 'Modifier le vol' : `Ajouter un vol · ${CARNETS[carnet].label}`;
   // A new flight can also go to the other logbook (a flight taken together)
   $('also-other-wrap').hidden = !!f;
   $('bp-wrap').hidden = !!f;
   const others = otherCarnets();
   if (!others.length) $('also-other-wrap').hidden = true;
   $('also-other-list').innerHTML = others.map(id => `<label><input type="checkbox" value="${esc(id)}"> ${esc(CARNETS[id].label)}</label>`).join('');
+  $('up-who-wrap').classList.toggle('alone', !others.length);
+  $('up-who-list').innerHTML = upWhoHTML([carnet]);
   $('co-travelers').placeholder = others.length ? `ex. ${others.slice(0, 2).map(id => CARNETS[id].inOther).join(', ')}` : 'ex. Marie, Paul';
   $('flight-id').value = f ? f.id : '';
   if (f) {
@@ -6723,7 +7075,7 @@ function openModal(id) {
   pgPreviewBase = null;
   if ($('pg-preview')) $('pg-preview').hidden = true;
   const form = $('flight-form');
-  if (!form.dataset.pgWired) { ['input', 'change', 'click'].forEach(ev => form.addEventListener(ev, schedulePgPreview)); form.dataset.pgWired = '1'; }
+  if (!form.dataset.pgWired) { ['input', 'change', 'click'].forEach(ev => form.addEventListener(ev, () => { updateFormMode(); schedulePgPreview(); })); form.dataset.pgWired = '1'; }
   schedulePgPreview();
   $('flight-modal').classList.add('open');
 }
@@ -6735,7 +7087,7 @@ function openReturnFlight(id) {
   const f = flights.find(x => x.id === id);
   if (!f) return;
   openModal();
-  $('modal-title').textContent = `Vol retour ${f.to} → ${f.from}`;
+  $('modal-title').textContent = $('flight-form').dataset.title = `Vol retour ${f.to} → ${f.from}`;
   $('from-input').value = airportLabel(f.to); $('from-code').value = f.to;
   $('to-input').value = airportLabel(f.from); $('to-code').value = f.from;
   $('airline').value = f.airline;
@@ -6774,6 +7126,7 @@ const tzPending = new Set();
 // The duration is computed from the local times and the time zone of each airport.
 // Without both time zones nothing is computed: a wrong value is worse than an empty field.
 function recalcDuration() {
+  updateFormMode();   // a date read on a boarding pass does not fire the form's events
   const depDate = $('flight-date').value, depTime = $('departure-time').value;
   const arrDateIn = $('arrival-date').value, arrTime = $('arrival-time').value;
   const from = $('from-code').value, to = $('to-code').value;
@@ -6805,9 +7158,13 @@ function recalcDuration() {
 
 async function saveFlight(e) {
   e.preventDefault();
+  const thenReturn = upThenReturn;
+  upThenReturn = false;
   if (saving) return;
   const from = $('from-code').value, to = $('to-code').value;
   if (!AIRPORTS[from] || !AIRPORTS[to]) { showToast('Choisis les deux aéroports dans la liste proposée.', true); return; }
+  if (formUpcoming()) return saveUpcoming(thenReturn);
+  if ($('flight-date').value > todayISO() && !pendingTrack) { showToast('Cette date n\'est pas encore passée. Pour un vol à venir, supprime ce vol, puis ajoute-le de nouveau.', true); return; }
   const durText = $('duration').value.trim();
   const durationMin = durText ? parseDuration(durText) : null;
   if (durText && !durationMin) { showToast('La durée n\'est pas reconnue. Exemples : 2h 05m, 2:05.', true); return; }
@@ -7890,6 +8247,8 @@ async function exportBackup() {
     await flushAlbumOrder();
     const { doc: albumDoc } = await queue(() => readDataFile(ALBUM_FILE));
     if (albumDoc) repo.file(ALBUM_FILE, JSON.stringify(albumDoc, null, 2) + '\n');
+    const { doc: upDoc } = await queue(() => readDataFile(UP_FILE));
+    if (upDoc) repo.file(UP_FILE, JSON.stringify(upDoc, null, 2) + '\n');
     // Every file of the photos, traces, videos and music folders and of their subfolders (photos/album: the recaps),
     // including files nothing uses any more
     const files = [];
@@ -7925,6 +8284,7 @@ async function exportBackup() {
       '',
       'depot-de-donnees : une copie exacte du dépôt GitHub de données.',
       ...counts,
+      ...(upDoc?.flights?.length ? [`- ${UP_FILE} : ${upDoc.flights.length} vol(s) à venir, pas encore dans un carnet`] : []),
       `- photos : ${nPhotos} photo(s) des vols et des avions`,
       `- traces : ${nTraces} trajet(s) réel(s)`,
       `- album.json, photos/album, videos, music : l'album des récaps, ${nAlbum} photo(s), ${nVideos} vidéo(s), ${nMusic} musique(s)`,
@@ -8213,6 +8573,7 @@ async function init() {
   }
   renderWho();
   pickCarnet();
+  try { readUpcoming(JSON.parse(localStorage.getItem(UP_CACHE) || 'null')); } catch (e) {}
   const askWho = !hashCarnet() && !storedCarnet() && travelerIds().length > 1;   // a new device: which logbook?
   const home = location.hash === '#accueil';   // the home page's own address, also for a connected device
   showApp();
