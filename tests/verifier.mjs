@@ -5,7 +5,7 @@
 // checks that the film goes on by itself and that the site can make the recap's MP4 video and PDF book, and fails on the smallest JavaScript error.
 // Needs Node 22 or later and Google Chrome. No package to install.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,6 +73,8 @@ const copy = join(tmp, 'data');
 // The travelers of the data folder (config.json), and their files
 const TRAVELERS = existsSync(join(DATA, 'config.json')) ? JSON.parse(readFileSync(join(DATA, 'config.json'), 'utf8')).travelers || [] : [];
 for (const f of ['config.json', 'album.json', 'a-venir.json', ...TRAVELERS.map(t => t.file)]) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
+// The list of the flights to complete with FlightAware, empty: the test adds one. Nothing is asked to FlightAware from here
+writeFileSync(join(copy, 'recherches.json'), JSON.stringify({ schema: 1, flights: [] }, null, 2) + '\n');
 const server = spawn('python3', ['-I', join(SITE, 'tests', 'fake_github.py'), SITE, copy, String(PORT)], { stdio: 'ignore' });
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${join(tmp, 'chrome')}`,
   '--no-first-run', '--no-default-browser-check',
@@ -206,6 +208,9 @@ try {
           check(document.querySelector('#up-passport [data-up-yes="' + u.id + '"]'), 'la question « Tu l\\'as pris ? » manque');
           await takeUpcoming(u.id, u.who); pgcClose();
           check(flights.length === n + 1 && !upcoming.some(x => x.id === u.id) && (await file(dataFile())) !== book, '« Oui » n\\'ajoute pas le vol au carnet');
+          clearTimeout(searchTimer);
+          const s = JSON.parse(await file('recherches.json')).flights.find(x => x.id === u.id), f = flights.find(x => x.id === s?.in[carnet]);
+          check(f && f.date === s.date, '« Oui » ne demande pas la recherche FlightAware'); check(f && /Recherche en cours/.test(searchHTML(f)), 'la fiche ne montre pas la recherche FlightAware');
         }
         weatherFor = realWeather;
         return bad;

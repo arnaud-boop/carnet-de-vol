@@ -599,7 +599,8 @@ function addToCarnet(to, f, message) {
     const { doc, sha } = await readDataFile(CARNETS[to].file);
     const d = doc && !Array.isArray(doc) ? doc : { schema: 1, airports: {}, flights: Array.isArray(doc) ? doc : [] };
     d.flights = Array.isArray(d.flights) ? d.flights : [];
-    if (d.flights.some(x => x.date === f.date && x.from === f.from && x.to === f.to)) return 'exists';
+    const there = d.flights.find(x => x.date === f.date && x.from === f.from && x.to === f.to);
+    if (there) { f.id = there.id; return 'exists'; }   // the caller knows which flight of that logbook it is
     d.flights.push(f);
     d.flights.sort((a, b) => ((a.date || '') + (a.departureTime || '')).localeCompare((b.date || '') + (b.departureTime || '')));
     d.airports = d.airports && typeof d.airports === 'object' ? d.airports : {};
@@ -864,7 +865,7 @@ function disconnect() {
     localStorage.removeItem(CFG_KEY); localStorage.removeItem(CARNET_KEY);
     Object.values(CARNETS).forEach(c => localStorage.removeItem(c.cache)); localStorage.removeItem(TRAVELERS_KEY); localStorage.removeItem(UP_CACHE);
   } catch (e) {}
-  upcoming = [];
+  upcoming = []; searches = null; clearTimeout(searchTimer);
   cfg = null; flights = []; routes = []; dataSha = null;
   photoCache.forEach(u => { if (u.startsWith('blob:')) URL.revokeObjectURL(u); });
   photoCache.clear();
@@ -1883,6 +1884,7 @@ async function flightSheet(f) {
 
     ${f.notes ? `<div class="detail-notes">📝 ${esc(f.notes)}</div>` : ''}
 
+    ${searchHTML(f)}
     ${planVsRealHTML(f)}
     ${groundHTML(f)}
     ${weatherHTML(f)}
@@ -6691,6 +6693,7 @@ function cacheUpcoming() { try { localStorage.setItem(UP_CACHE, JSON.stringify(u
 // Read after the logbook, without holding it back. Without an answer, the copy of this device stays
 function refreshUpcoming() {
   queue(() => readDataFile(UP_FILE)).then(({ doc }) => { readUpcoming(doc); cacheUpcoming(); renderUpcoming(); }).catch(() => {});
+  readSearches().then(renderUpcoming, () => {});
 }
 // Every change starts from the file as it is now: two devices never erase each other's flights
 function changeUpcoming(change, message) {
@@ -6745,7 +6748,7 @@ function upAskHTML(u) {
   return `<div class="up-ask"><b>${u.who.length > 1 ? 'Vous l\'avez pris ?' : 'Tu l\'as pris ?'}</b>
     <button type="button" class="btn btn-primary btn-sm" data-up-yes="${esc(u.id)}">Oui</button>
     <button type="button" class="btn btn-secondary btn-sm" data-up-no="${esc(u.id)}">Non</button>
-    <button type="button" class="btn btn-secondary btn-sm" data-up-move="${esc(u.id)}">Reporté</button></div>`;
+    <button type="button" class="btn btn-secondary btn-sm" data-up-move="${esc(u.id)}">Reporté</button>${upAskNote(u)}</div>`;
 }
 function upCard(u) {
   const ask = upState(u) === 'ask', mates = upMates(u, carnet);
@@ -6836,18 +6839,24 @@ async function takeUpcoming(id, who) {
     const weather = await weatherFor(upcomingFlight(u, who[0], who));
     const flightFor = x => ({ ...upcomingFlight(u, x, who), ...(weather ? { weather } : {}) });
     const same = f => f.date === u.date && f.from === u.from && f.to === u.to;
-    if (mine && !flights.some(same)) {
-      const f = flightFor(carnet);
-      if (!(await commitChange(() => { flights.push(f); }, `Ajout du vol ${upLabel(u)}`))) return;
+    const ids = {};   // the flight in each logbook, for the search
+    if (mine) {
+      const f = flights.find(same) || flightFor(carnet);
+      if (!flights.includes(f) && !(await commitChange(() => { flights.push(f); }, `Ajout du vol ${upLabel(u)}`))) return;
+      ids[carnet] = f.id;
     }
     for (const x of who.filter(x => x !== carnet)) {
+      const f = flightFor(x);
       setStatus('busy', `Ajout au carnet ${CARNETS[x].of}…`);
-      await addToCarnet(x, flightFor(x), `ajout du vol ${upLabel(u)}`);
+      await addToCarnet(x, f, `ajout du vol ${upLabel(u)}`);
+      ids[x] = f.id;
     }
+    const asked = await addSearch(u, ids);
     await changeUpcoming(list => list.filter(x => x.id !== id), `Vol pris : ${upLabel(u)}`);
     setStatus('ok');
     closeModal('stat-popup-modal');
-    showToast(`✅ Vol ajouté ${who.length > 1 ? 'aux carnets' : 'au carnet'} ${who.map(x => CARNETS[x].of).join(' et ')}.`);
+    showToast(`✅ Vol ajouté ${who.length > 1 ? 'aux carnets' : 'au carnet'} ${who.map(x => CARNETS[x].of).join(' et ')}.${asked ? ' FlightAware le complète dans quelques minutes.' : ''}`);
+    if (asked) watchSearch(u.id);
     pgQuiet = true;
     try { renderAll(); } finally { pgQuiet = false; }
     celebrateNew(before);
@@ -6887,6 +6896,81 @@ document.addEventListener('click', e => {
   else if (d.upEdit) { leave(); openUpcomingForm(d.upEdit); }
   else if (d.upReturn) { leave(); openUpcomingReturn(upcoming.find(x => x.id === d.upReturn)); }
 });
+
+// ─── FlightAware, after a "yes" ───
+// recherches.json lists the flights to complete. The site adds one at each "yes"; a program of the data repository (outils/apres_vol.py,
+// started by GitHub) asks FlightAware, fills the logbooks and writes here what it found. Without this file nothing is asked and nothing is shown.
+//   { schema: 1, flights: [{ id, date, from, to, flightNumber, asked, in: { traveler id: flight id }, then written by the program:
+//     state (wait, part, done, end), last, tries, until (last morning), missing, note, diffs }] }
+const SEARCH_FILE = 'recherches.json', SEARCH_DAYS = 9;   // FlightAware gives the last 10 days only
+const SEARCH_PARTS = { horaire: 'les heures prévues', avion: 'l\'avion', heures: 'les heures réelles', 'porte-depart': 'le départ de la porte', 'porte-arrivee': 'l\'arrivée à la porte', trajet: 'le trajet entier' };
+let searches = null, searchTimer = null;
+async function readSearches() {
+  const { doc, sha } = await queue(() => readDataFile(SEARCH_FILE));
+  searches = Array.isArray(doc?.flights) ? doc.flights.filter(s => s && typeof s === 'object') : null;
+  return { doc, sha };
+}
+const searchEnd = u => addDays(u.date, SEARCH_DAYS);
+// Under the question: until when a "yes" is useful to FlightAware, and what it needs to find the flight
+function upAskNote(u) {
+  if (!searches || todayISO() > searchEnd(u)) return '';
+  const lacks = [!u.flightNumber && 'le numéro du vol', !u.schedDep && 'l\'heure de départ prévue'].filter(Boolean).join(' et ');
+  return `<span class="up-ask-note">${lacks ? `Pour le retrouver chez FlightAware, il manque ${lacks}. <button type="button" class="up-more" data-up-edit="${esc(u.id)}">Compléter le vol</button><br>` : ''}Réponds au plus tard le ${esc(formatDate(searchEnd(u)))} : ensuite, FlightAware n'a plus ses heures réelles.</span>`;
+}
+// Adds the flight to the list, which starts the program. Asking again for the same flight replaces its line
+async function addSearch(u, ids) {
+  if (!searches || todayISO() > searchEnd(u)) return false;
+  for (let tries = 0; ; tries++) {
+    const { doc, sha } = await readSearches();
+    if (!searches) return false;
+    const line = { id: u.id, date: u.date, from: u.from, to: u.to, flightNumber: u.flightNumber, asked: new Date().toISOString().slice(0, 19) + 'Z', in: ids };
+    const next = { ...doc, flights: [...searches.filter(s => s.id !== u.id), line] };
+    try { await queue(() => putFile(SEARCH_FILE, utf8ToB64(JSON.stringify(next, null, 2) + '\n'), `À compléter : ${upLabel(u)}`, sha)); }
+    catch (e) {
+      if ((e.status === 409 || e.status === 422) && tries < 2) { await new Promise(r => setTimeout(r, 800)); continue; }
+      throw e;
+    }
+    searches = next.flights;
+    return true;
+  }
+}
+// The program needs two or three minutes: while the page is open, the site looks for its answer, and never under a form being filled
+function watchSearch(id, left = 16) {
+  clearTimeout(searchTimer);
+  if (!left) return;
+  searchTimer = setTimeout(async () => {
+    if (document.visibilityState !== 'visible' || saving || document.querySelector('.modal-overlay.open')) { watchSearch(id, left); return; }
+    try { await readSearches(); } catch (e) {}
+    const s = searches?.find(x => x.id === id);
+    if (!s) return;
+    if (!s.last && !s.note) { watchSearch(id, left - 1); return; }
+    const before = pgEarned(progression()), n = flights.length;
+    pgQuiet = true;
+    try { if (!(await reloadData(true))) return; } finally { pgQuiet = false; }
+    if (['done', 'part'].includes(s.state)) showToast(`🛰️ FlightAware a complété le vol ${s.from}-${s.to}.`);
+    else showToast(`FlightAware n'a pas encore le vol ${s.from}-${s.to}. L'explication est dans sa fiche.`);
+    if (flights.length === n) celebrateNew(before);
+  }, 20000);
+}
+function searchHTML(f) {
+  const s = searches?.find(x => x.in?.[carnet] === f.id);
+  if (!s) return '';
+  const parts = (s.missing || []).map(k => SEARCH_PARTS[k]).filter(Boolean), why = s.note ? ` (${s.note})` : '';
+  const until = s.until ? ` jusqu'au ${formatDate(s.until)}` : '';
+  const check = /numéro|connaît pas|plusieurs/.test(s.note || '') ? ' Vérifie aussi le numéro et la date du vol, avec « Modifier ».' : '';
+  const text = !s.last ? (s.note ? `${s.note}. Nouvel essai demain matin.` : 'Recherche en cours. Les heures réelles, l\'avion et le trajet arrivent dans quelques minutes.')
+    : s.state === 'wait' ? `Pas encore complété${why}. Nouvel essai chaque matin${until}.${check}`
+      : s.state === 'part' ? `Il manque encore : ${parts.join(', ')}. Nouvel essai demain matin.`
+        : s.state === 'end' ? (parts.length && !(s.missing || []).includes('heures') ? `FlightAware n'a pas : ${parts.join(', ')}.` : `Vol non complété${why}.`) : '';
+  // A difference corrected since in the sheet ("carnet 18:00" while the flight now says 18:40) is no longer one
+  const diffs = (Array.isArray(s.diffs) ? s.diffs : []).map(String).filter(d => { const m = d.match(/: carnet ([^,]+),/); return !m || Object.values(f).some(v => String(v).replace(/\s/g, '') === m[1].replace(/\s/g, '')); });
+  if (!text && !diffs.length) return '';
+  return `<div style="margin-top:20px">
+      <div class="section-label">🛰️ FlightAware</div>
+      ${text ? `<p class="fa-text">${esc(text)}</p>` : ''}
+      ${diffs.length ? `<p class="fa-text">Différences avec ta fiche, qui reste comme tu l'as écrite :</p><ul class="fa-diffs">${diffs.map(d => `<li>${esc(d)}</li>`).join('')}</ul>${diffs.some(d => /prévue? :/.test(d)) ? '<p class="fa-text">Si la compagnie a changé l\'horaire après la réservation, mets le nouveau avec « Modifier » : le retard se compte à partir de lui.</p>' : ''}` : ''}
+    </div>`;
+}
 
 // ─── The form ───
 // The same form as a flight taken. A departure in the future switches it to "upcoming": only what a booking tells is shown.
@@ -7717,7 +7801,7 @@ function planVsRealHTML(f) {
       <div class="section-label">🕒 Prévu et réel</div>
       <table class="pr-table"><thead><tr><th></th><th>Prévu</th><th>Réel</th><th>Écart</th></tr></thead>
         <tbody>${rows.map(c => `<tr>${c.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table>
-      <div class="pr-legend">Heures locales de chaque aéroport. Réel : d'après ${r?.source ? 'les données de ' + r.source : 'le trajet Flightradar24'}${r?.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte : l'écart se mesure à la porte quand le trajet va jusqu'à elle, sinon à l'atterrissage.</div>
+      <div class="pr-legend">Heures locales de chaque aéroport.${!r ? '' : ` Réel : d'après ${r.source ? 'les données de ' + r.source : 'le trajet Flightradar24'}${r.fr24 ? ` (<a href="https://www.flightradar24.com/data/playback/${esc(r.fr24)}" target="_blank" rel="noopener" style="color:var(--accent2)">voir la page du vol</a>)` : ''}. L'arrivée prévue correspond à la porte : l'écart se mesure à la porte quand le trajet va jusqu'à elle, sinon à l'atterrissage.`}</div>
     </div>`;
 }
 function groundHTML(f) {
@@ -8249,6 +8333,8 @@ async function exportBackup() {
     if (albumDoc) repo.file(ALBUM_FILE, JSON.stringify(albumDoc, null, 2) + '\n');
     const { doc: upDoc } = await queue(() => readDataFile(UP_FILE));
     if (upDoc) repo.file(UP_FILE, JSON.stringify(upDoc, null, 2) + '\n');
+    const { doc: searchDoc } = await readSearches();
+    if (searchDoc) repo.file(SEARCH_FILE, JSON.stringify(searchDoc, null, 2) + '\n');
     // Every file of the photos, traces, videos and music folders and of their subfolders (photos/album: the recaps),
     // including files nothing uses any more
     const files = [];
@@ -8261,7 +8347,7 @@ async function exportBackup() {
         else if (x.type === 'dir') await listDir(x.path);
       }
     };
-    for (const dir of ['photos', 'traces', 'videos', 'music', 'recaps']) await listDir(dir);
+    for (const dir of ['photos', 'traces', 'videos', 'music', 'recaps', 'flightaware']) await listDir(dir);
     for (let i = 0; i < files.length; i++) {
       setStatus('busy', `Sauvegarde : fichier ${i + 1} sur ${files.length}…`);
       const r = await ghFetch(ghUrl(files[i].path) + refQuery(), {}, true);
@@ -8287,6 +8373,7 @@ async function exportBackup() {
       ...(upDoc?.flights?.length ? [`- ${UP_FILE} : ${upDoc.flights.length} vol(s) à venir, pas encore dans un carnet`] : []),
       `- photos : ${nPhotos} photo(s) des vols et des avions`,
       `- traces : ${nTraces} trajet(s) réel(s)`,
+      ...(nOf(/^flightaware\//) ? [`- flightaware : ${nOf(/^flightaware\/brut\//)} réponse(s) de FlightAware, gardées telles quelles`] : []),
       `- album.json, photos/album, videos, music : l'album des récaps, ${nAlbum} photo(s), ${nVideos} vidéo(s), ${nMusic} musique(s)`,
       `- recaps : ${nRecaps} récap(s) figé(s) le 15 janvier de l'année suivante`,
       '',

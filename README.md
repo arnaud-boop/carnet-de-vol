@@ -60,7 +60,8 @@ de ce que le site a deja enregistre.
 
 Un vol reserve va dans `a-venir.json` (depot de donnees), hors des carnets : il ne
 compte nulle part. Une fois l'heure d'arrivee passee, le site demande s'il a ete pris,
-et « Oui » l'ajoute aux carnets.
+et « Oui » l'ajoute aux carnets. Un programme du depot de donnees (`outils/apres_vol.py`,
+lance par GitHub) demande alors ce vol a FlightAware et complete la fiche.
 
 ## Photos, videos et musique du recap
 

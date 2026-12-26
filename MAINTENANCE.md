@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 26/12/2026 (version du site 2026-12-26.1).
+Dernière mise à jour : 26/12/2026 (version du site 2026-12-26.2).
 
 ---
 
@@ -49,6 +49,10 @@ Rien à faire pour :
     photos viennent encore de l'album ;
   - les « années de suite », les décennies, les dates estimées des rangs et
     « Et en 2027 ? » avancent avec la date du jour ;
+- **les données réelles des nouveaux vols** : après chaque « Oui » à « Vous l'avez pris ? »,
+  GitHub lance `outils/apres_vol.py` (dépôt de données), qui demande le vol à FlightAware
+  et complète les carnets, puis réessaie chaque matin à 7 h 23 s'il manque quelque chose
+  (section 5, « Les recherches FlightAware ») ;
 - la mise à jour des téléphones : à chaque visite, la page compare sa version à
   `version.txt` et se recharge si une nouvelle version existe.
 
@@ -101,6 +105,9 @@ Rien à faire pour :
 | `arnaud.json`, `flights.json` | Les carnets de Liv et d'Arnaud (format en section 5) |
 | `album.json` | Photos, vidéos et musique des récaps, communs aux deux carnets |
 | `a-venir.json` | Les vols réservés, pas encore pris, communs aux deux carnets (section 5). Créé au premier vol à venir |
+| `recherches.json` | Les vols à compléter avec FlightAware, et ce qui a été trouvé (section 5) |
+| `flightaware/` | Réponses de FlightAware gardées telles quelles (`brut/`) et dépense estimée de chaque demande (`depenses.csv`) |
+| `.github/workflows/vols.yml` | Le lancement automatique de `outils/apres_vol.py` par GitHub |
 | `photos/` | Photos des vols et des avions ; `photos/album/` : photos des récaps |
 | `videos/`, `music/` | Vidéos courtes et musiques des récaps |
 | `traces/` | Trajets réels des vols (Flightradar24 ou FlightAware) |
@@ -189,6 +196,33 @@ Si une écriture échoue au milieu, le vol reste « à confirmer » : répondre 
 crée pas de doublon. Code : section UPCOMING FLIGHTS de `app.js` (`changeUpcoming()`,
 `upState()`, `renderUpcoming()`, `takeUpcoming()`, `formUpcoming()`, `saveUpcoming()`).
 
+### Les recherches FlightAware (`recherches.json`)
+
+`{ "schema": 1, "flights": [ ... ] }`. Le site y ajoute un vol à chaque « Oui » ; sans ce
+fichier, il ne demande rien et n'affiche rien. Un vol ajouté sans passer par « À venir »
+n'est pas cherché.
+
+- écrit par le site : `{ id, date, from, to, flightNumber, asked, in }` ; `in` : le vol dans chaque carnet (`{ arnaud: "…", liv: "…" }`) ;
+- ajouté par le programme : `state` (`wait` pas trouvé, `part` trouvé en partie, `done` complet, `end` arrêté), `last` (dernier essai), `tries`, `until` (dernier matin possible), `missing` (`horaire`, `avion`, `heures`, `porte-depart`, `porte-arrivee`, `trajet`), `note` (la raison), `diffs` (différences avec le carnet).
+
+Règles du programme (`outils/apres_vol.py` et `Finder.gather()` dans `outils/flightaware.py`) :
+
+- FlightAware a souvent plusieurs fiches d'un même vol, l'une avec l'horaire, l'autre avec le
+  trajet ou les heures à la porte. Toutes sont lues et réunies : le numéro sous ses deux
+  formes, l'indicatif radio, l'avion. Si le numéro ne donne rien, l'heure prévue de la
+  réservation retrouve le vol parmi les départs de la compagnie ;
+- ce qui est dans le carnet y reste, dont les heures prévues. Une différence s'affiche dans la fiche ;
+- l'offre Personal ne donne que les 10 derniers jours : un essai par matin au plus, jusqu'au 9e jour
+  après le vol, ou pendant trois matins quand il ne manque que des détails ;
+- dépense : 0.60 $ au plus par lancement, 4.50 $ par mois (5 $ sont offerts) ;
+- avant d'envoyer, le programme lance `tests/donnees.mjs` : s'il trouve une nouvelle erreur, les carnets ne changent pas.
+
+La clé est le secret `FLIGHTAWARE_CLE` du dépôt de données (GitHub : Settings, Secrets and
+variables, Actions). Pour voir un lancement ou le refaire : onglet « Actions », « Vols
+pris », « Run workflow ». En cas d'échec, GitHub envoie un e-mail. Pour tout arrêter :
+« Actions », « Vols pris », menu « … », « Disable workflow », et supprimer `recherches.json`.
+Code du site : `addSearch()`, `watchSearch()`, `searchHTML()`.
+
 ### L'album (`album.json`)
 
 `{ items: [...], music: { liv, arnaud }, ranks: { "2026": { liv, arnaud } } }`
@@ -245,6 +279,7 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | Bibliothèques : MapLibre (carte), Chart.js (graphiques), SheetJS (Excel), JSZip (ZIP), ZXing (cartes d'embarquement), html-to-image, mp4-muxer, jsPDF (vidéo et livre), et les polices | **Copiées dans `lib/`** : le site ne les cherche plus sur Internet | Rien ne casse si leurs serveurs disparaissent | Pour une nouvelle version : remplacer le fichier dans `lib/` et lancer le test |
 | adsbdb.com | Trajet depuis un numéro de vol ; type d'avion depuis l'immatriculation | Saisie manuelle | Un autre service de données de vol, ou rien |
 | flightradar24.com | Trajet réel d'un vol : fichier CSV téléchargé à la main sur la page du vol, puis importé dans le formulaire. Le CSV ne contient pas les heures prévues : le formulaire le rappelle (`schedReminder()`) et donne le lien vers la page du vol, colonnes STD et STA (7 derniers jours sans abonnement) | Heures à saisir à la main, pas de trajet réel sur la carte | Rien d'obligatoire |
+| FlightAware (AeroAPI, offre Personal) | Données réelles des vols confirmés : heures, portes, avion, trajet. Demandées par GitHub Actions, jamais par le site | La fiche dit pourquoi le vol n'est pas complété ; la saisie à la main marche toujours | Un autre service de données de vol : réécrire `outils/flightaware.py` |
 | Planespotters, Wikimedia Commons, Wikidata | Photos d'avions dans la fiche d'un vol | Pas de photo, ou la tienne | Rien d'obligatoire |
 | mesonet.agron.iastate.edu (Iowa State University) | Relevés des aéroports (METAR) : température et temps au décollage et à l'atterrissage (`weather.js`). Gratuit, domaine public, une demande par seconde au plus. Reçoit les codes des aéroports et les heures, rien d'autre | Le modèle d'Open-Meteo prend le relais | Une autre archive de METAR |
 | open-meteo.com | La même chose quand il n'y a pas de relevé, d'après un modèle : gratuit pour un usage privé, sans clé, moins de 10,000 demandes par jour, licence CC BY 4.0 (garder le lien « Weather data by Open-Meteo.com » à côté des données). Reçoit la position des aéroports et les jours, rien d'autre | Les nouveaux vols sans relevé n'ont pas de météo, les anciens la gardent | Rien d'obligatoire |
@@ -346,7 +381,7 @@ Le test vérifie que les deux numéros de version sont identiques, que le code s
 lit sans erreur, et que les données respectent leur format (ci-dessous), puis ouvre les deux carnets dans un Chrome caché avec une copie
 des données (les vraies ne sont jamais modifiées) : tous les onglets, le rang,
 l'album, le récap entier, le mode film, la fabrication d'une courte vidéo et
-de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il saisit aussi un vol à venir, vérifie qu'aucun chiffre ne change, puis le confirme. Il échoue à la moindre erreur JavaScript.
+de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il saisit aussi un vol à venir, vérifie qu'aucun chiffre ne change, puis le confirme. Il vérifie alors que la recherche FlightAware est notée, sans rien demander à FlightAware. Il échoue à la moindre erreur JavaScript.
 
 ```bash
 node tests/verifier.mjs
@@ -446,8 +481,9 @@ prévus, l'immatriculation, les portes et les pistes. Dans l'ordre :
 
 1. Pendant le mois payant de FlightAware : `flightaware.py chercher` garde aussi les
    trajets des vols qui en ont déjà un de Flightradar24.
-2. Faire le programme qui remplit seul les nouveaux vols (offre gratuite, vols des
-   10 derniers jours). Tant qu'il n'existe pas, l'import CSV reste utile.
+2. Fait le 26/12/2026 : `outils/apres_vol.py` remplit seul les vols confirmés dans le site
+   (offre gratuite, vols des 10 derniers jours). Tant qu'il n'a pas rempli 3 vrais vols,
+   l'import CSV reste utile.
 3. Quand 3 nouveaux vols ont été remplis sans aide, retirer du site : le bouton
    « Importer le trajet Flightradar24 (CSV) » et sa lecture (`parseFlightradarCSV`,
    `readFlightradarCSV`, `pendingTrack`), et le rappel des heures prévues
@@ -525,5 +561,8 @@ forcément de compte FlightAware.
 - 26/12/2026 : vols à venir dans un fichier à part, et non dans les carnets : un vol réservé ne peut
   donc compter nulle part par erreur, et une page ouverte dans une ancienne version ne l'efface pas.
   Rien n'est demandé à FlightAware ni à la météo avant la réponse « Oui ».
+- 26/12/2026 : un « Oui » est l'accord pour demander ce vol à FlightAware, et lui seul. Le programme
+  tourne chez GitHub, dans le dépôt privé : la clé n'est ni dans le site ni sur les téléphones. Les
+  réponses brutes sont gardées dans ce dépôt, car l'offre gratuite ne permet pas de les redemander.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

@@ -52,7 +52,7 @@ export function verifierDonnees(dir) {
       if (!/^[a-z0-9-]{1,30}$/.test(t?.id || '')) err(w, `identifiant « ${t?.id} » invalide (lettres minuscules, chiffres, tirets)`);
       else if (CARNETS[t.id]) err(w, `identifiant ${t.id} en double`);
       if (typeof t?.name !== 'string' || !t.name.trim()) err(w, 'prénom manquant');
-      if (typeof t?.file !== 'string' || !/^[A-Za-z0-9_.-]+\.json$/.test(t.file) || ['config.json', 'album.json', 'a-venir.json'].includes(t.file)) err(w, `fichier « ${t?.file} » invalide`);
+      if (typeof t?.file !== 'string' || !/^[A-Za-z0-9_.-]+\.json$/.test(t.file) || ['config.json', 'album.json', 'a-venir.json', 'recherches.json'].includes(t.file)) err(w, `fichier « ${t?.file} » invalide`);
       if (t?.gender != null && !['f', 'm', ''].includes(t.gender)) err(w, `genre « ${t.gender} » : f ou m attendu`);
       if (t?.id && t?.file) CARNETS[t.id] = t.file;
     }
@@ -74,6 +74,7 @@ export function verifierDonnees(dir) {
     }
   };
   const flightKeys = {};   // carnet -> Set of 'date|from|to'
+  const flightIds = {};    // carnet -> Set of flight ids
   for (const [carnet, file] of Object.entries(CARNETS)) {
     const d = read(file);
     if (!d) continue;
@@ -85,7 +86,7 @@ export function verifierDonnees(dir) {
     const known = code => !!ap?.[code];
     // Flights
     if (!Array.isArray(d.flights)) { err(file, 'flights doit être un tableau'); d.flights = []; }
-    const ids = new Set(); flightKeys[carnet] = new Set();
+    const ids = new Set(); flightKeys[carnet] = new Set(); flightIds[carnet] = ids;
     counts[carnet] = d.flights.length;
     for (const [i, f] of d.flights.entries()) {
       const w = `${file}, vol ${f?.date || '?'} ${f?.from || '?'}-${f?.to || '?'}${f?.id ? ` (${f.id})` : ` (n° ${i + 1})`}`;
@@ -204,6 +205,31 @@ export function verifierDonnees(dir) {
       if (!Array.isArray(f?.who) || !f.who.length || f.who.some(x => !CARNETS[x])) err(w, 'who doit être une liste de voyageurs connus');
       for (const [x, v] of Object.entries(f?.seats || {})) if (!f.who?.includes(x) || typeof v !== 'string') err(w, `seats.${x} invalide`);
       if (isDate(f?.date) && Date.parse(f.date) < Date.now() - 10 * 864e5) warn(w, 'à confirmer depuis plus de 10 jours : pris ou non ?');
+    }
+  }
+
+  // Flights to complete with FlightAware: added by the site at each "yes", then followed by outils/apres_vol.py
+  const todo = existsSync(join(dir, 'recherches.json')) ? read('recherches.json') : null;
+  if (todo) {
+    const KEYS = ['id', 'date', 'from', 'to', 'flightNumber', 'asked', 'in', 'state', 'last', 'tries', 'until', 'missing', 'note', 'diffs'], ids = new Set();
+    const PARTS = ['horaire', 'avion', 'heures', 'porte-depart', 'porte-arrivee', 'trajet'], texts = v => Array.isArray(v) && v.every(x => typeof x === 'string');
+    scanPrivate('recherches.json', todo);
+    if (todo.schema !== 1) err('recherches.json', `schema = ${JSON.stringify(todo.schema)}, attendu 1`);
+    if (!Array.isArray(todo.flights)) { err('recherches.json', 'flights doit être un tableau'); todo.flights = []; }
+    counts['à compléter'] = todo.flights.filter(s => !['done', 'end'].includes(s?.state)).length;
+    for (const s of todo.flights) {
+      const w = `recherches.json, vol ${s?.date || '?'} ${s?.from || '?'}-${s?.to || '?'}`;
+      if (typeof s?.id !== 'string' || !/^[a-z0-9]+$/i.test(s.id)) err(w, 'identifiant manquant ou invalide');
+      else if (ids.has(s.id)) err(w, 'identifiant en double'); else ids.add(s.id);
+      for (const k of Object.keys(s || {})) if (!KEYS.includes(k)) err(w, `champ « ${k} » inconnu`);
+      for (const k of ['from', 'to']) if (!CODE.test(s?.[k] || '')) err(w, `${k} « ${s?.[k]} » n'est pas un code d'aéroport`);
+      if (!isDate(s?.date) || s?.until != null && !isDate(s.until)) err(w, 'date invalide (AAAA-MM-JJ)');
+      for (const k of ['asked', 'last']) if (s?.[k] != null && isNaN(Date.parse(s[k]))) err(w, `${k} n'est pas une heure`);
+      if (s?.state != null && !['wait', 'part', 'done', 'end'].includes(s.state)) err(w, `state « ${s.state} » inconnu`);
+      if (s?.missing != null && (!texts(s.missing) || s.missing.some(k => !PARTS.includes(k))) || s?.diffs != null && !texts(s.diffs) || s?.note != null && typeof s.note !== 'string') err(w, 'missing, diffs ou note invalide');
+      const where = Object.entries(s?.in || {});
+      if (!where.length || where.some(([c, id]) => !CARNETS[c] || typeof id !== 'string')) err(w, 'in doit donner le vol de chaque voyageur : { voyageur: identifiant }');
+      else if (!['done', 'end'].includes(s.state) && !where.some(([c, id]) => flightIds[c]?.has(id))) warn(w, 'vol absent des carnets : la recherche s\'arrêtera au prochain essai');
     }
   }
 
