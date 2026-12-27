@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 26/12/2026 (version du site 2026-12-26.2).
+Dernière mise à jour : 27/12/2026 (version du site 2026-12-27.1).
 
 ---
 
