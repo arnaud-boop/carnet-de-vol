@@ -18,7 +18,7 @@ function planBox(places, all) {
   const reach = Math.max(3, 3 * far[(far.length - 1) >> 1], far[0]), kept = places.filter(p => all || planKm(p, c) <= reach);
   const lat = kept.map(p => p[0]), lon = kept.map(p => p[1]), y = (Math.min(...lat) + Math.max(...lat)) / 2, x = (Math.min(...lon) + Math.max(...lon)) / 2;
   const tall = (Math.max(...lat) - Math.min(...lat)) * 111.32, wide = (Math.max(...lon) - Math.min(...lon)) * 111.32 * Math.cos(y * Math.PI / 180);
-  const km = 2.3 * Math.max(tall, wide, 0.9), dy = km / 2 / 111.32, dx = dy / Math.cos(y * Math.PI / 180);
+  const km = 2.5 * Math.max(tall, wide, 0.9), dy = km / 2 / 111.32, dx = dy / Math.cos(y * Math.PI / 180);
   return { box: [y - dy, x - dx, y + dy, x + dx].map(v => +v.toFixed(4)), km, kept };
 }
 const planLevel = km => PLAN_STREETS.findIndex(([most]) => km <= most);

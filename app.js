@@ -23,7 +23,8 @@ let CARNETS = {};
 let PEOPLE = [];
 let travelersDoc = null;   // config.json as read
 const TRAVELERS_KEY = 'carnet_travelers';   // copy of config.json on this device, for an immediate and offline start
-const ofName = n => (/^[aeiouyàâäéèêëîïôöùûüœh]/i.test(n) ? `d'${n}` : `de ${n}`);
+// « de Lisbonne », « d'Évora », « du Havre », « des Sables »
+const ofName = n => (/^les? /i.test(n) ? n.replace(/^les /i, 'des ').replace(/^le /i, 'du ') : /^[aeiouyàâäéèêëîïôöùûüœh]/i.test(n) ? `d'${n}` : `de ${n}`);
 function setTravelers(doc) {
   const list = Array.isArray(doc?.travelers) ? doc.travelers.filter(t => t && /^[a-z0-9-]{1,30}$/.test(t.id) && t.name && t.file) : [];
   if (list.length) travelersDoc = doc;
@@ -3241,20 +3242,11 @@ function deleteStop() {
 
 // ─── The two maps of a trip: the flights, then the way on the spot ───
 // Drawn from the country shapes of the site, at the size of their box, so that names and numbers keep a readable size.
-// A place has its name on one of three maps: the plan of the town (TOWN_KM from its center), its surroundings, or the map of the trip.
-// The surroundings hold what would be lost under the mark of the town on the map of the trip: the longer the trip, the further they go
-const TOWN_KM = 10, AROUND_KM = 100;
+// An activity is on a map of its stop: the plan of the town (TOWN_KM from its center) or its surroundings.
+// The map of the trip shows the stops and the way between them
+const TOWN_KM = 10, AROUND_KM = 100, SAME_KM = 3;
 const kmFrom = (s, at) => (s.at ? haversine(...s.at, ...at) : 0), inTown = (s, at) => kmFrom(s, at) <= TOWN_KM;
-const tripReach = new WeakMap();   // sheet → km
-function aroundKm(t) {
-  if (!tripReach.has(t)) {
-    const box = [90, 180, -90, -180];
-    [...[t.from, ...t.stops, ...t.points].filter(x => x?.at).map(x => x.at), ...t.roads.flatMap(r => r.pts)].forEach(([y, x]) => { box[0] = Math.min(box[0], y); box[1] = Math.min(box[1], x); box[2] = Math.max(box[2], y); box[3] = Math.max(box[3], x); });
-    tripReach.set(t, box[0] > box[2] ? TOWN_KM : Math.min(AROUND_KM, Math.max(TOWN_KM, haversine(...box) * 0.12)));
-  }
-  return tripReach.get(t);
-}
-const isAround = (t, s, at) => !inTown(s, at) && kmFrom(s, at) <= aroundKm(t);
+const isAround = (s, at) => !inTown(s, at) && kmFrom(s, at) <= AROUND_KM;
 const inBox = (plan, at) => at[0] >= plan.box[0] && at[0] <= plan.box[2] && at[1] >= plan.box[1] && at[1] <= plan.box[3];
 // Does this plan show the places? The ones too far for it are arrows
 const holdsAll = (plan, places) => !!plan && planBox(places).kept.every(p => inBox(plan, p));
@@ -3271,7 +3263,7 @@ function townMarks(t, s) {
   const all = isTownTrip(t), here = (all ? t.stops : [s]).flatMap(x => stopPlaces(x).filter(p => inTown(x, p.at)));
   return [...here.filter(p => !p.bed), ...(all ? t.points : []), ...here.filter(p => p.bed)].reduce(onePlace, []);
 }
-const aroundMarks = (t, s) => stopPlaces(s).filter(p => isAround(t, s, p.at)).reduce(onePlace, []);
+const aroundMarks = (t, s) => stopPlaces(s).filter(p => isAround(s, p.at)).reduce(onePlace, []);
 // The town alone has no plan when the only thing to show there is the hotel and the surroundings have their own: it goes with them
 const townPlan = (t, s) => { const m = townMarks(t, s); return m.every(p => p.bed) && aroundMarks(t, s).length ? [] : m; };
 // What is still to draw for a stop: { key, places }
@@ -3281,13 +3273,17 @@ function missingPlans(t, s) {
   if (far.length && !(s.around && far.every(p => inBox(s.around, p)))) out.push({ key: 'around', places: [s.at, ...far] });
   return out;
 }
-// The other places of the map of a trip: the ones of the file, then the ones too far from their stop
+// The other places of the map of a trip: the ones of the file, but not where an activity is already on the map of its stop,
+// then the activities too far from their stop to be on it
 function wayPlaces(s) {
-  const out = s.points.map(p => ({ ...p }));
-  s.stops.forEach(x => stopPlaces(x).forEach(p => { if (!inTown(x, p.at) && !isAround(s, x, p.at) && !out.some(o => norm(o.name) === norm(p.name))) out.push({ name: p.name, at: p.at }); }));
+  const own = s.stops.flatMap(x => stopPlaces(x).filter(p => !p.bed).map(p => p.at)), out = s.points.filter(p => !own.some(at => haversine(...at, ...p.at) < SAME_KM)).map(p => ({ ...p }));
+  s.stops.forEach(x => stopPlaces(x).forEach(p => { if (kmFrom(x, p.at) > AROUND_KM && !out.some(o => norm(o.name) === norm(p.name))) out.push({ name: p.name, at: p.at }); }));
   return out;
 }
-const hasRoadMap = s => !!s && !(isTownTrip(s) && townMarks(s, s.stops[0]).length) && (s.roads.length > 0 || [s.from, ...s.stops, ...wayPlaces(s)].filter(x => x?.at).length > 1);
+// The way of the trip: without the roads from a stop to one of its activities, drawn on no map
+const sideRoads = (t, s) => t.roads.filter(r => { const ends = [r.pts[0], r.pts[r.pts.length - 1]]; return aroundMarks(t, s).some(p => [ends, [ends[1], ends[0]]].some(([from, to]) => kmFrom(s, from) < SAME_KM && haversine(...to, ...p.at) < SAME_KM)); });
+const mainRoads = t => { const side = new Set(t.stops.flatMap(s => sideRoads(t, s))); return t.roads.filter(r => !side.has(r)); };
+const hasRoadMap = s => !!s && !(isTownTrip(s) && townMarks(s, s.stops[0]).length) && (mainRoads(s).length > 0 || [s.from, ...s.stops, ...wayPlaces(s)].filter(x => x?.at).length > 1);
 const mercY = lat => Math.log(Math.tan(Math.PI / 4 + lat * D2R / 2)) * R2D;
 const unmerc = (x, y) => [(2 * Math.atan(Math.exp(y * D2R)) - Math.PI / 2) * R2D, x];
 // What each map holds. lines: { pts, cls }, marks: { at, name, kind: stop (with its numbers), city, via, small, spot, bed (a hotel), far (out of the plan) }
@@ -3306,6 +3302,7 @@ function airMapData(t, conn, tracks) {
   });
   return { lines, marks: [...marks.values()], frame };
 }
+const roadLine = r => ({ pts: r.pts, cls: r.by === 'car' ? 'trk' : 'gc' });
 function roadMapData(s) {
   const marks = [];
   s.stops.forEach((x, i) => {
@@ -3315,18 +3312,18 @@ function roadMapData(s) {
   });
   if (s.from?.at && !marks.some(m => m.name === s.from.place)) marks.push({ at: s.from.at, name: s.from.place, kind: 'city' });
   marks.push(...wayPlaces(s).map(p => ({ at: p.at, name: p.name, kind: 'small' })));
-  const lines = s.roads.map(r => ({ pts: r.pts, cls: r.by === 'car' ? 'trk' : 'gc' }));
+  const lines = mainRoads(s).map(roadLine);
   const frame = [...lines.flatMap(l => l.pts), ...marks.map(m => m.at)];
   return { lines, marks, frame, plan: s.plan && frame.every(p => inBox(s.plan, p)) ? s.plan : null };   // a place added outside: the outlines of the countries
 }
 function townMapData(t, s) {
   const places = townMarks(t, s), marks = places.map(p => ({ at: p.at, name: p.name, kind: !inBox(s.plan, p.at) ? 'far' : p.bed ? 'bed' : 'spot' })), near = marks.filter(m => m.kind !== 'far');
-  const lines = isTownTrip(t) ? t.roads.map(r => ({ pts: r.pts, cls: r.by === 'car' ? 'trk' : 'gc' })) : [];
+  const lines = isTownTrip(t) ? t.roads.map(roadLine) : [];
   return { lines, marks, frame: (near.length ? near : [{ at: [(s.plan.box[0] + s.plan.box[2]) / 2, (s.plan.box[1] + s.plan.box[3]) / 2] }]).map(m => m.at), plan: s.plan };
 }
 // The surroundings of a town: the town with its number, as on the map of the trip, or its hotel when nothing else is placed there
 function aroundMapData(t, s) {
-  const bed = townMarks(t, s).find(p => p.bed), home = bed && !townPlan(t, s).length ? { at: bed.at, name: `${s.place} · ${bed.name}`, kind: 'bed' } : { at: s.at, name: s.place, kind: 'stop', nums: [t.stops.indexOf(s) + 1] };
+  const bed = townMarks(t, s).find(p => p.bed), home = bed && !townPlan(t, s).length ? { at: bed.at, name: `${s.place} · ${bed.name}`, kind: 'bed' } : { at: s.at, name: s.place, ...(hasRoadMap(t) ? { kind: 'stop', nums: [t.stops.indexOf(s) + 1] } : { kind: 'city' }) };
   const marks = [home, ...aroundMarks(t, s).map(p => ({ at: p.at, name: p.name, kind: !inBox(s.around, p.at) ? 'far' : p.bed ? 'bed' : 'spot' }))];
   return { lines: [], marks, frame: marks.filter(m => m.kind !== 'far').map(m => m.at), plan: s.around };
 }
@@ -3344,7 +3341,7 @@ function nameW(name, size) {
 }
 function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
   const [x0, x1, y0, y1] = mapBounds(frame), padX = Math.min(58, W * 0.13), padY = 32;
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   worldGeoJSON({});
   // Close places far from any coast or border would stand on an empty page: the map opens until it shows some of them
   let k = 0;
@@ -3352,6 +3349,13 @@ function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
     k = Math.min((W - 2 * padX) / Math.max(x1 - x0, least), (H - 2 * padY) / Math.max(y1 - y0, least));
     const inView = ([x, y]) => Math.abs(x - cx) * k < W / 2 - 12 && Math.abs(y) < 85 && Math.abs(mercY(y) - cy) * k < H / 2 - 12;
     if ((worldFeatures || []).some(c => c.geometry.coordinates.some(([ring]) => ring.filter(inView).length > 2))) break;
+  }
+  // A plan has edges: the map comes a little closer, or moves, to stay inside them, and keeps its places in sight
+  if (plan) {
+    const [so, we, no, ea] = plan.box, lo = mercY(so), hi = mercY(no), fit = (a, b, side, air) => (side - air) / Math.max(b - a, 1e-9);
+    k = Math.max(k, Math.min(Math.max(W / (ea - we), H / (hi - lo)), fit(x0, x1, W, 48), fit(y0, y1, H, 44)));
+    const hold = (c, half, a, b, from, to) => Math.min(from + half - 16 / k, Math.max(to - half + 16 / k, b - a > 2 * half ? Math.min(b - half, Math.max(a + half, c)) : c));
+    cx = hold(cx, W / 2 / k, we, ea, x0, x1); cy = hold(cy, H / 2 / k, lo, hi, y0, y1);
   }
   const X = lon => (lon - cx) * k + W / 2, Y = lat => (cy - mercY(lat)) * k + H / 2;
   const path = pts => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[1]).toFixed(1)} ${Y(p[0]).toFixed(1)}`).join('');
@@ -3381,7 +3385,7 @@ function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
     const near = ['stop', 'small', 'spot'].includes(m.kind) && shown.find(n => n.kind === m.kind && Math.abs(X(n.at[1]) - X(m.at[1])) < (w || (numW(n) + numW(m)) / 2) && Math.abs(Y(n.at[0]) - Y(m.at[0])) < (w || 20));
     if (!near) { shown.push({ ...m }); return; }
     if (m.nums) near.nums = [...near.nums, ...m.nums].sort((x, y) => x - y);
-    near.name += ` · ${m.name}`;
+    near.rows = [...(near.rows || [near.name]), m.name]; near.name += ` · ${m.name}`;
   });
   const items = shown.map(m => { const w = m.kind === 'stop' ? numW(m) : m.kind === 'small' ? 7 : m.kind === 'spot' ? 10 : m.kind === 'bed' ? 12 : 11; return { ...m, x: X(m.at[1]), y: Y(m.at[0]), w, h: m.kind === 'stop' ? 20 : w }; });
   // A place out of the plan: an arrow on the edge, where the way to it leaves the map, or else straight towards it
@@ -3397,12 +3401,14 @@ function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
   });
   const taken = items.filter(m => m.kind !== 'small').map(m => box(m.x, m.y, m.w, m.h));
   const drawn = items.map(m => {
-    const fs = m.kind === 'small' ? 11.5 : plan ? 12.5 : 13.5, tw = nameW(m.name, fs), gap = m.w / 2 + 5, own = box(m.x, m.y, m.w, m.h);
+    const fs = m.kind === 'small' ? 11.5 : plan ? 12.5 : 13.5, gap = m.w / 2 + 5, own = box(m.x, m.y, m.w, m.h);
+    // Places that share a mark have one line each when their names are too long for the map
+    const rows = m.rows && nameW(m.name, fs) > W * 0.75 ? m.rows : [m.name], tw = Math.max(...rows.map(r => nameW(r, fs))), step = fs + 2.5, more = (rows.length - 1) * step;
     if (m.kind === 'small' && taken.some(b => hit(own, b))) return '';
     const spots = [[gap, 4.5, 'start'], [-gap, 4.5, 'end'], [0, m.h / 2 + fs + 2, 'middle'], [0, -m.h / 2 - 6, 'middle'], [gap, 15, 'start'], [-gap, 15, 'end'], [gap, -7, 'start'], [-gap, -7, 'end']].map(([dx, dy, an]) => {
       // Above or under, a long name slides to stay inside the map
-      const x = an === 'middle' ? Math.max(tw / 2 + 5, Math.min(W - tw / 2 - 5, m.x)) : m.x + dx, y = m.y + dy, l = an === 'start' ? x : an === 'end' ? x - tw : x - tw / 2;
-      return { x, y, an, b: [l, y - fs * 0.85, l + tw, y + fs * 0.25] };
+      const x = an === 'middle' ? Math.max(tw / 2 + 5, Math.min(W - tw / 2 - 5, m.x)) : m.x + dx, y = m.y + dy - (an !== 'middle' ? more / 2 : dy < 0 ? more : 0), l = an === 'start' ? x : an === 'end' ? x - tw : x - tw / 2;
+      return { x, y, an, b: [l, y - fs * 0.85, l + tw, y + more + fs * 0.25] };
     }).filter(q => q.b[0] > 4 && q.b[2] < W - 4 && q.b[1] > 4 && q.b[3] < H - 4);
     const free = spots.filter(q => !taken.some(b => hit(q.b, b))).map((q, i) => [hides(q.b) + i * 0.1, q]).sort((a, b) => a[0] - b[0])[0]?.[1];
     if (!free && m.kind === 'small') return '';
@@ -3413,12 +3419,14 @@ function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
       : m.kind === 'far' ? `<path class="far" d="M-7 -6.5L9 0L-7 6.5L-3 0Z" transform="translate(${m.x.toFixed(1)} ${m.y.toFixed(1)}) rotate(${m.turn.toFixed(0)})"/>`
       : m.kind === 'bed' ? `<rect class="ap bed" x="${(m.x - 6).toFixed(1)}" y="${(m.y - 6).toFixed(1)}" width="12" height="12" rx="2.5"/>`
       : `<circle class="ap ${m.kind}" cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="${m.w / 2}"/>`;
-    return dot + (q ? `<text class="name ${m.kind}" x="${q.x.toFixed(1)}" y="${q.y.toFixed(1)}" text-anchor="${q.an}" font-size="${fs}">${esc(m.name)}</text>` : '');
+    return dot + (q ? `<text class="name ${m.kind}" x="${q.x.toFixed(1)}" y="${q.y.toFixed(1)}" text-anchor="${q.an}" font-size="${fs}">${rows.length < 2 ? esc(m.name) : rows.map((r, i) => `<tspan x="${q.x.toFixed(1)}" dy="${i ? step : 0}">${esc(r)}</tspan>`).join('')}</text>` : '');
   }).join('');
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">${land}${lines.map(l => `<path class="${l.cls}" d="${path(l.pts)}"/>`).join('')}${drawn}</svg>`;
 }
 const OSM_LINK = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 const mapFigure = (kind, title, more, stop) => `<figure class="j-map" data-map="${kind}"${stop ? ` data-stop="${esc(stop)}"` : ''}><div class="j-map-box"></div><figcaption><b>${title}</b><span>${more}</span></figcaption></figure>`;
+// How the way was done, under a map with roads
+const roadsText = roads => (!roads.length ? '' : `${[...new Set(roads.map(r => TRIP_BY[r.by][1]))].join(' et ')}, ${roads.every(r => r.by === 'boat') ? 'trajet approximatif' : `par la route la plus probable · ${OSM_LINK}`}`);
 // The plan of a town and the one of its surroundings, and the button that draws them when one is missing
 function planHTML(t, stop, title) {
   const s = planStop(t, stop), figs = [s.plan && townPlan(t, s).length ? mapFigure('plan', title, OSM_LINK, s.id) : '', s.around && aroundMarks(t, s).length ? mapFigure('around', `Autour ${esc(ofName(s.place))}`, OSM_LINK, s.id) : ''].filter(Boolean);
@@ -3427,11 +3435,11 @@ function planHTML(t, stop, title) {
   return `${maps}<p class="j-plan-new">${planning.has(s.id) ? `Le plan ${esc(ofName(s.place))} se dessine…` : `<button type="button" class="j-comment-open" data-plan-new="${esc(t.id)}|${esc(s.id)}">📍 Dessiner le plan ${esc(ofName(s.place))}</button>`}</p>`;
 }
 function tripMapsHTML(t) {
-  const s = t.sheet, by = s && [...new Set(s.roads.map(r => TRIP_BY[r.by][1]))].join(' et ');
+  const s = t.sheet;
   const maps = [
     s && t.flights.some(f => AIRPORTS[f.from] && AIRPORTS[f.to]) ? mapFigure('air', 'Les vols', '') : '',
     isTownTrip(s) ? planHTML(s, s.stops[0], 'Sur place') : '',
-    hasRoadMap(s) ? mapFigure('road', t.flights.length ? 'Sur place' : 'Le trajet', by ? `${by}, ${s.roads.every(r => r.by === 'boat') ? 'trajet approximatif' : `par la route la plus probable · ${OSM_LINK}`}` : s.plan ? OSM_LINK : '') : ''
+    hasRoadMap(s) ? mapFigure('road', t.flights.length ? 'Sur place' : 'Le trajet', roadsText(mainRoads(s)) || (roadMapData(s).plan ? OSM_LINK : '')) : ''
   ].join('');
   return maps ? `<div class="j-maps">${maps}</div>` : '';
 }

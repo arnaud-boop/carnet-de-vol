@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.7).
+Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.8).
 
 ---
 
@@ -227,10 +227,10 @@ Seul l'onglet « Voyages » le lit : aucun chiffre, succès, rang ou récap n'en
   du cadre. Si le service ne répond pas, l'étape est enregistrée et le bouton « Dessiner le plan » reste dans le voyage.
   Un lieu loin des autres devient une flèche au bord, avec sa distance. Un voyage dans une seule ville a son plan en haut,
   les autres sous chaque étape ;
-- `around` d'une étape : le fond de la carte « Autour de », pour les lieux à plus de 10 km de la ville (`TOWN_KM`). Elle existe
-  quand ces lieux seraient cachés par le numéro de la ville sur la carte du trajet : jusqu'à 12 % de la longueur du voyage,
-  100 km au plus (`aroundKm()`). Plus loin, ils sont sur la carte du trajet. Si l'hôtel est le seul lieu en ville, il passe
-  sur cette carte et le plan de la ville n'est pas montré ;
+- `around` d'une étape : le fond de la carte « Autour de », pour les activités à plus de 10 km de la ville (`TOWN_KM`), 100 km au
+  plus (`AROUND_KM`). Si l'hôtel est le seul lieu en ville, il passe sur cette carte et le plan de la ville n'est pas montré ;
+- la carte principale montre les étapes et la route, jamais les activités. Un repère de `points` y disparaît quand une activité
+  est placée à moins de 3 km (`wayPlaces()`), et une route qui va d'une étape à une activité n'est plus dessinée (`sideRoads()`) ;
 - `roads` : le tracé de la route (« encoded polyline »), calculé une fois avec le routeur d'OpenStreetMap, hors du site ;
   `points` : d'autres lieux à montrer sur la carte du trajet, sans activité ;
 - `plan` d'un voyage : le fond (rivières, grandes routes) d'une région sans côte ni frontière, fabriqué une fois avec
