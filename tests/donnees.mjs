@@ -57,7 +57,19 @@ export function verifierDonnees(dir) {
       if (t?.id && t?.file) CARNETS[t.id] = t.file;
     }
     counts.voyageurs = Object.keys(CARNETS).length;
+    if (conf.people != null && !Array.isArray(conf.people)) err('config.json', 'people doit être une liste');
+    for (const [i, p] of (Array.isArray(conf.people) ? conf.people : []).entries()) {
+      const w = `config.json, personne n° ${i + 1}`, names = Object.entries(p || {});
+      if (names.length < 2) err(w, 'il faut son nom dans au moins deux carnets');
+      for (const [id, n] of names) {
+        if (!CARNETS[id]) err(w, `voyageur inconnu : ${id}`);
+        if (typeof n !== 'string' || !n.trim()) err(w, `nom vide pour ${id}`);
+      }
+    }
   }
+  // The names another logbook gives to someone this one names differently (config.json, people)
+  const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  const wrongName = (id, name) => (Array.isArray(conf?.people) ? conf.people : []).find(p => p?.[id] && !sameName(p[id], name) && Object.values(p).some(n => sameName(n, name)))?.[id];
   // The airports of a file: { code: airport }
   const checkAirports = (file, ap) => {
     if (!ap || typeof ap !== 'object' || Array.isArray(ap)) err(file, 'airports doit être un objet { code: aéroport }');
@@ -111,6 +123,7 @@ export function verifierDonnees(dir) {
       if (!CABINS.includes(f?.cabinClass ?? '')) err(w, `classe « ${f.cabinClass} » inconnue`);
       for (const k of ['airline', 'flightNumber', 'registration', 'aircraftType', 'seat', 'coTravelers', 'notes', 'historic'])
         if (f?.[k] != null && typeof f[k] !== 'string') err(w, `${k} doit être du texte`);
+      for (const p of String(f?.coTravelers || '').split(',')) if (wrongName(carnet, p)) warn(w, `« ${p.trim()} » est le nom d'un autre carnet : ici, c'est « ${wrongName(carnet, p)} »`);
       if (f?.photo) fileThere(w, f.photo, 'photos/');
       if (f?.weather != null) {
         const x = f.weather, bad = s => s != null && (!isNum(s.t, -90, 60) || (s.wx != null && !['storm', 'snow', 'rain', 'fog'].includes(s.wx)) || (s.model != null && s.model !== true) || Object.keys(s).some(k => !['t', 'wx', 'model'].includes(k)));

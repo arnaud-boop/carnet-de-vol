@@ -14,11 +14,13 @@ const CARNET_KEY = 'carnet_current'; // logbook last opened on this device
 const GH_API = 'https://api.github.com';
 
 // The travelers: one logbook each, listed in config.json in the data repository (no name is written in the code):
-//   { schema: 1, travelers: [{ id, name, file, gender ('f' or 'm'), aka }] }
+//   { schema: 1, travelers: [{ id, name, file, gender ('f' or 'm'), aka }], people: [{ traveler id: name }] }
 // id: short key (letters, digits, -), used in the address (#id/passeport), the album and the recaps.
 // file: the traveler's logbook file. gender: for the French agreements (Passagère, Voyageuse…).
 // aka: how the others name this person in their companions (e.g. "Papa"); the name by default.
+// people: someone without a logbook, named differently in each one (e.g. { lea: "Maman", thomas: "Anna" }).
 let CARNETS = {};
+let PEOPLE = [];
 let travelersDoc = null;   // config.json as read
 const TRAVELERS_KEY = 'carnet_travelers';   // copy of config.json on this device, for an immediate and offline start
 const ofName = n => (/^[aeiouyàâäéèêëîïôöùûüœh]/i.test(n) ? `d'${n}` : `de ${n}`);
@@ -29,7 +31,13 @@ function setTravelers(doc) {
     label: String(t.name), of: ofName(String(t.name)), file: String(t.file), cache: `carnet_cache_${t.id}`,
     inOther: String(t.aka || t.name), fem: t.gender === 'f'
   }]));
+  PEOPLE = (Array.isArray(doc?.people) ? doc.people : []).map(p => Object.fromEntries(Object.entries(p || {}).filter(([id, n]) => CARNETS[id] && typeof n === 'string' && n.trim())));
   return list.length;
+}
+// The names of companions as one logbook writes them, whatever logbook they were typed in ("Maman" there, "Anna" here), each once
+function namesIn(id, names) {
+  const mine = names.map(n => PEOPLE.find(p => Object.values(p).some(x => norm(x) === norm(n)))?.[id] || n);
+  return mine.filter((n, i) => mine.findIndex(x => norm(x) === norm(n)) === i);
 }
 const travelerIds = () => Object.keys(CARNETS);
 let carnet = '';
@@ -591,7 +599,7 @@ function copyToOtherCarnet(f, to) {
   const people = (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && norm(p) !== norm(CARNETS[to].inOther));
   if (!people.some(p => norm(p) === norm(CARNETS[from].inOther))) people.unshift(CARNETS[from].inOther);
   // The track file stays with the original flight; the real times and figures are copied
-  const copy = { ...f, id: uid(), seat: '', photo: null, coTravelers: people.join(', '), real: f.real ? { ...f.real, track: null } : null };
+  const copy = { ...f, id: uid(), seat: '', photo: null, coTravelers: namesIn(to, people).join(', '), real: f.real ? { ...f.real, track: null } : null };
   return addToCarnet(to, copy, `ajout du vol ${f.from}-${f.to} du ${formatDate(f.date)} (copié du carnet ${CARNETS[from].of})`);
 }
 // Writes one more flight in a logbook that is not the open one. A flight already there (same day, same airports) stays as it is
@@ -2939,7 +2947,7 @@ function placeDoc(id, home) {
   return !place ? null : { place, ...(f?.text === place ? { at: home ? f.at.map(v => +v.toFixed(2)) : f.at, ...(f.country ? { country: f.country } : {}) } : {}) };
 }
 // The other people of a trip in one logbook: the travelers who came, then the names typed
-const tripMates = (id, who, others) => [...who.filter(x => x !== id && CARNETS[x]).map(x => CARNETS[x].inOther), ...others];
+const tripMates = (id, who, others) => namesIn(id, [...who.filter(x => x !== id && CARNETS[x]).map(x => CARNETS[x].inOther), ...others]);
 function openTripForm(id) {
   const t = id ? (sheets || []).find(x => x.id === id && !x.keys.length) : null, last = [...(sheets || [])].reverse().find(x => x.from);
   editTrip = t?.id || null;
@@ -7358,7 +7366,7 @@ const upHours = u => (u.schedDep || u.schedArr ? `${u.schedDep || '?'} → ${u.s
 function upMates(u, id, who = u.who) {
   const known = [id, ...u.who].filter(x => CARNETS[x]).flatMap(x => [CARNETS[x].inOther, CARNETS[x].label]).map(norm);
   const others = who.filter(x => x !== id && CARNETS[x]).map(x => CARNETS[x].inOther);
-  return [...others, ...u.coTravelers.split(',').map(p => p.trim()).filter(p => p && !known.includes(norm(p)))];
+  return namesIn(id, [...others, ...u.coTravelers.split(',').map(p => p.trim()).filter(p => p && !known.includes(norm(p)))]);
 }
 
 function upAskHTML(u) {

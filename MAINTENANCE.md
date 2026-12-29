@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.2).
+Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.3).
 
 ---
 
@@ -124,8 +124,8 @@ Les fichiers sont du JSON lisible. Le code qui les lit est dans `app.js`, sectio
 
 ### Les voyageurs (`config.json`)
 
-`{ "schema": 1, "travelers": [ { "id", "name", "file", "gender", "aka" } ] }`, dans
-l'ordre du bouton du haut (le premier s'ouvre par défaut).
+`{ "schema": 1, "travelers": [ { "id", "name", "file", "gender", "aka" } ], "people": [ ... ] }`,
+dans l'ordre du bouton du haut (le premier s'ouvre par défaut).
 
 | Clé | Contenu |
 |---|---|
@@ -141,6 +141,11 @@ les carnets des autres), puis crée `config.json` et un carnet vide par personne
 (`elodie.json`…). **Plus tard** : menu ☰, « Voyageurs… », pour changer un prénom
 ou ajouter un voyageur. Le site ne retire ni n'efface jamais un carnet : pour
 retirer quelqu'un, modifier `config.json` à la main.
+
+`people` (facultatif, à écrire à la main) : les proches sans carnet, nommés autrement dans
+chaque carnet, par exemple `{ "lea": "Maman", "thomas": "Anna" }`. Un vol à venir, un vol copié
+dans l'autre carnet ou un nouveau voyage sans vol est saisi une fois, et chaque carnet reçoit
+son propre nom (`namesIn()`). `tests/donnees.mjs` signale un nom qui vient d'un autre carnet.
 
 Code : `setTravelers()`, `loadTravelers()`, `renderWho()`, `openTravelers()`,
 `tvSave()`, `firstLaunch()`.

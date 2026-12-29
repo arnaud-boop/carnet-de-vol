@@ -216,6 +216,14 @@ try {
           check(f && f.date === s.date, '« Oui » ne demande pas la recherche FlightAware'); check(f && /Recherche en cours/.test(searchHTML(f)), 'la fiche ne montre pas la recherche FlightAware');
         }
         weatherFor = realWeather;
+        // Someone named differently in each logbook: typed once, written with the right name everywhere
+        const doc = travelersDoc;
+        setTravelers({ travelers: [{ id: 'a', name: 'Léa', file: 'a.json' }, { id: 'b', name: 'Thomas', file: 'b.json', aka: 'Papa' }], people: [{ a: 'Maman', b: 'Anna' }] });
+        for (const typed of ['Maman, Papa, Zoé', 'Léa, anna, Zoé', 'Maman, Anna, Zoé']) {
+          const x = { who: ['a', 'b'], coTravelers: typed }, got = ['a', 'b'].map(id => upMates(x, id).join()).join(' / ');
+          check(got === 'Papa,Maman,Zoé / Léa,Anna,Zoé', 'compagnons mal nommés dans un carnet : ' + typed + ' donne ' + got);
+        }
+        setTravelers(doc);
         return bad;
       })()`);
       bad.length ? bad.forEach(m => fail('vols à venir : ' + m)) : ok('vol à venir : saisi sans compter, puis ajouté au carnet une fois confirmé');
