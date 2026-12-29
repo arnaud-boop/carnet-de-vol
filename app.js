@@ -2714,9 +2714,12 @@ function buildTrips() {
 //       from: { place, at, country } (where it starts and ends, without a flight),
 //       people: { traveler id: [the others, as this logbook names them] }, story, notes: { traveler id: text },
 //       roads: [{ by, line (encoded polyline) }], points: [{ name, at }] (other places of the map),
-//       stops: [{ id, place, at: [lat, lon], country, from, to, stay: { kind, name },
-//         moments: [{ date, what, note, unesco: id in heritage }], notes: { traveler id: text } }] }] }
-// Never an address: a place is a town. For a private home (family, friends) its position keeps two decimals, about 1 km.
+//       plan: { box: [south, west, north, east], water, parks, rivers, streets: [shapes] } (what the map is drawn on, for a region
+//         without coast or border; a shape is one or more encoded polylines with a space between them),
+//       stops: [{ id, place, at: [lat, lon], country, from, to, stay: { kind, name, at (a hotel only) },
+//         plan: the same as above, for the town (plan.js draws it),
+//         moments: [{ date, what, note, unesco: id in heritage, spot: { name, at } (its place on the map) }], notes: { traveler id: text } }] }] }
+// Never an address in words: a place is a town. For a private home (family, friends) its position keeps two decimals, about 1 km.
 const SHEET_FILE = 'voyages.json', SHEET_CACHE = 'carnet_voyages';
 let sheets = null;   // null: no file, the tab stays the Journal
 let heritage = new Map();   // the World Heritage sites named by the trips: id -> { id, name, year, country }
@@ -2741,12 +2744,18 @@ function readSheets(doc) {
     people: Object.fromEntries(Object.entries(t?.people || {}).map(([id, p]) => [id, list(p).map(text).filter(Boolean)])),
     notes: notes(t?.notes), points: list(t?.points).map(p => ({ name: text(p?.name), at: at(p?.at) })).filter(p => p.name && p.at),
     roads: list(t?.roads).map(r => ({ by: TRIP_BY[r?.by] ? r.by : 'car', pts: decodeLine(text(r?.line)) })).filter(r => r.pts.length > 1),
+    plan: readPlan(t?.plan),
     stops: list(t?.stops).map(s => ({
       id: text(s?.id), ...where(s), from: day(s?.from), to: day(s?.to), notes: notes(s?.notes),
-      stay: s?.stay ? { kind: STAY_KIND[s.stay.kind] ? s.stay.kind : 'hotel', name: text(s.stay.name) } : null,
-      moments: byDay(list(s?.moments).map(m => ({ date: day(m?.date), what: text(m?.what), note: text(m?.note), unesco: heritage.get(m?.unesco) || null })).filter(m => m.what), m => m.date)
+      stay: s?.stay ? { kind: STAY_KIND[s.stay.kind] ? s.stay.kind : 'hotel', name: text(s.stay.name), at: isHome(s.stay.kind) ? null : at(s.stay.at) } : null, plan: readPlan(s?.plan),
+      moments: byDay(list(s?.moments).map(m => ({ date: day(m?.date), what: text(m?.what), note: text(m?.note), unesco: heritage.get(m?.unesco) || null, spot: text(m?.spot?.name) && at(m.spot.at) ? { name: text(m.spot.name), at: m.spot.at } : null })).filter(m => m.what), m => m.date)
     })).filter(s => s.id && s.place)
   })).filter(t => t.id && t.title && t.start && t.end);
+}
+function readPlan(p) {
+  if (!Array.isArray(p?.box) || p.box.length !== 4 || !p.box.every(Number.isFinite) || p.box[0] >= p.box[2] || p.box[1] >= p.box[3]) return null;
+  const lines = x => (Array.isArray(x) ? x : []).map(l => String(l).split(' ').map(decodeLine).filter(r => r.length > 1)).filter(l => l.length);
+  return { box: p.box, water: lines(p.water), parks: lines(p.parks), rivers: lines(p.rivers), streets: lines(p.streets) };
 }
 // An encoded polyline (five decimals) as [lat, lon] points
 function decodeLine(line) {
@@ -2798,7 +2807,7 @@ function stopHTML(s, t) {
     <div class="j-stop-head"><h3>${hasRoadMap(t) && s.at ? `<b class="j-num">${t.stops.indexOf(s) + 1}</b>` : ''}${esc(s.place)}</h3><span>${s.from ? `${dayMonth(s.from)}${s.to && s.to !== s.from ? ` → ${dayMonth(s.to)}` : ''}` : ''}${nights ? ` · ${plural(nights, 'nuit', 'nuits')}` : ''}</span></div>
     ${s.stay ? `<p class="j-stay"><i aria-hidden="true">${icon}</i><span><b>${esc(s.stay.name || kind)}</b></span></p>` : ''}
     ${s.moments.length ? `<ul class="j-moments${s.moments.some(m => m.date) ? '' : ' plain'}">${s.moments.map(m => `<li><time>${m.date ? dayMonth(m.date) : ''}</time><span>${esc(m.what)}${m.unesco ? ` <button type="button" class="j-unesco" title="${esc(m.unesco.name)}, patrimoine mondial depuis ${m.unesco.year || '?'}" aria-label="Patrimoine mondial de l'UNESCO : ${esc(m.unesco.name)}. Voir la liste">UNESCO</button>` : ''}${m.note ? `<small>${esc(m.note)}</small>` : ''}</span></li>`).join('')}</ul>` : ''}
-    ${tripNoteHTML(t, s)}
+    ${isTownTrip(t) ? '' : planHTML(t, s, 'Plan')}${tripNoteHTML(t, s)}
   </li>`;
 }
 
@@ -2941,6 +2950,64 @@ async function searchPlace(id) {
     };
   } catch (e) { placeHint(id, 'La recherche ne répond pas. Tu peux enregistrer sans la carte.', 'red'); }
 }
+// ─── « Placer sur la carte »: the place of an activity or of the hotel ───
+// Only when « Chercher » is pressed: the name typed and a square of about 80 km around the town go to Photon (OpenStreetMap),
+// nothing else. The square starts from a rounded position, so it says nothing of where a private home is
+const PHOTON = 'https://photon.komoot.io/api/';
+const SPOT_KIND = { restaurant: 'restaurant', cafe: 'café', bar: 'bar', pub: 'pub', fast_food: 'restauration rapide', ice_cream: 'glacier', bakery: 'boulangerie', museum: 'musée', gallery: 'galerie', hotel: 'hôtel', guest_house: 'maison d\'hôtes', apartment: 'appartement', attraction: 'attraction', artwork: 'œuvre', viewpoint: 'point de vue', theme_park: 'parc d\'attractions', zoo: 'zoo', aquarium: 'aquarium', park: 'parc', garden: 'jardin', playground: 'aire de jeux', beach: 'plage', castle: 'château', monument: 'monument', memorial: 'mémorial', ruins: 'ruines', archaeological_site: 'site archéologique', theatre: 'théâtre', cinema: 'cinéma', place_of_worship: 'lieu de culte', stadium: 'stade', marketplace: 'marché', mall: 'centre commercial', ferry_terminal: 'embarcadère', station: 'gare', square: 'place', island: 'île', village: 'village', town: 'ville', city: 'ville' };
+const spotText = x => x.trim().replace(/\s+/g, ' ');
+// A street with its number, on either side: "12 bis, rue des Lilas", "Storgata 12". A number alone is fine ("Pub 7", "Place du 8 Mai")
+const STREETS = 'rue|avenue|av|boulevard|bd|allee|chemin|impasse|quai|route|street|st|road|rd|lane|gate|gata|vei|vegen|veien|strasse|via|viale|calle|avenida|rua|ulica|ul';
+const looksLikeAddress = x => { const t = norm(x); return new RegExp(`^\\d+\\s*(bis|ter|[a-d])?\\s*,?\\s+(\\S+\\s+)*?(${STREETS}|place|\\S+(gate|gata|vei|vegen|veien|strasse|vagen))\\b`, 'i').test(t) || new RegExp(`(\\b(${STREETS})\\b.*|(gate|gata|vei|vegen|veien|strasse|vagen))\\s+\\d+\\s?[a-d]?(\\s*,.*)?$`, 'i').test(t); };
+const stopTown = () => { const f = placeFound['stop-place']; return f?.text === placeText('stop-place') ? f.at : null; };
+const spotOf = box => (box?.dataset.name ? { name: box.dataset.name, at: box.dataset.at.split(',').map(Number) } : null);
+// box: closed (one button), open (the search), or placed (the name on the map, that can be shortened)
+function drawSpot(box, spot, open) {
+  if (spot) { box.dataset.name = spot.name; box.dataset.at = spot.at.join(); } else { delete box.dataset.name; delete box.dataset.at; }
+  const hotel = box.id === 'stop-stay-spot';
+  box.innerHTML = spot
+    ? `<div class="spot-on"><span>📍 ${hotel ? 'Sur la carte' : 'Sur la carte :'}</span>${hotel ? '' : `<input type="text" data-spot-name aria-label="Nom sur la carte" maxlength="60" value="${esc(spot.name)}">`}<button type="button" class="btn btn-ghost btn-sm" data-spot-do="drop" aria-label="Retirer de la carte">Retirer</button></div>`
+    : !open ? '<button type="button" class="j-comment-open" data-spot-do="open">📍 Placer sur la carte</button>'
+      : `<div class="place-row"><input type="text" data-spot-find aria-label="Nom du lieu à chercher" placeholder="${hotel ? 'Le nom de l\'hôtel' : 'ex. Musée des Beaux-Arts'}" maxlength="80" autocomplete="off" value="${hotel ? esc($('stop-stay-name').value.trim()) : ''}"><button type="button" class="btn btn-secondary" data-spot-do="find">Chercher</button><button type="button" class="btn btn-ghost" data-spot-do="close" aria-label="Fermer la recherche">✕</button></div>
+    <div class="form-hint" aria-live="polite">Le nom du lieu, jamais une adresse. Seuls ce nom et la zone de la ville partent vers la recherche.</div><div class="place-list"></div>`;
+}
+function spotClick(e) {
+  const b = e.target.closest('[data-spot-do],[data-spot-pick]'), box = b?.closest('.spot');
+  if (!box) return;
+  const what = b.dataset.spotDo;
+  if (what === 'open') { drawSpot(box, null, true); box.querySelector('input').focus(); }
+  else if (what === 'find') findSpot(box);
+  else if (what === 'close' || what === 'drop') { drawSpot(box, null); box.querySelector('button').focus(); }
+  else { const x = box.found[b.dataset.spotPick]; drawSpot(box, { name: x.name.slice(0, 60), at: x.at }); box.querySelector('input,button').focus(); }
+}
+async function findSpot(box) {
+  const field = box.querySelector('[data-spot-find]'), hint = box.querySelector('.form-hint'), list = box.querySelector('.place-list'), name = spotText(field.value), town = stopTown();
+  const say = (text, cls = '') => { hint.textContent = text; hint.className = `form-hint ${cls}`; };
+  list.innerHTML = '';
+  if (name.length < 2) { say('Écris d\'abord le nom du lieu.', 'red'); return; }
+  if (looksLikeAddress(name)) { say('Écris le nom du lieu, pas son adresse.', 'red'); return; }
+  if (!town) { say('Place d\'abord la ville de l\'étape : « Chercher », en haut du formulaire.', 'red'); return; }
+  say('Recherche…', 'loading');
+  try {
+    const [y, x] = town.map(v => Math.round(v * 10) / 10), dx = 0.36 / Math.cos(y * D2R), side = [x - dx, y - 0.36, x + dx, y + 0.36].map(v => v.toFixed(2)).join();
+    const ask = async q => { const r = await fetch(`${PHOTON}?q=${encodeURIComponent(q)}&lang=fr&limit=20&lat=${y}&lon=${x}&bbox=${side}`); if (!r.ok) throw new Error(); return (await r.json()).features || []; };
+    // A "Restaurant Colibri" is often only "Colibri" there: asked again without the first word when nothing is found
+    const bare = name.replace(/^(restaurant|h[oô]tel|caf[eé]|bar)\s+(?=\S{2})/i, ''), found = [];
+    let places = await ask(name);
+    if (!places.length && bare !== name) places = await ask(bare);
+    for (const f of places) {
+      const q = f.properties || {}, [lon, lat] = f.geometry?.coordinates || [];
+      if (!q.name || !Number.isFinite(lat) || !Number.isFinite(lon) || ['bus_stop', 'platform', 'stop_position', 'house'].includes(q.osm_value)) continue;
+      const at = [+lat.toFixed(5), +lon.toFixed(5)];
+      if (!found.some(o => norm(o.name) === norm(q.name) && haversine(...o.at, ...at) < 0.2)) found.push({ name: q.name, at, kind: SPOT_KIND[q.osm_value], where: [...new Set([q.street, q.district, q.city || q.town || q.village || q.county])].filter(Boolean).slice(0, 2).join(', '), km: haversine(...town, ...at) });
+    }
+    if (!box.isConnected || spotText(field.value) !== name) return;   // closed or typed again meanwhile
+    box.found = found.slice(0, 7);
+    if (!found.length) { say('Aucun lieu trouvé près de cette ville. Essaie le nom local, un nom plus court, ou un lieu tout près.', 'red'); return; }
+    say(`Choisis le bon lieu. S'il n'est pas dans la liste, cherche un lieu tout près${box.id === 'stop-stay-spot' ? ' : le nom de l\'hôtel ne change pas.' : ', puis change son nom.'}`);
+    list.innerHTML = box.found.map((o, i) => `<button type="button" data-spot-pick="${i}"><b>${esc(o.name)}</b> <span>${esc([o.kind, o.where, o.km < 1 ? '' : `à ${fmtInt(Math.round(o.km))} km`].filter(Boolean).join(' · '))}</span></button>`).join('');
+  } catch (e) { if (box.isConnected) say('La recherche ne répond pas. Tu peux enregistrer, et placer le lieu plus tard.', 'red'); }
+}
 // The place of a field, as the file keeps it
 function placeDoc(id, home) {
   const place = placeText(id), f = placeFound[id];
@@ -3027,8 +3094,9 @@ function deleteTripSheet() {
 
 function momentRow(m, k) {
   const t = (sheets || []).find(x => x.id === editTrip);
-  return `<div class="moment-row" data-moment="${k}"><input type="date" aria-label="Date (facultatif)" value="${esc(m?.date || '')}" min="${t.start}" max="${t.end}"><input type="text" aria-label="Activité" placeholder="ex. Le musée de la ville" maxlength="140" value="${esc(m?.what || '')}"><span class="moment-btns"><button type="button" class="btn btn-ghost btn-sm" data-moment-move="-1" aria-label="Monter cette activité">↑</button><button type="button" class="btn btn-ghost btn-sm" data-moment-move="1" aria-label="Descendre cette activité">↓</button><button type="button" class="btn btn-ghost btn-sm" data-moment-del aria-label="Retirer cette activité">✕</button></span></div>`;
+  return `<div class="moment-row" data-moment="${k}"><input type="date" aria-label="Date (facultatif)" value="${esc(m?.date || '')}" min="${t.start}" max="${t.end}"><input type="text" aria-label="Activité" placeholder="ex. Le musée de la ville" maxlength="140" value="${esc(m?.what || '')}"><span class="moment-btns"><button type="button" class="btn btn-ghost btn-sm" data-moment-move="-1" aria-label="Monter cette activité">↑</button><button type="button" class="btn btn-ghost btn-sm" data-moment-move="1" aria-label="Descendre cette activité">↓</button><button type="button" class="btn btn-ghost btn-sm" data-moment-del aria-label="Retirer cette activité">✕</button></span><div class="spot"></div></div>`;
 }
+const drawMomentSpots = moments => momentRows().forEach((r, i) => drawSpot(r.querySelector('.spot'), moments[i]?.spot));
 const momentRows = () => [...$('stop-moments').querySelectorAll('.moment-row')], momentDay = r => r.querySelector('input[type=date]').value;
 // The dates decide first: an arrow works inside a same day, or when one of the two activities has no date
 function momentArrows() {
@@ -3050,11 +3118,12 @@ function sortMomentRows() {
 }
 function addMomentRow() {
   $('stop-moments').insertAdjacentHTML('beforeend', momentRow(null, ''));
+  drawSpot($('stop-moments').lastElementChild.querySelector('.spot'));
   $('stop-moments').lastElementChild.querySelector('input[type=text]').focus();
   momentArrows();
 }
 function momentClick(e) {
-  const b = e.target.closest('button'), row = b?.closest('.moment-row'), way = +b?.dataset.momentMove;
+  const b = e.target.closest('.moment-btns button'), row = b?.closest('.moment-row'), way = +b?.dataset.momentMove;
   if (!row) return;
   if (!way) row.remove();
   else if (way < 0) row.previousElementSibling.before(row);
@@ -3066,7 +3135,15 @@ function momentClick(e) {
 $('stop-moments').addEventListener('focusout', e => { if (e.target.type === 'date') setTimeout(sortMomentRows, 250); });
 // A private home has no name here: "chez la famille" or "chez des amis", with the town
 const isHome = kind => kind === 'family' || kind === 'friends';
-const stopStayChanged = () => { const k = $('stop-stay').value; $('stop-stay-name-wrap').hidden = !k || isHome(k); };
+// No search for it either: its place never leaves the form. Another name is another hotel: its place is not known
+const stopStayChanged = () => { const k = $('stop-stay').value; $('stop-stay-name-wrap').hidden = !k || isHome(k); $('stop-stay-spot').hidden = !['hotel', 'rental'].includes(k); };
+$('stop-stay-name').addEventListener('input', () => { if (spotOf($('stop-stay-spot'))) drawSpot($('stop-stay-spot')); });
+$('stop-form').addEventListener('click', spotClick);
+$('stop-form').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.matches('[data-spot-find],[data-spot-name]')) return;
+  e.preventDefault();
+  if (e.target.matches('[data-spot-find]')) findSpot(e.target.closest('.spot'));
+});
 function openStopForm(tripId, stopId) {
   const t = (sheets || []).find(x => x.id === tripId), s = t?.stops.find(x => x.id === stopId), last = t?.stops[t.stops.length - 1];
   if (!t || (stopId && !s)) return;
@@ -3077,7 +3154,9 @@ function openStopForm(tripId, stopId) {
   $('stop-from').value = s ? s.from : last?.to || t.start; $('stop-to').value = s ? s.to : t.end;
   $('stop-stay').value = s?.stay?.kind || ''; $('stop-stay-name').value = s?.stay?.name || '';
   stopStayChanged();
+  drawSpot($('stop-stay-spot'), s?.stay?.at ? { name: s.stay.name || s.place, at: s.stay.at } : null);
   $('stop-moments').innerHTML = (s?.moments || []).map(momentRow).join('');
+  drawMomentSpots(s?.moments || []);
   momentArrows();
   $('stop-delete').hidden = !s;
   $('stop-modal').classList.add('open');
@@ -3089,11 +3168,12 @@ function saveStopForm(e) {
   const kind = $('stop-stay').value, where = placeDoc('stop-place', isHome(kind)), from = $('stop-from').value, to = $('stop-to').value;
   if (!t || !where) { showToast('Indique le lieu de l\'étape.', true); return; }
   if (to < from) { showToast('La fin de l\'étape doit être après son début.', true); return; }
-  const name = isHome(kind) ? '' : $('stop-stay-name').value.trim();
+  const name = isHome(kind) ? '' : $('stop-stay-name').value.trim(), bed = name && ['hotel', 'rental'].includes(kind) && spotOf($('stop-stay-spot'));
   // The note and the UNESCO mark of an activity stay with it
   const moments = byDay(momentRows(), momentDay).map(r => {
-    const [date, what] = [...r.querySelectorAll('input')].map(i => i.value.trim()), was = r.dataset.moment === '' ? null : old?.moments[r.dataset.moment];
-    return { ...(date ? { date } : {}), what, ...(was?.note ? { note: was.note } : {}), ...(was?.unesco ? { unesco: was.unesco.id } : {}) };
+    const [date, what] = [...r.querySelectorAll('input')].map(i => i.value.trim()), was = r.dataset.moment === '' ? null : old?.moments[r.dataset.moment], spot = spotOf(r.querySelector('.spot'));
+    const label = spot && (spotText(r.querySelector('[data-spot-name]')?.value || '') || spot.name);
+    return { ...(date ? { date } : {}), what, ...(was?.note ? { note: was.note } : {}), ...(was?.unesco ? { unesco: was.unesco.id } : {}), ...(spot ? { spot: { name: label, at: spot.at } } : {}) };
   }).filter(m => m.what);
   sheetSave('stop-modal', () => changeSheets(doc => {
     const trip = rawSheet(doc, t.id);
@@ -3101,10 +3181,23 @@ function saveStopForm(e) {
     let s = trip.stops.find(x => x?.id === id);
     if (!s) { if (old) rawSheet(doc, t.id, id); s = { id }; trip.stops.push(s); }
     for (const k of ['at', 'country']) if (!where[k]) delete s[k];
+    if (s.place && s.place !== where.place) delete s.plan;   // another town
     Object.assign(s, where, { from, to, moments });
-    if (kind) s.stay = { kind, ...(name ? { name } : {}) }; else delete s.stay;
+    if (kind) s.stay = { kind, ...(name ? { name } : {}), ...(bed ? { at: bed.at } : {}) }; else delete s.stay;
     trip.stops.sort((a, b) => String(a.from || '9').localeCompare(String(b.from || '9')));   // same day: the order they were typed in
-  }, `Voyages : étape ${where.place}, ${t.title}`), () => { renderJournal(); showToast(old ? 'Étape modifiée.' : 'Étape enregistrée.'); });
+  }, `Voyages : étape ${where.place}, ${t.title}`), () => { showToast(old ? 'Étape modifiée.' : 'Étape enregistrée.'); if (!makePlan(t.id, id)) renderJournal(); });
+}
+// The plan of the town, drawn by plan.js after a save (and by the button of a trip whose plan is missing). False: nothing to do
+const planning = new Set();   // ids of the stops whose plan is on its way
+function makePlan(tripId, stopId) {
+  const t = (sheets || []).find(x => x.id === tripId), s = t?.stops.find(x => x.id === stopId), host = t && s && planStop(t, s), marks = host ? townMarks(t, host).map(m => m.at) : [];
+  if (!marks.length || planning.has(host.id) || holdsAll(host.plan, marks)) return false;
+  planning.add(host.id);
+  renderJournal();
+  fetchPlan(marks).then(plan => changeSheets(doc => { rawSheet(doc, tripId, host.id).plan = plan; }, `Voyages : plan de ${host.place}, ${t.title}`))
+    .then(() => showToast(`Le plan de ${host.place} est prêt.`), () => showToast(`Le plan de ${host.place} n'a pas pu être dessiné. L'étape est bien enregistrée : réessaie avec « Dessiner le plan ».`, true))
+    .finally(() => { planning.delete(host.id); if (currentView() === 'journal') renderJournal(); });
+  return true;
 }
 function deleteStop() {
   const t = (sheets || []).find(x => x.id === editTrip), s = t?.stops.find(x => x.id === editStop);
@@ -3115,9 +3208,35 @@ function deleteStop() {
 
 // ─── The two maps of a trip: the flights, then the way on the spot ───
 // Drawn from the country shapes of the site, at the size of their box, so that names and numbers keep a readable size.
-const hasRoadMap = s => !!s && (s.roads.length > 0 || [s.from, ...s.stops].filter(x => x?.at).length > 1);
+const TOWN_KM = 10;   // a place this close to the center of its stop is on the plan of the town, a further one on the map of the trip
+const inTown = (s, at) => !s.at || haversine(...s.at, ...at) <= TOWN_KM;
+const inBox = (plan, at) => at[0] >= plan.box[0] && at[0] <= plan.box[2] && at[1] >= plan.box[1] && at[1] <= plan.box[3];
+// Does this plan show the places? The ones too far for it are arrows
+const holdsAll = (plan, places) => !!plan && planBox(places).kept.every(p => inBox(plan, p));
+// Everything in one town, and no way to get there drawn: the plan of the town is the map of the trip
+const isTownTrip = s => !!s && !s.from && s.stops.length > 0 && new Set(s.stops.map(x => x.place)).size === 1
+  && s.points.every(p => inTown(s.stops[0], p.at)) && s.stops.every(x => x.moments.every(m => !m.spot || inTown(x, m.spot.at)));
+// The stop that keeps the plan
+const planStop = (t, s) => (isTownTrip(t) ? t.stops.find(x => x.plan) || t.stops[0] : s);
+// The places of a plan, each once: the activities, then the hotels, without the name of the town ("Grand Hôtel Testville" is "Grand Hôtel")
+function townMarks(t, s) {
+  const out = [], all = isTownTrip(t), stops = all ? t.stops : [s];
+  const add = (name, at, bed) => { if (!out.some(o => norm(o.name) === norm(name) && haversine(...o.at, ...at) < 0.3)) out.push({ name, at, bed }); };
+  stops.forEach(x => x.moments.forEach(m => { if (m.spot && inTown(x, m.spot.at)) add(m.spot.name, m.spot.at); }));
+  if (all) t.points.forEach(p => add(p.name, p.at));
+  stops.forEach(x => { if (x.stay?.at && x.stay.name && inTown(x, x.stay.at)) add(x.stay.name.replace(x.place, '').replace(/\s+/g, ' ').trim() || x.stay.name, x.stay.at, true); });
+  return out;
+}
+// The other places of the map of a trip: the ones of the file, then the activities out of town
+function wayPlaces(s) {
+  const out = s.points.map(p => ({ ...p }));
+  s.stops.forEach(x => x.moments.forEach(m => { if (m.spot && !inTown(x, m.spot.at) && !out.some(o => norm(o.name) === norm(m.spot.name))) out.push({ ...m.spot }); }));
+  return out;
+}
+const hasRoadMap = s => !!s && !(isTownTrip(s) && townMarks(s, s.stops[0]).length) && (s.roads.length > 0 || [s.from, ...s.stops, ...wayPlaces(s)].filter(x => x?.at).length > 1);
 const mercY = lat => Math.log(Math.tan(Math.PI / 4 + lat * D2R / 2)) * R2D;
-// What each map holds. lines: { pts, cls }, marks: { at, name, kind: stop (with its numbers), city, via, small }
+const unmerc = (x, y) => [(2 * Math.atan(Math.exp(y * D2R)) - Math.PI / 2) * R2D, x];
+// What each map holds. lines: { pts, cls }, marks: { at, name, kind: stop (with its numbers), city, via, small, spot, bed (a hotel), far (out of the plan) }
 function airMapData(t, conn, tracks) {
   const known = t.flights.map((f, i) => ({ f, i })).filter(({ f }) => AIRPORTS[f.from] && AIRPORTS[f.to]);
   const marks = new Map(), frame = [];
@@ -3141,9 +3260,15 @@ function roadMapData(s) {
     if (same) same.nums.push(i + 1); else marks.push({ at: x.at, name: x.place, kind: 'stop', nums: [i + 1] });
   });
   if (s.from?.at && !marks.some(m => m.name === s.from.place)) marks.push({ at: s.from.at, name: s.from.place, kind: 'city' });
-  marks.push(...s.points.map(p => ({ at: p.at, name: p.name, kind: 'small' })));
+  marks.push(...wayPlaces(s).map(p => ({ at: p.at, name: p.name, kind: 'small' })));
   const lines = s.roads.map(r => ({ pts: r.pts, cls: r.by === 'car' ? 'trk' : 'gc' }));
-  return { lines, marks, frame: [...lines.flatMap(l => l.pts), ...marks.map(m => m.at)] };
+  const frame = [...lines.flatMap(l => l.pts), ...marks.map(m => m.at)];
+  return { lines, marks, frame, plan: s.plan && frame.every(p => inBox(s.plan, p)) ? s.plan : null };   // a place added outside: the outlines of the countries
+}
+function townMapData(t, s) {
+  const places = townMarks(t, s), marks = places.map(p => ({ at: p.at, name: p.name, kind: !inBox(s.plan, p.at) ? 'far' : p.bed ? 'bed' : 'spot' })), near = marks.filter(m => m.kind !== 'far');
+  const lines = isTownTrip(t) ? t.roads.map(r => ({ pts: r.pts, cls: r.by === 'car' ? 'trk' : 'gc' })) : [];
+  return { lines, marks, frame: (near.length ? near : [{ at: [(s.plan.box[0] + s.plan.box[2]) / 2, (s.plan.box[1] + s.plan.box[3]) / 2] }]).map(m => m.at), plan: s.plan };
 }
 function mapBounds(frame) {
   const xs = frame.map(p => p[1]), ys = frame.map(p => mercY(p[0]));
@@ -3157,13 +3282,13 @@ function nameW(name, size) {
   mapPen.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
   return mapPen.measureText(name).width + 3;
 }
-function tripMapSVG({ lines, marks, frame }, W, H, label) {
+function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
   const [x0, x1, y0, y1] = mapBounds(frame), padX = Math.min(58, W * 0.13), padY = 32;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   worldGeoJSON({});
   // Close places far from any coast or border would stand on an empty page: the map opens until it shows some of them
   let k = 0;
-  for (const least of [0.6, 1.5, 2.5, 4]) {
+  for (const least of plan ? [0.006] : [0.6, 1.5, 2.5, 4]) {
     k = Math.min((W - 2 * padX) / Math.max(x1 - x0, least), (H - 2 * padY) / Math.max(y1 - y0, least));
     const inView = ([x, y]) => Math.abs(x - cx) * k < W / 2 - 12 && Math.abs(y) < 85 && Math.abs(mercY(y) - cy) * k < H / 2 - 12;
     if ((worldFeatures || []).some(c => c.geometry.coordinates.some(([ring]) => ring.filter(inView).length > 2))) break;
@@ -3171,7 +3296,9 @@ function tripMapSVG({ lines, marks, frame }, W, H, label) {
   const X = lon => (lon - cx) * k + W / 2, Y = lat => (cy - mercY(lat)) * k + H / 2;
   const path = pts => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[1]).toFixed(1)} ${Y(p[0]).toFixed(1)}`).join('');
   const west = cx - W / 2 / k, east = cx + W / 2 / k;
-  const land = (worldFeatures || []).flatMap(c => c.geometry.coordinates).flatMap(([ring]) => [-360, 0, 360].map(turn => {
+  // Each water or park has its own path: its other rings are holes, and two that overlap do not hide each other
+  const all = (cls, list, end) => (end ? list : list.length ? [list.flat()] : []).map(shape => `<path class="${cls}" d="${shape.map(l => path(l) + end).join('')}"/>`).join('');
+  const land = plan ? `<rect class="land" x="-2" y="-2" width="${W + 4}" height="${H + 4}"/>${all('park', plan.parks, 'Z')}${all('water', plan.water, 'Z')}${all('river', plan.rivers, '')}${all('street', plan.streets, '')}` : (worldFeatures || []).flatMap(c => c.geometry.coordinates).flatMap(([ring]) => [-360, 0, 360].map(turn => {
     let a = 1e9, b = -1e9, lo = 1e9, hi = -1e9;
     ring.forEach(([x, y]) => { a = Math.min(a, x + turn); b = Math.max(b, x + turn); lo = Math.min(lo, y); hi = Math.max(hi, y); });
     if (b < west || a > east || Y(Math.max(-85, lo)) < 0 || Y(Math.min(85, hi)) > H) return '';
@@ -3179,26 +3306,38 @@ function tripMapSVG({ lines, marks, frame }, W, H, label) {
   })).join('');
   // The names: the stops first, then the other places, each where nothing is written yet and where it hides the least of the way.
   // A small place without room is left out
-  const way = lines.flatMap(l => l.pts.flatMap((p, i) => {
+  const ways = lines.map(l => l.pts.flatMap((p, i) => {
     const a = [X(p[1]), Y(p[0])], q = l.pts[i + 1];
     if (!q) return [a];
     const b = [X(q[1]), Y(q[0])], n = Math.min(200, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5)) || 1;
     return Array.from({ length: n }, (_, j) => [a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]);
-  }));
+  })), way = ways.flat();
   const hides = b => way.filter(([x, y]) => x > b[0] && x < b[2] && y > b[1] && y < b[3]).length;
   const box = (x, y, w, h) => [x - w / 2, y - h / 2, x + w / 2, y + h / 2], hit = (a, b) => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
   // Stops too close to be told apart at this scale share one mark, with their numbers and names
   const numW = m => 20 + (m.nums.length - 1) * 15, shown = [];
   marks.forEach(m => {
-    const near = m.kind === 'stop' && shown.find(n => n.kind === 'stop' && Math.abs(X(n.at[1]) - X(m.at[1])) < (numW(n) + numW(m)) / 2 && Math.abs(Y(n.at[0]) - Y(m.at[0])) < 20);
+    const w = m.kind === 'stop' ? 0 : 7;   // small places on the same spot share one mark too
+    const near = ['stop', 'small', 'spot'].includes(m.kind) && shown.find(n => n.kind === m.kind && Math.abs(X(n.at[1]) - X(m.at[1])) < (w || (numW(n) + numW(m)) / 2) && Math.abs(Y(n.at[0]) - Y(m.at[0])) < (w || 20));
     if (!near) { shown.push({ ...m }); return; }
-    near.nums = [...near.nums, ...m.nums].sort((x, y) => x - y);
+    if (m.nums) near.nums = [...near.nums, ...m.nums].sort((x, y) => x - y);
     near.name += ` · ${m.name}`;
   });
-  const items = shown.map(m => { const w = m.kind === 'stop' ? numW(m) : m.kind === 'small' ? 7 : 11; return { ...m, x: X(m.at[1]), y: Y(m.at[0]), w, h: m.kind === 'stop' ? 20 : w }; });
+  const items = shown.map(m => { const w = m.kind === 'stop' ? numW(m) : m.kind === 'small' ? 7 : m.kind === 'spot' ? 10 : m.kind === 'bed' ? 12 : 11; return { ...m, x: X(m.at[1]), y: Y(m.at[0]), w, h: m.kind === 'stop' ? 20 : w }; });
+  // A place out of the plan: an arrow on the edge, where the way to it leaves the map, or else straight towards it
+  items.filter(m => m.kind === 'far').forEach(m => {
+    const E = 14, within = ([x, y]) => x > E && x < W - E && y > E && y < H - E, to = ([x, y]) => Math.hypot(x - m.x, y - m.y);
+    m.name += ` · ${fmtInt(Math.round(haversine(...unmerc(cx, cy), ...m.at)))} km`;
+    const w = ways.filter(l => l.some(within)).map(l => (to(l[0]) < to(l[l.length - 1]) ? [...l].reverse() : l)).sort((a, b) => to(a[a.length - 1]) - to(b[b.length - 1]))[0];
+    const i = w && to(w[w.length - 1]) * 4 < to(w[0]) ? w.findLastIndex(within) : -1;
+    const [x, y] = i > 0 ? w[i] : [W / 2, H / 2], [dx, dy] = i > 0 ? [w[Math.min(i + 3, w.length - 1)][0] - x, w[Math.min(i + 3, w.length - 1)][1] - y] : [m.x - x, m.y - y];
+    m.turn = Math.atan2(dy, dx) * 180 / Math.PI;
+    const far = i > 0 ? 0 : Math.min((W / 2 - E) / Math.abs(dx || 1e-9), (H / 2 - E) / Math.abs(dy || 1e-9));
+    m.x = x + dx * far; m.y = y + dy * far;
+  });
   const taken = items.filter(m => m.kind !== 'small').map(m => box(m.x, m.y, m.w, m.h));
   const drawn = items.map(m => {
-    const fs = m.kind === 'small' ? 11.5 : 13.5, tw = nameW(m.name, fs), gap = m.w / 2 + 5, own = box(m.x, m.y, m.w, m.h);
+    const fs = m.kind === 'small' ? 11.5 : plan ? 12.5 : 13.5, tw = nameW(m.name, fs), gap = m.w / 2 + 5, own = box(m.x, m.y, m.w, m.h);
     if (m.kind === 'small' && taken.some(b => hit(own, b))) return '';
     const spots = [[gap, 4.5, 'start'], [-gap, 4.5, 'end'], [0, m.h / 2 + fs + 2, 'middle'], [0, -m.h / 2 - 6, 'middle'], [gap, 15, 'start'], [-gap, 15, 'end'], [gap, -7, 'start'], [-gap, -7, 'end']].map(([dx, dy, an]) => {
       // Above or under, a long name slides to stay inside the map
@@ -3211,18 +3350,30 @@ function tripMapSVG({ lines, marks, frame }, W, H, label) {
     taken.push(own, ...(q ? [q.b] : []));
     const dot = m.kind === 'stop'
       ? `<rect class="num" x="${(m.x - m.w / 2).toFixed(1)}" y="${(m.y - 10).toFixed(1)}" width="${m.w}" height="20" rx="10"/><text class="num-t" x="${m.x.toFixed(1)}" y="${(m.y + 4).toFixed(1)}" text-anchor="middle">${m.nums.join(' · ')}</text>`
+      : m.kind === 'far' ? `<path class="far" d="M-7 -6.5L9 0L-7 6.5L-3 0Z" transform="translate(${m.x.toFixed(1)} ${m.y.toFixed(1)}) rotate(${m.turn.toFixed(0)})"/>`
+      : m.kind === 'bed' ? `<rect class="ap bed" x="${(m.x - 6).toFixed(1)}" y="${(m.y - 6).toFixed(1)}" width="12" height="12" rx="2.5"/>`
       : `<circle class="ap ${m.kind}" cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="${m.w / 2}"/>`;
     return dot + (q ? `<text class="name ${m.kind}" x="${q.x.toFixed(1)}" y="${q.y.toFixed(1)}" text-anchor="${q.an}" font-size="${fs}">${esc(m.name)}</text>` : '');
   }).join('');
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">${land}${lines.map(l => `<path class="${l.cls}" d="${path(l.pts)}"/>`).join('')}${drawn}</svg>`;
 }
+const OSM_LINK = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+const mapFigure = (kind, title, more, stop) => `<figure class="j-map" data-map="${kind}"${stop ? ` data-stop="${esc(stop)}"` : ''}><div class="j-map-box"></div><figcaption><b>${title}</b><span>${more}</span></figcaption></figure>`;
+// The plan of a town, or the button that draws it when it is missing
+function planHTML(t, stop, title) {
+  const s = planStop(t, stop);
+  if (!townMarks(t, s).length) return '';
+  if (s.plan) return mapFigure('plan', title, OSM_LINK, s.id);
+  return `<p class="j-plan-new">${planning.has(s.id) ? `Le plan de ${esc(s.place)} se dessine…` : `<button type="button" class="j-comment-open" data-plan-new="${esc(t.id)}|${esc(s.id)}">📍 Dessiner le plan de ${esc(s.place)}</button>`}</p>`;
+}
 function tripMapsHTML(t) {
   const s = t.sheet, by = s && [...new Set(s.roads.map(r => TRIP_BY[r.by][1]))].join(' et ');
   const maps = [
-    s && t.flights.some(f => AIRPORTS[f.from] && AIRPORTS[f.to]) ? ['air', 'Les vols', ''] : null,
-    hasRoadMap(s) ? ['road', t.flights.length ? 'Sur place' : 'Le trajet', by ? `${by}, ${s.roads.every(r => r.by === 'boat') ? 'trajet approximatif' : 'par la route la plus probable · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}` : ''] : null
-  ].filter(Boolean);
-  return maps.length ? `<div class="j-maps">${maps.map(([kind, title, more]) => `<figure class="j-map" data-map="${kind}"><div class="j-map-box"></div><figcaption><b>${title}</b><span>${more}</span></figcaption></figure>`).join('')}</div>` : '';
+    s && t.flights.some(f => AIRPORTS[f.from] && AIRPORTS[f.to]) ? mapFigure('air', 'Les vols', '') : '',
+    isTownTrip(s) ? planHTML(s, s.stops[0], 'Sur place') : '',
+    hasRoadMap(s) ? mapFigure('road', t.flights.length ? 'Sur place' : 'Le trajet', by ? `${by}, ${s.roads.every(r => r.by === 'boat') ? 'trajet approximatif' : `par la route la plus probable · ${OSM_LINK}`}` : s.plan ? OSM_LINK : '') : ''
+  ].join('');
+  return maps ? `<div class="j-maps">${maps}</div>` : '';
 }
 // Drawn when the trip opens (its box has a size only then), and again when the window changes
 async function fillTripMaps(d) {
@@ -3230,11 +3381,13 @@ async function fillTripMaps(d) {
   if (!figs.length) return;
   const t = journalTrips().find(x => tripKey(x) === d.dataset.trip);
   if (!t) return;
-  const conn = t.conn || connectionsOf(t.flights), data = { air: tracks => airMapData(t, conn, tracks), road: () => roadMapData(t.sheet) };
-  figs.forEach(f => { f.style.setProperty('--shape', mapShape(data[f.dataset.map]()).toFixed(2)); });
+  const conn = t.conn || connectionsOf(t.flights), stopOf = f => t.sheet.stops.find(x => x.id === f.dataset.stop);
+  const data = { air: (f, tracks) => airMapData(t, conn, tracks), road: () => roadMapData(t.sheet), plan: f => townMapData(t.sheet, stopOf(f)) };
+  const said = { air: () => `Les vols du voyage : ${t.flights.map(x => `${city(x.from)} à ${city(x.to)}`).join(', ')}`, road: () => `Le trajet sur place : ${t.sheet.stops.map(x => x.place).join(', ')}`, plan: f => `Plan de ${stopOf(f).place} : ${townMarks(t.sheet, stopOf(f)).map(x => x.name).join(', ')}` };
+  figs.forEach(f => { f.style.setProperty('--shape', mapShape(data[f.dataset.map](f)).toFixed(2)); });
   const draw = (f, tracks) => {
     const box = f.querySelector('.j-map-box'), W = Math.round(box.clientWidth), H = Math.round(box.clientHeight);
-    if (W > 40 && H > 40) box.innerHTML = tripMapSVG(data[f.dataset.map](tracks), W, H, f.dataset.map === 'air' ? `Les vols du voyage : ${t.flights.map(x => `${city(x.from)} à ${city(x.to)}`).join(', ')}` : `Le trajet sur place : ${t.sheet.stops.map(x => x.place).join(', ')}`);
+    if (W > 40 && H > 40) box.innerHTML = tripMapSVG(data[f.dataset.map](f, tracks), W, H, said[f.dataset.map](f));
   };
   figs.forEach(f => draw(f));
   const air = figs.find(f => f.dataset.map === 'air');
@@ -9237,6 +9390,8 @@ const openJournalItem = item => item.dataset.flight ? openFlightDetail(item.data
 $('journal').addEventListener('click', e => {
   const ph = e.target.closest('[data-photo]');
   if (ph) { openTripPhoto(ph.dataset.photo); return; }
+  const draw = e.target.closest('[data-plan-new]');
+  if (draw) { makePlan(...draw.dataset.planNew.split('|')); return; }
   const edit = e.target.closest('[data-stop-edit],[data-trip-edit]');
   if (edit) { if (edit.dataset.tripEdit) openTripForm(edit.dataset.tripEdit); else openStopForm(...edit.dataset.stopEdit.split('|')); return; }
   const note = e.target.closest('[data-note-do]');

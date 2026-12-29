@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.3).
+Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.4).
 
 ---
 
@@ -81,6 +81,7 @@ Rien à faire pour :
 | `world.js` | Contours des pays (Natural Earth, domaine public), pour les petites cartes |
 | `sky.js` | Ce qu'un vol a vu en route : pays survolés, couchers et levers de soleil, calculés depuis le trajet et `world.js`. Utilisé par l'import CSV du site et par `outils/ciel.mjs` (dépôt de données) |
 | `weather.js` | La météo au décollage et à l'atterrissage : relevé de l'aéroport, sinon modèle. Utilisé à l'enregistrement d'un vol et par `outils/meteo.mjs` (dépôt de données) |
+| `plan.js` | Le plan d'une ville autour des lieux d'un voyage : le cadre, la demande à OpenStreetMap, la mer d'après la côte, les tracés simplifiés |
 | `stations.txt` | La station météo de chaque aéroport (`OSL ENGM`), d'après OurAirports. Lu seulement à l'enregistrement d'un vol |
 | `version.txt` | Numéro de version, identique à celui d'`index.html` |
 | `icon.svg`, `icon-32.png`, `icon-192.png`, `apple-touch-icon.png` | Le Spitfire, pour l'onglet et l'écran d'accueil |
@@ -207,23 +208,32 @@ crée pas de doublon. Code : section UPCOMING FLIGHTS de `app.js` (`changeUpcomi
 `{ "schema": 1, "heritage": [ ... ], "trips": [ ... ] }`, un seul fichier pour tous les voyageurs.
 Seul l'onglet « Voyages » le lit : aucun chiffre, succès, rang ou récap n'en dépend.
 
-- un voyage : `{ id, title, start, end, keys, by, from, people, story, notes, roads, points, stops }` ;
+- un voyage : `{ id, title, start, end, keys, by, from, people, story, notes, roads, points, plan, stops }` ;
 - `keys` : ses vols, `"date|départ|arrivée"` (comme dans l'album). C'est le lien avec les carnets : si la date ou
   un aéroport d'un vol change, corriger aussi la clé (`tests/donnees.mjs` le signale). Sans vol : `by`
   (`car`, `train`, `bus`, `boat`) et `from`, la ville de départ. Si deux voyageurs n'ont pas les mêmes dates
   ou les mêmes étapes, faire une fiche pour chacun : elles peuvent alors citer les mêmes vols ;
 - `people` : pour chaque voyageur, les autres personnes comme son carnet les nomme. Un voyageur absent ne voit pas le voyage ;
 - `notes` : les commentaires, `{ arnaud: "..." }`, sur le voyage et sur chaque étape ;
-- une étape : `{ id, place, at, country, from, to, stay: { kind, name }, moments, notes }` ; `kind` : `hotel`,
-  `rental`, `family`, `friends` ou `boat` ; une activité : `{ date, what, note, unesco }`.
+- une étape : `{ id, place, at, country, from, to, stay: { kind, name, at }, plan, moments, notes }` ; `kind` : `hotel`,
+  `rental`, `family`, `friends` ou `boat` ; une activité : `{ date, what, note, unesco, spot: { name, at } }`.
+  `spot` : son lieu sur la carte, avec un nom court. `stay.at` : la position d'un hôtel (jamais d'un logement privé).
+  Les deux viennent du bouton « Placer sur la carte » du formulaire (`findSpot()`).
   Le site range les activités par date (`byDay()`) ; une activité sans date reste derrière celle qu'elle suit ;
+- `plan` d'une étape : le fond de carte de la ville (`box`, eau, parcs, rues), dessiné par `plan.js` après l'enregistrement
+  (`makePlan()`), puis gardé ici : afficher une carte n'appelle aucun service. Il est refait seulement si un nouveau lieu sort
+  du cadre. Si le service ne répond pas, l'étape est enregistrée et le bouton « Dessiner le plan » reste dans le voyage.
+  Un lieu loin des autres devient une flèche au bord, avec sa distance. Un lieu à plus de 10 km de la ville (`TOWN_KM`) va sur
+  la carte du trajet. Un voyage dans une seule ville a son plan en haut, les autres sous chaque étape ;
 - `roads` : le tracé de la route (« encoded polyline »), calculé une fois avec le routeur d'OpenStreetMap, hors du site ;
-  `points` : d'autres lieux à montrer sur la carte ;
+  `points` : d'autres lieux à montrer sur la carte du trajet, sans activité ;
+- `plan` d'un voyage : le fond (rivières, grandes routes) d'une région sans côte ni frontière, fabriqué une fois avec
+  `outils/cartes_voyages.py` (dépôt de données) ;
 - `heritage` : les sites du patrimoine mondial cités par les activités, `{ id, name, year, country }`, avec leur numéro UNESCO.
 
 Jamais d'adresse, de prix ni de réservation. Chez la famille ou des amis : pas de nom, et une position à
 2 décimales (environ 1 km). Code : « Trip sheets » dans la section JOURNAL de `app.js` (`readSheets()`,
-`journalTrips()`, `changeSheets()`, `saveTripForm()`, `saveStopForm()`, `tripMapSVG()`).
+`journalTrips()`, `changeSheets()`, `saveTripForm()`, `saveStopForm()`, `findSpot()`, `makePlan()`, `tripMapSVG()`).
 
 ### Les recherches FlightAware (`recherches.json`)
 
@@ -314,6 +324,8 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | mesonet.agron.iastate.edu (Iowa State University) | Relevés des aéroports (METAR) : température et temps au décollage et à l'atterrissage (`weather.js`). Gratuit, domaine public, une demande par seconde au plus. Reçoit les codes des aéroports et les heures, rien d'autre | Le modèle d'Open-Meteo prend le relais | Une autre archive de METAR |
 | open-meteo.com | La même chose quand il n'y a pas de relevé, d'après un modèle : gratuit pour un usage privé, sans clé, moins de 10,000 demandes par jour, licence CC BY 4.0 (garder le lien « Weather data by Open-Meteo.com » à côté des données). Reçoit la position des aéroports et les jours, rien d'autre | Les nouveaux vols sans relevé n'ont pas de météo, les anciens la gardent | Rien d'obligatoire |
 | geocoding-api.open-meteo.com | La position d'une ville, dans le formulaire d'un voyage sans vol ou d'une étape, seulement quand on touche « Chercher ». Reçoit le nom de la ville, rien d'autre. Données GeoNames (CC BY 4.0, garder le lien dans le formulaire) | Le voyage s'enregistre sans carte | Un autre service de recherche de lieux (`searchPlace()`) |
+| photon.komoot.io (Photon) | La position d'un restaurant, d'un musée ou d'un hôtel, seulement quand on touche « Chercher » sous « Placer sur la carte ». Reçoit le nom tapé et un carré d'environ 80 km autour de la ville, rien d'autre ; jamais une adresse ni un logement privé. Données OpenStreetMap (ODbL, garder le lien) | L'étape s'enregistre, le lieu se place plus tard | Un autre service de recherche de lieux (`findSpot()`) |
+| overpass-api.de (Overpass) | L'eau, les parcs et les rues du plan d'une ville, une fois, après l'enregistrement d'un lieu (`plan.js`). Reçoit les coins d'un carré, rien d'autre. Données OpenStreetMap (ODbL, garder le lien sous la carte) | Les plans déjà dessinés restent ; le bouton « Dessiner le plan » permet de réessayer | Un autre serveur Overpass (`PLAN_API`) |
 | timeapi.io | Fuseau horaire d'un aéroport inconnu | Durée à saisir à la main | Un autre service, ou le fuseau saisi dans `airports` |
 | OurAirports (GitHub) | Liste mondiale des aéroports, pour un aéroport absent | Aéroport à ajouter à la main | Copie locale du fichier CSV |
 

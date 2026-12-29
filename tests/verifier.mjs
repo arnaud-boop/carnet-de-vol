@@ -25,7 +25,7 @@ console.log('Fichiers du site');
 const meta = (readFileSync(join(SITE, 'index.html'), 'utf8').match(/name="app-version" content="([^"]+)"/) || [])[1];
 const file = readFileSync(join(SITE, 'version.txt'), 'utf8').trim();
 meta === file ? ok(`version ${meta} identique dans index.html et version.txt`) : fail(`version différente : index.html = ${meta}, version.txt = ${file}`);
-for (const f of ['app.js', 'airports.js', 'world.js', 'sky.js', 'weather.js']) {
+for (const f of ['app.js', 'airports.js', 'world.js', 'sky.js', 'weather.js', 'plan.js']) {
   try { execFileSync(process.execPath, ['--check', join(SITE, f)], { stdio: 'pipe' }); ok(`${f} sans erreur de syntaxe`); }
   catch (e) { fail(`${f} : ${String(e.stderr).split('\n').slice(0, 4).join(' ')}`); }
 }
@@ -237,7 +237,11 @@ try {
         const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('input', { bubbles: true })); };
         const closed = m => until(() => !$(m).classList.contains('open') && !sheetSaving), bad = [], check = (t, m) => { if (!t) bad.push(m); };
         const file = async f => JSON.stringify((await readDataFile(f)).doc), realFetch = window.fetch, realConfirm = window.confirm, asked = [];
-        window.fetch = (u, o) => String(u).startsWith(GEO) ? (asked.push(String(u)), Promise.resolve(new Response(JSON.stringify({ results: [{ name: 'Testville', latitude: 58.123456, longitude: 11.654321, country_code: 'SE', country: 'Suède', admin1: 'Test' }] })))) : realFetch(u, o);
+        // The place search and the map service answer from here: what is sent to them is checked, and nothing leaves the test
+        const sent = { photon: [], plan: [] }, json = x => Promise.resolve(new Response(JSON.stringify(x))); let planDown = true;
+        const spots = [{ properties: { name: 'Musée d\\'essai', osm_value: 'museum', city: 'Testville' }, geometry: { coordinates: [11.66, 58.125] } }, { properties: { name: 'Trop loin', osm_value: 'restaurant' }, geometry: { coordinates: [12.1, 58.2] } }];
+        const ways = [{ type: 'way', tags: { highway: 'primary', name: 'Rue' }, geometry: [{ lat: 58.1, lon: 11.6 }, { lat: 58.15, lon: 11.7 }] }, { type: 'way', tags: { natural: 'coastline' }, geometry: [{ lat: 58, lon: 11.664 }, { lat: 58.3, lon: 11.664 }] }];
+        window.fetch = (u, o) => String(u).startsWith(PHOTON) ? (sent.photon.push(String(u)), json({ features: /Restaurant/.test(u) ? [] : spots })) : String(u).startsWith(PLAN_API) ? (sent.plan.push(String(o.body)), planDown ? Promise.resolve(new Response('', { status: 504 })) : json({ elements: ways })) : String(u).startsWith(GEO) ? (asked.push(String(u)), Promise.resolve(new Response(JSON.stringify({ results: [{ name: 'Testville', latitude: 58.123456, longitude: 11.654321, country_code: 'SE', country: 'Suède', admin1: 'Test' }] })))) : realFetch(u, o);
         window.confirm = () => true;
         const before = figures(), start = await file(SHEET_FILE), book = await file(dataFile()), was = sheets.map(t => t.id), find = async id => { await searchPlace(id); $(id + '-list').querySelector('button')?.click(); };
         showView('journal');
@@ -265,6 +269,26 @@ try {
           rows()[0].querySelector('[data-moment-move="1"]').click(); check(said() === 'Le 2,Une activité,Le 3', 'la flèche ne déplace pas une activité sans date');
           $('stop-form').requestSubmit(); await closed('stop-modal');
           check(trip().stops[0].moments.map(m => m.what).join() === 'Le 2,Une activité,Le 3', 'l\\'ordre des activités n\\'est pas enregistré');
+          // « Placer sur la carte »: an activity and the hotel, the plan of the town, and what leaves the browser
+          const edit = () => { card().querySelector('.j-stop [data-stop-edit]').click(); return $('stop-modal'); }, press = (box, what) => box.querySelector('[data-spot-do="' + what + '"]').click(), row = () => rows()[0].querySelector('.spot'), bed = $('stop-stay-spot');
+          const seek = async (box, name) => { press(box, 'open'); if (name) box.querySelector('[data-spot-find]').value = name; press(box, 'find'); return until(() => !/Recherche…/.test(box.querySelector('.form-hint').textContent)); };
+          const save = async () => { $('stop-form').requestSubmit(); return await closed('stop-modal') && until(() => !planning.size); }, stop = () => trip().stops[0], drawn = () => [...card().querySelectorAll('.j-map[data-map=plan] svg text.name')].map(x => x.textContent).join();
+          edit(); check(bed.hidden, 'un logement privé peut être cherché'); await seek(row(), 'Musée d\\'essai'); check(!sent.photon.length && /ville/.test(row().textContent), 'la recherche part sans la position de la ville');
+          set('stop-place', 'Testville'); await find('stop-place'); $('stop-stay').value = 'hotel'; stopStayChanged(); set('stop-stay-name', 'Hôtel Essai Testville'); check(!bed.hidden, 'pas de bouton pour un hôtel');
+          press(row(), 'close'); await seek(row(), '12 rue du Test'); check(!sent.photon.length, 'une adresse part vers la recherche de lieux');
+          press(row(), 'close'); await seek(row(), 'Musée d\\'essai'); const q = new URL(sent.photon[0] || PHOTON).searchParams;
+          check(sent.photon.length === 1 && [...q.keys()].sort().join() === 'bbox,lang,lat,limit,lon,q' && q.get('q') === 'Musée d\\'essai' && q.get('lat') === '58.1' && q.get('lon') === '11.7', 'la recherche de lieux n\\'envoie pas seulement le nom et la zone');
+          check(row().querySelectorAll('[data-spot-pick]').length === 2, 'les lieux trouvés ne s\\'affichent pas'); row().querySelector('[data-spot-pick]').click(); row().querySelector('[data-spot-name]').value = 'Le musée';
+          await seek(bed); bed.querySelector('[data-spot-pick]').click(); await save();
+          check(stop().moments[0].spot?.name === 'Le musée' && stop().moments[0].spot.at.join() === '58.125,11.66' && stop().stay.at && !stop().moments[1].spot, 'les lieux placés ne sont pas enregistrés');
+          check(!stop().plan && card().querySelector('[data-plan-new]'), 'sans réponse du service de cartes, l\\'étape ou le bouton du plan manque');
+          planDown = false; card().querySelector('[data-plan-new]').click(); await until(() => stop().plan && !planning.size); await until(() => drawn()); const body = decodeURIComponent(sent.plan.join().replace(/\\+/g, ' '));
+          check(stop().plan?.streets.length === 1 && stop().plan.water.length === 1 && drawn() === 'Le musée,Hôtel Essai' || drawn() === 'Le musée · Hôtel Essai', 'le plan de la ville n\\'est pas dessiné : ' + drawn());
+          check(!/essai|musée|testville/i.test(body), 'la demande du plan contient un nom');
+          const calls = sent.plan.length; edit(); await save(); check(stop().moments[0].spot?.name === 'Le musée' && stop().stay.at && stop().plan && sent.plan.length === calls, 'enregistrer sans rien changer perd un lieu ou refait le plan');
+          edit(); set('stop-stay-name', 'Autre hôtel'); await save(); check(!stop().stay.at && stop().moments[0].spot, 'un autre hôtel garde la position de l\\'ancien');
+          edit(); press(row(), 'drop'); await save(); check(!stop().moments[0].spot && !card().querySelector('.j-map[data-map=plan]'), 'un lieu retiré reste sur la carte');
+          edit(); await seek(row(), 'Restaurant Trop loin'); check(sent.photon.slice(-2).map(u => new URL(u).searchParams.get('q')).join() === 'Restaurant Trop loin,Trop loin', 'un restaurant introuvable n\\'est pas cherché par son seul nom'); row().querySelectorAll('[data-spot-pick]')[1].click(); await save(); check(!card().querySelector('.j-map[data-map=plan]') && wayPlaces(trip()).some(x => x.name === 'Trop loin'), 'un lieu hors de la ville n\\'est pas sur la carte du trajet');
           check(figures() === before && await file(dataFile()) === book, 'un voyage sans vol change le carnet ou ses chiffres');
           openTripForm(id); deleteTripSheet(); await closed('trip-modal');
         }
@@ -274,6 +298,23 @@ try {
       })()`);
       if (bad) bad.length ? bad.forEach(m => fail('voyage sans vol : ' + m)) : ok('voyage sans vol : saisi, complété, modifié et supprimé, sans changer un chiffre');
     } catch (e) { fail('voyage sans vol : ' + e.message); }
+    try {
+      // The maps of the told trips, at three widths: drawn without an error, and every place of a town map has its name
+      const r = await evaluate(`(() => {
+        const bad = []; let n = 0;
+        const draw = (title, data, names) => { n++; for (const W of [286, 356, 480]) {
+          const svg = tripMapSVG(data, W, 380, '');
+          if (/NaN|Infinity|undefined/.test(svg)) bad.push(title + ' : position impossible en largeur ' + W);
+          for (const name of names) if (!svg.includes(esc(name))) bad.push(title + ' : ' + name + ' manque en largeur ' + W);
+        } };
+        for (const s of (sheets || []).filter(s => s.people[carnet])) {
+          if (hasRoadMap(s)) draw(s.title, roadMapData(s), []);
+          for (const x of s.stops) if (x.plan) draw(s.title + ', ' + x.place, townMapData(s, x), townMarks(s, x).map(m => m.name));
+        }
+        return { n, bad };
+      })()`);
+      if (r?.n) r.bad.length ? r.bad.forEach(m => fail('carte de voyage, ' + m)) : ok(`${r.n} cartes de voyage dessinées, tous les lieux des villes nommés`);
+    } catch (e) { fail('cartes des voyages : ' + e.message); }
     const mine = errors.slice(before);
     mine.length ? mine.forEach(e => fail('erreur JavaScript : ' + e)) : ok('aucune erreur JavaScript');
   }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-29.3">
+  <meta name="app-version" content="2026-12-29.4">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -1213,6 +1213,12 @@
     .place-list span{color:var(--text2);font-size:13px;}
     .moment-row{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:8px;margin-bottom:8px;}
     .moment-btns{display:flex;gap:4px;}
+    .spot[hidden]{display:none;}
+    .moment-row .spot{grid-column:1/-1;}
+    #stop-stay-spot{margin:-6px 0 16px;}
+    .spot .place-row{margin-top:2px;}
+    .spot-on{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:13px;color:var(--green);}
+    .spot-on input{flex:1 1 150px;min-width:0;padding:6px 10px;font-size:14px;}
     .moment-btns .btn:disabled{opacity:.3;cursor:default;}
     .form-actions .btn-danger{margin-right:auto;}
     .j-num{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:9px;border-radius:50%;background:var(--accent2);color:var(--card);font:600 12.5px/1 var(--sans);vertical-align:3px;}
@@ -1227,12 +1233,21 @@
     .j-map{flex:calc(var(--shape,1) * 10) 1 0;min-width:0;margin:0;}
     .j-map-box{height:380px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--ocean);}
     .j-map svg{display:block;}
+    .j-stop .j-map{max-width:600px;margin:12px 0 4px;}
+    .j-stop .j-map-box{height:320px;}
+    .j-plan-new{margin:10px 0 0;font-size:13px;color:var(--text2);}
     .j-map .land{fill:var(--land);stroke:var(--land-line);stroke-width:.8;}
     .j-map .trk{fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;}
     .j-map .gc{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:5 5;}
     .j-map .ap{fill:var(--accent2);stroke:var(--card);stroke-width:2;}
     .j-map .ap.via{fill:var(--card);stroke:var(--accent2);}
+    .j-map .ap.bed{fill:var(--green);}
     .j-map .ap.small{fill:var(--text2);stroke-width:1.2;}
+    .j-map .water{fill:var(--ocean);fill-rule:evenodd;stroke:var(--land-line);stroke-width:.6;}
+    .j-map .park{fill:var(--green);fill-rule:evenodd;fill-opacity:.16;}
+    .j-map .river{fill:none;stroke:color-mix(in srgb,var(--ocean) 72%,#5E9DB8);stroke-width:3;stroke-linejoin:round;stroke-linecap:round;}
+    .j-map .street{fill:none;stroke:var(--land-line);stroke-width:1.1;stroke-linejoin:round;stroke-linecap:round;}
+    .j-map .far{fill:var(--accent);stroke:var(--card);stroke-width:1.5;stroke-linejoin:round;}
     .j-map .num{fill:var(--accent2);stroke:var(--card);stroke-width:1.5;}
     .j-map .num-t{fill:var(--card);font:600 12px var(--sans);}
     .j-map .name{font-family:var(--sans);font-weight:600;fill:var(--text);stroke:var(--land);stroke-width:3.5;stroke-linejoin:round;paint-order:stroke;}
@@ -1871,13 +1886,14 @@
         <div class="form-group"><label class="lbl" for="stop-stay">Logement</label><select id="stop-stay" onchange="stopStayChanged()"><option value="">Aucun</option><option value="hotel">🏨 Hôtel</option><option value="rental">🏡 Location</option><option value="family">👪 Chez la famille</option><option value="friends">👋 Chez des amis</option><option value="boat">⛴️ À bord</option></select></div>
         <div class="form-group" id="stop-stay-name-wrap"><label class="lbl" for="stop-stay-name">Nom du logement (facultatif)</label><input type="text" id="stop-stay-name" maxlength="80"></div>
       </div>
+      <div class="spot" id="stop-stay-spot"></div>
       <div class="form-group">
         <span class="lbl">Activités (facultatif)</span>
         <div id="stop-moments" onclick="momentClick(event)" onchange="momentArrows()"></div>
         <button type="button" class="btn btn-ghost btn-sm" onclick="addMomentRow()">+ Activité</button>
         <div class="form-hint" id="stop-moments-hint" hidden>Classées par date. Les flèches changent l'ordre dans une même journée, ou la place d'une activité sans date.</div>
       </div>
-      <div class="form-hint">Recherche de villes : <a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener">Open-Meteo</a>, données <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>.</div>
+      <div class="form-hint">Recherche de villes : <a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener">Open-Meteo</a>, données <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>. Recherche de lieux : <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a>, données © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</div>
       <div class="form-actions">
         <button type="button" class="btn btn-danger" id="stop-delete" onclick="deleteStop()">Supprimer</button>
         <button type="button" class="btn btn-ghost" onclick="closeModal('stop-modal')">Annuler</button>
@@ -2107,7 +2123,7 @@
   if (/[?&]v=/.test(location.search)) {
     try { history.replaceState(null, '', location.pathname + (demo ? '?' + demo : '') + location.hash); } catch (e) {}
   }
-  ['airports.js', 'world.js', 'sky.js', 'weather.js', 'app.js'].forEach(function (f) {
+  ['airports.js', 'world.js', 'sky.js', 'weather.js', 'plan.js', 'app.js'].forEach(function (f) {
     var s = document.createElement('script');
     s.src = f + '?v=' + encodeURIComponent(v);
     s.async = false;

@@ -224,7 +224,7 @@ export function verifierDonnees(dir) {
   // The told trips: hotels, activities and comments, with or without flights
   const told = existsSync(join(dir, 'voyages.json')) ? read('voyages.json') : null;
   if (told) {
-    const KEYS = ['id', 'title', 'start', 'end', 'keys', 'by', 'from', 'people', 'story', 'notes', 'roads', 'points', 'stops'], STOP = ['id', 'place', 'at', 'country', 'from', 'to', 'stay', 'moments', 'notes'];
+    const KEYS = ['id', 'title', 'start', 'end', 'keys', 'by', 'from', 'people', 'story', 'notes', 'roads', 'points', 'plan', 'stops'], STOP = ['id', 'place', 'at', 'country', 'from', 'to', 'stay', 'plan', 'moments', 'notes'];
     const text = v => typeof v === 'string' && v.trim() !== '', ids = new Set(), sites = new Set();
     const unknown = (w, o, keys) => { for (const k of Object.keys(o || {})) if (!keys.includes(k)) err(w, `champ « ${k} » inconnu`); };
     const position = (w, at) => { if (at != null && !(Array.isArray(at) && at.length === 2 && isNum(at[0], -85, 85) && isNum(at[1], -180, 180))) err(w, 'position invalide ([latitude, longitude])'); };
@@ -241,6 +241,14 @@ export function verifierDonnees(dir) {
         if (k) { n++; if (Math.abs(v[0]) > 85e5 || Math.abs(v[1]) > 180e5) return false; }
       }
       return n > 1;
+    };
+    // The background of a map: a shape is one or more lines with a space between them
+    const plan = (w, p) => {
+      if (p == null) return;
+      const b = p.box, LAYERS = ['water', 'parks', 'rivers', 'streets'];
+      unknown(`${w}, fond de carte`, p, ['box', ...LAYERS]);
+      if (!Array.isArray(b) || b.length !== 4 || !b.every(x => isNum(x, -180, 180)) || b[0] >= b[2] || b[1] >= b[3]) err(w, 'cadre du fond de carte invalide ([sud, ouest, nord, est])');
+      for (const k of LAYERS) if (p[k] != null && (!Array.isArray(p[k]) || !p[k].every(x => text(x) && x.split(' ').every(line)))) err(w, `fond de carte : tracé illisible dans ${k}`);
     };
     scanPrivate('voyages.json', told);
     if (told.schema !== 1) err('voyages.json', `schema = ${JSON.stringify(told.schema)}, attendu 1`);
@@ -275,6 +283,7 @@ export function verifierDonnees(dir) {
       comments(w, t?.notes);
       for (const r of t?.roads || []) if (!line(r?.line)) err(w, 'tracé de route illisible');
       for (const x of t?.points || []) { if (!text(x?.name) || !x.at) err(w, 'lieu de la carte sans nom ou sans position'); position(`${w}, ${x?.name}`, x?.at); }
+      plan(w, t?.plan);
       if (!Array.isArray(t?.stops)) { err(w, 'stops doit être un tableau'); continue; }
       const stops = new Set();
       for (const s of t.stops) {
@@ -285,13 +294,15 @@ export function verifierDonnees(dir) {
         position(ws, s?.at); country(ws, s?.country); comments(ws, s?.notes);
         if ((s?.from || s?.to) && (!isDate(s.from) || !isDate(s.to) || s.to < s.from || s.from < t.start || s.to > t.end)) err(ws, 'dates invalides, ou en dehors du voyage');
         if (s?.stay) {
-          unknown(`${ws}, logement`, s.stay, ['kind', 'name']);
+          unknown(`${ws}, logement`, s.stay, ['kind', 'name', 'at']); position(`${ws}, logement`, s.stay.at);
           if (!['hotel', 'rental', 'family', 'friends', 'boat'].includes(s.stay.kind)) err(ws, `logement « ${s.stay.kind} » inconnu`);
           // A private home: no name, and a position of two decimals at most (about 1 km)
-          if (['family', 'friends'].includes(s.stay.kind) && (s.stay.name || (s.at || []).some(v => Math.abs(v * 100 - Math.round(v * 100)) > 1e-6))) err(ws, 'chez la famille ou des amis : pas de nom, et une position à 2 décimales');
+          if (['family', 'friends'].includes(s.stay.kind) && (s.stay.name || s.stay.at || (s.at || []).some(v => Math.abs(v * 100 - Math.round(v * 100)) > 1e-6))) err(ws, 'chez la famille ou des amis : pas de nom, et une position à 2 décimales');
         }
+        plan(ws, s?.plan);
         for (const m of s?.moments || []) {
-          unknown(`${ws}, activité`, m, ['date', 'what', 'note', 'unesco']);
+          unknown(`${ws}, activité`, m, ['date', 'what', 'note', 'unesco', 'spot']);
+          if (m?.spot != null) { unknown(`${ws}, lieu de « ${m.what} »`, m.spot, ['name', 'at']); if (!text(m.spot.name) || !m.spot.at) err(ws, `lieu de « ${m.what} » sans nom ou sans position`); position(`${ws}, lieu de « ${m.what} »`, m.spot.at); }
           if (!text(m?.what)) err(ws, 'activité vide');
           if (m?.date && (!isDate(m.date) || m.date < t.start || m.date > t.end)) err(ws, `activité « ${m.what} » : date invalide, ou en dehors du voyage`);
           if (m?.unesco != null && !sites.has(m.unesco)) err(ws, `patrimoine mondial ${m.unesco} absent de la liste heritage`);
