@@ -2717,7 +2717,7 @@ function buildTrips() {
 //       plan: { box: [south, west, north, east], water, parks, rivers, streets: [shapes] } (what the map is drawn on, for a region
 //         without coast or border; a shape is one or more encoded polylines with a space between them),
 //       stops: [{ id, place, at: [lat, lon], country, from, to, stay: { kind, name, at (a hotel only) },
-//         plan: the same as above, for the town (plan.js draws it),
+//         plan: the same as above, for the town, around: for its surroundings (plan.js draws them),
 //         moments: [{ date, what, note, unesco: id in heritage, spot: { name, at } (its place on the map) }], notes: { traveler id: text } }] }] }
 // Never an address in words: a place is a town. For a private home (family, friends) its position keeps two decimals, about 1 km.
 const SHEET_FILE = 'voyages.json', SHEET_CACHE = 'carnet_voyages';
@@ -2747,7 +2747,7 @@ function readSheets(doc) {
     plan: readPlan(t?.plan),
     stops: list(t?.stops).map(s => ({
       id: text(s?.id), ...where(s), from: day(s?.from), to: day(s?.to), notes: notes(s?.notes),
-      stay: s?.stay ? { kind: STAY_KIND[s.stay.kind] ? s.stay.kind : 'hotel', name: text(s.stay.name), at: isHome(s.stay.kind) ? null : at(s.stay.at) } : null, plan: readPlan(s?.plan),
+      stay: s?.stay ? { kind: STAY_KIND[s.stay.kind] ? s.stay.kind : 'hotel', name: text(s.stay.name), at: isHome(s.stay.kind) ? null : at(s.stay.at) } : null, plan: readPlan(s?.plan), around: readPlan(s?.around),
       moments: byDay(list(s?.moments).map(m => ({ date: day(m?.date), what: text(m?.what), note: text(m?.note), unesco: heritage.get(m?.unesco) || null, spot: text(m?.spot?.name) && at(m.spot.at) ? { name: text(m.spot.name), at: m.spot.at } : null })).filter(m => m.what), m => m.date)
     })).filter(s => s.id && s.place)
   })).filter(t => t.id && t.title && t.start && t.end);
@@ -3181,21 +3181,24 @@ function saveStopForm(e) {
     let s = trip.stops.find(x => x?.id === id);
     if (!s) { if (old) rawSheet(doc, t.id, id); s = { id }; trip.stops.push(s); }
     for (const k of ['at', 'country']) if (!where[k]) delete s[k];
-    if (s.place && s.place !== where.place) delete s.plan;   // another town
+    if (s.place && s.place !== where.place) { delete s.plan; delete s.around; }   // another town
     Object.assign(s, where, { from, to, moments });
     if (kind) s.stay = { kind, ...(name ? { name } : {}), ...(bed ? { at: bed.at } : {}) }; else delete s.stay;
     trip.stops.sort((a, b) => String(a.from || '9').localeCompare(String(b.from || '9')));   // same day: the order they were typed in
   }, `Voyages : étape ${where.place}, ${t.title}`), () => { showToast(old ? 'Étape modifiée.' : 'Étape enregistrée.'); if (!makePlan(t.id, id)) renderJournal(); });
 }
-// The plan of the town, drawn by plan.js after a save (and by the button of a trip whose plan is missing). False: nothing to do
+// The plans of a stop, drawn by plan.js after a save (and by the button of a stop whose plan is missing). False: nothing to do
 const planning = new Set();   // ids of the stops whose plan is on its way
 function makePlan(tripId, stopId) {
-  const t = (sheets || []).find(x => x.id === tripId), s = t?.stops.find(x => x.id === stopId), host = t && s && planStop(t, s), marks = host ? townMarks(t, host).map(m => m.at) : [];
-  if (!marks.length || planning.has(host.id) || holdsAll(host.plan, marks)) return false;
+  const t = (sheets || []).find(x => x.id === tripId), s = t?.stops.find(x => x.id === stopId), host = t && s && planStop(t, s), todo = host ? missingPlans(t, host) : [];
+  if (!todo.length || planning.has(host.id)) return false;
   planning.add(host.id);
   renderJournal();
-  fetchPlan(marks).then(plan => changeSheets(doc => { rawSheet(doc, tripId, host.id).plan = plan; }, `Voyages : plan de ${host.place}, ${t.title}`))
-    .then(() => showToast(`Le plan de ${host.place} est prêt.`), () => showToast(`Le plan de ${host.place} n'a pas pu être dessiné. L'étape est bien enregistrée : réessaie avec « Dessiner le plan ».`, true))
+  const ready = {}, name = `plan ${ofName(host.place)}`;
+  (async () => {
+    try { for (const x of todo) ready[x.key] = await fetchPlan(x.places, x.key === 'around'); }
+    finally { if (Object.keys(ready).length) await changeSheets(doc => { Object.assign(rawSheet(doc, tripId, host.id), ready); }, `Voyages : ${name}, ${t.title}`); }   // one of the two is kept without the other
+  })().then(() => showToast(`Le ${name} est prêt.`), () => showToast(`Le ${name} n'a pas pu être dessiné. L'étape est bien enregistrée : réessaie avec « Dessiner le plan ».`, true))
     .finally(() => { planning.delete(host.id); if (currentView() === 'journal') renderJournal(); });
   return true;
 }
@@ -3208,8 +3211,20 @@ function deleteStop() {
 
 // ─── The two maps of a trip: the flights, then the way on the spot ───
 // Drawn from the country shapes of the site, at the size of their box, so that names and numbers keep a readable size.
-const TOWN_KM = 10;   // a place this close to the center of its stop is on the plan of the town, a further one on the map of the trip
-const inTown = (s, at) => !s.at || haversine(...s.at, ...at) <= TOWN_KM;
+// A place has its name on one of three maps: the plan of the town (TOWN_KM from its center), its surroundings, or the map of the trip.
+// The surroundings hold what would be lost under the mark of the town on the map of the trip: the longer the trip, the further they go
+const TOWN_KM = 10, AROUND_KM = 100;
+const kmFrom = (s, at) => (s.at ? haversine(...s.at, ...at) : 0), inTown = (s, at) => kmFrom(s, at) <= TOWN_KM;
+const tripReach = new WeakMap();   // sheet → km
+function aroundKm(t) {
+  if (!tripReach.has(t)) {
+    const box = [90, 180, -90, -180];
+    [...[t.from, ...t.stops, ...t.points].filter(x => x?.at).map(x => x.at), ...t.roads.flatMap(r => r.pts)].forEach(([y, x]) => { box[0] = Math.min(box[0], y); box[1] = Math.min(box[1], x); box[2] = Math.max(box[2], y); box[3] = Math.max(box[3], x); });
+    tripReach.set(t, box[0] > box[2] ? TOWN_KM : Math.min(AROUND_KM, Math.max(TOWN_KM, haversine(...box) * 0.12)));
+  }
+  return tripReach.get(t);
+}
+const isAround = (t, s, at) => !inTown(s, at) && kmFrom(s, at) <= aroundKm(t);
 const inBox = (plan, at) => at[0] >= plan.box[0] && at[0] <= plan.box[2] && at[1] >= plan.box[1] && at[1] <= plan.box[3];
 // Does this plan show the places? The ones too far for it are arrows
 const holdsAll = (plan, places) => !!plan && planBox(places).kept.every(p => inBox(plan, p));
@@ -3218,19 +3233,28 @@ const isTownTrip = s => !!s && !s.from && s.stops.length > 0 && new Set(s.stops.
   && s.points.every(p => inTown(s.stops[0], p.at)) && s.stops.every(x => x.moments.every(m => !m.spot || inTown(x, m.spot.at)));
 // The stop that keeps the plan
 const planStop = (t, s) => (isTownTrip(t) ? t.stops.find(x => x.plan) || t.stops[0] : s);
-// The places of a plan, each once: the activities, then the hotels, without the name of the town ("Grand Hôtel Testville" is "Grand Hôtel")
+// The places of a stop: its activities, then its hotel, without the name of the town ("Grand Hôtel Testville" is "Grand Hôtel")
+const stopPlaces = s => [...s.moments.filter(m => m.spot).map(m => m.spot), ...(s.stay?.at && s.stay.name ? [{ name: s.stay.name.replace(s.place, '').replace(/\s+/g, ' ').trim() || s.stay.name, at: s.stay.at, bed: true }] : [])];
+// Each place once
+const onePlace = (out, p) => { if (!out.some(o => norm(o.name) === norm(p.name) && haversine(...o.at, ...p.at) < 0.3)) out.push({ name: p.name, at: p.at, bed: p.bed }); return out; };
 function townMarks(t, s) {
-  const out = [], all = isTownTrip(t), stops = all ? t.stops : [s];
-  const add = (name, at, bed) => { if (!out.some(o => norm(o.name) === norm(name) && haversine(...o.at, ...at) < 0.3)) out.push({ name, at, bed }); };
-  stops.forEach(x => x.moments.forEach(m => { if (m.spot && inTown(x, m.spot.at)) add(m.spot.name, m.spot.at); }));
-  if (all) t.points.forEach(p => add(p.name, p.at));
-  stops.forEach(x => { if (x.stay?.at && x.stay.name && inTown(x, x.stay.at)) add(x.stay.name.replace(x.place, '').replace(/\s+/g, ' ').trim() || x.stay.name, x.stay.at, true); });
+  const all = isTownTrip(t), here = (all ? t.stops : [s]).flatMap(x => stopPlaces(x).filter(p => inTown(x, p.at)));
+  return [...here.filter(p => !p.bed), ...(all ? t.points : []), ...here.filter(p => p.bed)].reduce(onePlace, []);
+}
+const aroundMarks = (t, s) => stopPlaces(s).filter(p => isAround(t, s, p.at)).reduce(onePlace, []);
+// The town alone has no plan when the only thing to show there is the hotel and the surroundings have their own: it goes with them
+const townPlan = (t, s) => { const m = townMarks(t, s); return m.every(p => p.bed) && aroundMarks(t, s).length ? [] : m; };
+// What is still to draw for a stop: { key, places }
+function missingPlans(t, s) {
+  const town = townPlan(t, s).map(m => m.at), far = aroundMarks(t, s).map(m => m.at), out = [];
+  if (town.length && !holdsAll(s.plan, town)) out.push({ key: 'plan', places: town });
+  if (far.length && !(s.around && far.every(p => inBox(s.around, p)))) out.push({ key: 'around', places: [s.at, ...far] });
   return out;
 }
-// The other places of the map of a trip: the ones of the file, then the activities out of town
+// The other places of the map of a trip: the ones of the file, then the ones too far from their stop
 function wayPlaces(s) {
   const out = s.points.map(p => ({ ...p }));
-  s.stops.forEach(x => x.moments.forEach(m => { if (m.spot && !inTown(x, m.spot.at) && !out.some(o => norm(o.name) === norm(m.spot.name))) out.push({ ...m.spot }); }));
+  s.stops.forEach(x => stopPlaces(x).forEach(p => { if (!inTown(x, p.at) && !isAround(s, x, p.at) && !out.some(o => norm(o.name) === norm(p.name))) out.push({ name: p.name, at: p.at }); }));
   return out;
 }
 const hasRoadMap = s => !!s && !(isTownTrip(s) && townMarks(s, s.stops[0]).length) && (s.roads.length > 0 || [s.from, ...s.stops, ...wayPlaces(s)].filter(x => x?.at).length > 1);
@@ -3269,6 +3293,12 @@ function townMapData(t, s) {
   const places = townMarks(t, s), marks = places.map(p => ({ at: p.at, name: p.name, kind: !inBox(s.plan, p.at) ? 'far' : p.bed ? 'bed' : 'spot' })), near = marks.filter(m => m.kind !== 'far');
   const lines = isTownTrip(t) ? t.roads.map(r => ({ pts: r.pts, cls: r.by === 'car' ? 'trk' : 'gc' })) : [];
   return { lines, marks, frame: (near.length ? near : [{ at: [(s.plan.box[0] + s.plan.box[2]) / 2, (s.plan.box[1] + s.plan.box[3]) / 2] }]).map(m => m.at), plan: s.plan };
+}
+// The surroundings of a town: the town with its number, as on the map of the trip, or its hotel when nothing else is placed there
+function aroundMapData(t, s) {
+  const bed = townMarks(t, s).find(p => p.bed), home = bed && !townPlan(t, s).length ? { at: bed.at, name: `${s.place} · ${bed.name}`, kind: 'bed' } : { at: s.at, name: s.place, kind: 'stop', nums: [t.stops.indexOf(s) + 1] };
+  const marks = [home, ...aroundMarks(t, s).map(p => ({ at: p.at, name: p.name, kind: !inBox(s.around, p.at) ? 'far' : p.bed ? 'bed' : 'spot' }))];
+  return { lines: [], marks, frame: marks.filter(m => m.kind !== 'far').map(m => m.at), plan: s.around };
 }
 function mapBounds(frame) {
   const xs = frame.map(p => p[1]), ys = frame.map(p => mercY(p[0]));
@@ -3359,12 +3389,12 @@ function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
 }
 const OSM_LINK = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 const mapFigure = (kind, title, more, stop) => `<figure class="j-map" data-map="${kind}"${stop ? ` data-stop="${esc(stop)}"` : ''}><div class="j-map-box"></div><figcaption><b>${title}</b><span>${more}</span></figcaption></figure>`;
-// The plan of a town, or the button that draws it when it is missing
+// The plan of a town and the one of its surroundings, and the button that draws them when one is missing
 function planHTML(t, stop, title) {
-  const s = planStop(t, stop);
-  if (!townMarks(t, s).length) return '';
-  if (s.plan) return mapFigure('plan', title, OSM_LINK, s.id);
-  return `<p class="j-plan-new">${planning.has(s.id) ? `Le plan de ${esc(s.place)} se dessine…` : `<button type="button" class="j-comment-open" data-plan-new="${esc(t.id)}|${esc(s.id)}">📍 Dessiner le plan de ${esc(s.place)}</button>`}</p>`;
+  const s = planStop(t, stop), figs = [s.plan && townPlan(t, s).length ? mapFigure('plan', title, OSM_LINK, s.id) : '', s.around && aroundMarks(t, s).length ? mapFigure('around', `Autour ${esc(ofName(s.place))}`, OSM_LINK, s.id) : ''].filter(Boolean);
+  const maps = figs.length > 1 ? `<div class="j-stop-maps">${figs.join('')}</div>` : figs.join('');
+  if (!missingPlans(t, s).length) return maps;
+  return `${maps}<p class="j-plan-new">${planning.has(s.id) ? `Le plan ${esc(ofName(s.place))} se dessine…` : `<button type="button" class="j-comment-open" data-plan-new="${esc(t.id)}|${esc(s.id)}">📍 Dessiner le plan ${esc(ofName(s.place))}</button>`}</p>`;
 }
 function tripMapsHTML(t) {
   const s = t.sheet, by = s && [...new Set(s.roads.map(r => TRIP_BY[r.by][1]))].join(' et ');
@@ -3382,8 +3412,8 @@ async function fillTripMaps(d) {
   const t = journalTrips().find(x => tripKey(x) === d.dataset.trip);
   if (!t) return;
   const conn = t.conn || connectionsOf(t.flights), stopOf = f => t.sheet.stops.find(x => x.id === f.dataset.stop);
-  const data = { air: (f, tracks) => airMapData(t, conn, tracks), road: () => roadMapData(t.sheet), plan: f => townMapData(t.sheet, stopOf(f)) };
-  const said = { air: () => `Les vols du voyage : ${t.flights.map(x => `${city(x.from)} à ${city(x.to)}`).join(', ')}`, road: () => `Le trajet sur place : ${t.sheet.stops.map(x => x.place).join(', ')}`, plan: f => `Plan de ${stopOf(f).place} : ${townMarks(t.sheet, stopOf(f)).map(x => x.name).join(', ')}` };
+  const data = { air: (f, tracks) => airMapData(t, conn, tracks), road: () => roadMapData(t.sheet), plan: f => townMapData(t.sheet, stopOf(f)), around: f => aroundMapData(t.sheet, stopOf(f)) };
+  const said = { air: () => `Les vols du voyage : ${t.flights.map(x => `${city(x.from)} à ${city(x.to)}`).join(', ')}`, road: () => `Le trajet sur place : ${t.sheet.stops.map(x => x.place).join(', ')}`, plan: f => `Plan de ${stopOf(f).place} : ${townMarks(t.sheet, stopOf(f)).map(x => x.name).join(', ')}`, around: f => `Autour ${ofName(stopOf(f).place)} : ${aroundMarks(t.sheet, stopOf(f)).map(x => x.name).join(', ')}` };
   figs.forEach(f => { f.style.setProperty('--shape', mapShape(data[f.dataset.map](f)).toFixed(2)); });
   const draw = (f, tracks) => {
     const box = f.querySelector('.j-map-box'), W = Math.round(box.clientWidth), H = Math.round(box.clientHeight);

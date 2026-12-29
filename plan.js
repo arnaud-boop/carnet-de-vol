@@ -4,16 +4,18 @@
 const PLAN_API = 'https://overpass-api.de/api/interpreter';
 const PLAN_STREETS = [   // from the finest: the widest town, in km, that shows them, then their kinds
   [4.5, 'motorway|trunk|primary|secondary|tertiary|pedestrian|residential|living_street|unclassified'],
-  [9, 'motorway|trunk|primary|secondary|tertiary|pedestrian'], [16, 'motorway|trunk|primary|secondary|tertiary'], [Infinity, 'motorway|trunk|primary']
+  [9, 'motorway|trunk|primary|secondary|tertiary|pedestrian'], [16, 'motorway|trunk|primary|secondary|tertiary'],
+  [60, 'motorway|trunk|primary|secondary'], [120, 'motorway|trunk|primary'], [Infinity, 'motorway|trunk']
 ];
 const PLAN_MAX = 26000;   // characters: a dense town keeps only its larger streets
 const planKm = (a, b) => Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos(a[0] * Math.PI / 180)) * 111.32;
 
-// The square to draw for these places ([lat, lon]), and the ones it holds: a place far from the others is left to an arrow
-function planBox(places) {
+// The square to draw for these places ([lat, lon]), and the ones it holds: a place far from the others is left to an arrow.
+// all: the surroundings of a town, that hold every place
+function planBox(places, all) {
   const mid = k => { const v = places.map(p => p[k]).sort((a, b) => a - b), n = v.length; return (v[(n - 1) >> 1] + v[n >> 1]) / 2; };
   const c = [mid(0), mid(1)], far = places.map(p => planKm(p, c)).sort((a, b) => a - b);
-  const reach = Math.max(3, 3 * far[(far.length - 1) >> 1], far[0]), kept = places.filter(p => planKm(p, c) <= reach);
+  const reach = Math.max(3, 3 * far[(far.length - 1) >> 1], far[0]), kept = places.filter(p => all || planKm(p, c) <= reach);
   const lat = kept.map(p => p[0]), lon = kept.map(p => p[1]), y = (Math.min(...lat) + Math.max(...lat)) / 2, x = (Math.min(...lon) + Math.max(...lon)) / 2;
   const tall = (Math.max(...lat) - Math.min(...lat)) * 111.32, wide = (Math.max(...lon) - Math.min(...lon)) * 111.32 * Math.cos(y * Math.PI / 180);
   const km = 2.3 * Math.max(tall, wide, 0.9), dy = km / 2 / 111.32, dx = dy / Math.cos(y * Math.PI / 180);
@@ -22,10 +24,12 @@ function planBox(places) {
 const planLevel = km => PLAN_STREETS.findIndex(([most]) => km <= most);
 function planQuery({ box, km }) {
   const b = `(${box.join(',')})`;
+  // Wider than a town: no parks nor ponds, but the rivers
+  if (km > 16) return `[out:json][timeout:40];(way["natural"="water"](if:length()>${Math.round(km * 80)})${b};relation["natural"="water"]${b};way["waterway"="river"]${b};way["natural"="coastline"]${b};way["highway"~"^(${PLAN_STREETS[planLevel(km)][1]})$"]${b};);out tags geom;`;
   return `[out:json][timeout:30];(way["natural"="water"]${b};relation["natural"="water"]${b};way["natural"="coastline"]${b};way["leisure"~"^(park|garden)$"]${b};relation["leisure"="park"]${b};way["highway"~"^(${PLAN_STREETS[planLevel(km)][1]})$"]${b};);out tags geom;`;
 }
-async function fetchPlan(places) {
-  const area = planBox(places);
+async function fetchPlan(places, all) {
+  const area = planBox(places, all);
   const r = await fetch(PLAN_API, { method: 'POST', body: new URLSearchParams({ data: planQuery(area) }), signal: AbortSignal.timeout(45000) });
   if (!r.ok) throw new Error(`OpenStreetMap ${r.status}`);
   return buildPlan(area, (await r.json()).elements || []);
@@ -159,16 +163,18 @@ function planSea(coast, box) {
 }
 // What Overpass answered, as the "plan" of voyages.json. A shape is its rings, one space between them (the others are holes)
 function buildPlan({ box, km }, elements) {
-  const line = g => (g || []).filter(Boolean).map(p => [p.lat, p.lon]), tol = Math.max(3, km * 1.2), coast = [], shapes = { water: [], parks: [] }, streets = [];
+  const line = g => (g || []).filter(Boolean).map(p => [p.lat, p.lon]), tol = Math.max(3, km * 1.2), coast = [], shapes = { water: [], parks: [] }, streets = [], rivers = new Map();
   for (const el of elements) {
     const t = el.tags || {};
     if (t.highway) { if (t.area !== 'yes') streets.push({ kind: t.highway, name: t.name || t.highway, pts: line(el.geometry) }); continue; }
+    if (t.waterway) { rivers.set(t.name || '', [...(rivers.get(t.name || '') || []), line(el.geometry)]); continue; }
     if (t.natural === 'coastline') { coast.push(line(el.geometry)); continue; }
     const rings = planJoin(el.type === 'relation' ? (el.members || []).filter(m => m.type === 'way').map(m => line(m.geometry)) : [line(el.geometry)]).filter(r => r.length > 3 && planSame(r[0], r[r.length - 1]));
     if (rings.length) shapes[t.natural === 'water' ? 'water' : 'parks'].push(rings);
   }
   const sea = planSea(coast, box), draw = (rings, least) => rings.map(r => planClipRing(r, box)).filter(r => r && planSize(r) > least).map(r => planEncode(planSimplify(r, tol))).join(' ');
   const least = Math.max(150, km * km * 40), plan = { box, water: [...(sea ? [sea] : []), ...shapes.water].map(r => draw(r, least)).filter(Boolean), parks: shapes.parks.map(r => draw(r, least * 8)).filter(Boolean) };
+  if (rivers.size) plan.rivers = [...rivers.keys()].sort().flatMap(k => planJoin(rivers.get(k))).flatMap(l => planClipLine(l, box)).map(l => planEncode(planSimplify(l, tol * 1.3)));
   for (let level = planLevel(km); level < PLAN_STREETS.length; level++) {
     const kinds = new Set(PLAN_STREETS[level][1].split('|')), by = new Map();
     streets.filter(x => kinds.has(x.kind)).forEach(x => by.set(x.name, [...(by.get(x.name) || []), x.pts]));

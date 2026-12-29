@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.4).
+Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.5).
 
 ---
 
@@ -215,7 +215,7 @@ Seul l'onglet « Voyages » le lit : aucun chiffre, succès, rang ou récap n'en
   ou les mêmes étapes, faire une fiche pour chacun : elles peuvent alors citer les mêmes vols ;
 - `people` : pour chaque voyageur, les autres personnes comme son carnet les nomme. Un voyageur absent ne voit pas le voyage ;
 - `notes` : les commentaires, `{ arnaud: "..." }`, sur le voyage et sur chaque étape ;
-- une étape : `{ id, place, at, country, from, to, stay: { kind, name, at }, plan, moments, notes }` ; `kind` : `hotel`,
+- une étape : `{ id, place, at, country, from, to, stay: { kind, name, at }, plan, around, moments, notes }` ; `kind` : `hotel`,
   `rental`, `family`, `friends` ou `boat` ; une activité : `{ date, what, note, unesco, spot: { name, at } }`.
   `spot` : son lieu sur la carte, avec un nom court. `stay.at` : la position d'un hôtel (jamais d'un logement privé).
   Les deux viennent du bouton « Placer sur la carte » du formulaire (`findSpot()`).
@@ -223,8 +223,12 @@ Seul l'onglet « Voyages » le lit : aucun chiffre, succès, rang ou récap n'en
 - `plan` d'une étape : le fond de carte de la ville (`box`, eau, parcs, rues), dessiné par `plan.js` après l'enregistrement
   (`makePlan()`), puis gardé ici : afficher une carte n'appelle aucun service. Il est refait seulement si un nouveau lieu sort
   du cadre. Si le service ne répond pas, l'étape est enregistrée et le bouton « Dessiner le plan » reste dans le voyage.
-  Un lieu loin des autres devient une flèche au bord, avec sa distance. Un lieu à plus de 10 km de la ville (`TOWN_KM`) va sur
-  la carte du trajet. Un voyage dans une seule ville a son plan en haut, les autres sous chaque étape ;
+  Un lieu loin des autres devient une flèche au bord, avec sa distance. Un voyage dans une seule ville a son plan en haut,
+  les autres sous chaque étape ;
+- `around` d'une étape : le fond de la carte « Autour de », pour les lieux à plus de 10 km de la ville (`TOWN_KM`). Elle existe
+  quand ces lieux seraient cachés par le numéro de la ville sur la carte du trajet : jusqu'à 12 % de la longueur du voyage,
+  100 km au plus (`aroundKm()`). Plus loin, ils sont sur la carte du trajet. Si l'hôtel est le seul lieu en ville, il passe
+  sur cette carte et le plan de la ville n'est pas montré ;
 - `roads` : le tracé de la route (« encoded polyline »), calculé une fois avec le routeur d'OpenStreetMap, hors du site ;
   `points` : d'autres lieux à montrer sur la carte du trajet, sans activité ;
 - `plan` d'un voyage : le fond (rivières, grandes routes) d'une région sans côte ni frontière, fabriqué une fois avec

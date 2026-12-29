@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-29.4">
+  <meta name="app-version" content="2026-12-29.5">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -1235,6 +1235,8 @@
     .j-map svg{display:block;}
     .j-stop .j-map{max-width:600px;margin:12px 0 4px;}
     .j-stop .j-map-box{height:320px;}
+    .j-stop-maps{display:flex;gap:0 14px;}
+    .j-stop-maps .j-map{max-width:none;}
     .j-plan-new{margin:10px 0 0;font-size:13px;color:var(--text2);}
     .j-map .land{fill:var(--land);stroke:var(--land-line);stroke-width:.8;}
     .j-map .trk{fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;}
@@ -1521,6 +1523,7 @@
       .moment-row{grid-template-columns:minmax(0,1fr) auto;margin-bottom:16px;}
       .moment-row input[type=text]{grid-row:2;grid-column:1/-1;}
       .j-maps{flex-direction:column;padding:14px;}
+      .j-stop-maps{flex-direction:column;}
       .j-map{flex:none;}
       .j-map-box{width:100%;height:auto;aspect-ratio:var(--shape,1);max-height:380px;}
       .j-comment textarea{font-size:16px;}

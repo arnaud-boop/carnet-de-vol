@@ -224,7 +224,7 @@ export function verifierDonnees(dir) {
   // The told trips: hotels, activities and comments, with or without flights
   const told = existsSync(join(dir, 'voyages.json')) ? read('voyages.json') : null;
   if (told) {
-    const KEYS = ['id', 'title', 'start', 'end', 'keys', 'by', 'from', 'people', 'story', 'notes', 'roads', 'points', 'plan', 'stops'], STOP = ['id', 'place', 'at', 'country', 'from', 'to', 'stay', 'plan', 'moments', 'notes'];
+    const KEYS = ['id', 'title', 'start', 'end', 'keys', 'by', 'from', 'people', 'story', 'notes', 'roads', 'points', 'plan', 'stops'], STOP = ['id', 'place', 'at', 'country', 'from', 'to', 'stay', 'plan', 'around', 'moments', 'notes'];
     const text = v => typeof v === 'string' && v.trim() !== '', ids = new Set(), sites = new Set();
     const unknown = (w, o, keys) => { for (const k of Object.keys(o || {})) if (!keys.includes(k)) err(w, `champ « ${k} » inconnu`); };
     const position = (w, at) => { if (at != null && !(Array.isArray(at) && at.length === 2 && isNum(at[0], -85, 85) && isNum(at[1], -180, 180))) err(w, 'position invalide ([latitude, longitude])'); };
@@ -299,7 +299,7 @@ export function verifierDonnees(dir) {
           // A private home: no name, and a position of two decimals at most (about 1 km)
           if (['family', 'friends'].includes(s.stay.kind) && (s.stay.name || s.stay.at || (s.at || []).some(v => Math.abs(v * 100 - Math.round(v * 100)) > 1e-6))) err(ws, 'chez la famille ou des amis : pas de nom, et une position à 2 décimales');
         }
-        plan(ws, s?.plan);
+        plan(ws, s?.plan); plan(`${ws}, alentours`, s?.around);
         for (const m of s?.moments || []) {
           unknown(`${ws}, activité`, m, ['date', 'what', 'note', 'unesco', 'spot']);
           if (m?.spot != null) { unknown(`${ws}, lieu de « ${m.what} »`, m.spot, ['name', 'at']); if (!text(m.spot.name) || !m.spot.at) err(ws, `lieu de « ${m.what} » sans nom ou sans position`); position(`${ws}, lieu de « ${m.what} »`, m.spot.at); }

@@ -241,7 +241,7 @@ try {
         const sent = { photon: [], plan: [] }, json = x => Promise.resolve(new Response(JSON.stringify(x))); let planDown = true;
         const spots = [{ properties: { name: 'Musée d\\'essai', osm_value: 'museum', city: 'Testville' }, geometry: { coordinates: [11.66, 58.125] } }, { properties: { name: 'Trop loin', osm_value: 'restaurant' }, geometry: { coordinates: [12.1, 58.2] } }];
         const ways = [{ type: 'way', tags: { highway: 'primary', name: 'Rue' }, geometry: [{ lat: 58.1, lon: 11.6 }, { lat: 58.15, lon: 11.7 }] }, { type: 'way', tags: { natural: 'coastline' }, geometry: [{ lat: 58, lon: 11.664 }, { lat: 58.3, lon: 11.664 }] }];
-        window.fetch = (u, o) => String(u).startsWith(PHOTON) ? (sent.photon.push(String(u)), json({ features: /Restaurant/.test(u) ? [] : spots })) : String(u).startsWith(PLAN_API) ? (sent.plan.push(String(o.body)), planDown ? Promise.resolve(new Response('', { status: 504 })) : json({ elements: ways })) : String(u).startsWith(GEO) ? (asked.push(String(u)), Promise.resolve(new Response(JSON.stringify({ results: [{ name: 'Testville', latitude: 58.123456, longitude: 11.654321, country_code: 'SE', country: 'Suède', admin1: 'Test' }] })))) : realFetch(u, o);
+        window.fetch = (u, o) => String(u).startsWith(PHOTON) ? (sent.photon.push(String(u)), json({ features: /Restaurant/.test(u) ? [] : spots })) : String(u).startsWith(PLAN_API) ? (sent.plan.push(String(o.body)), planDown ? Promise.resolve(new Response('', { status: 504 })) : json({ elements: ways })) : String(u).startsWith(GEO) ? (asked.push(String(u)), Promise.resolve(new Response(JSON.stringify({ results: [{ name: 'Testville', latitude: /name=D/.test(u) ? 48 : 58.123456, longitude: 11.654321, country_code: 'SE', country: 'Suède', admin1: 'Test' }] })))) : realFetch(u, o);
         window.confirm = () => true;
         const before = figures(), start = await file(SHEET_FILE), book = await file(dataFile()), was = sheets.map(t => t.id), find = async id => { await searchPlace(id); $(id + '-list').querySelector('button')?.click(); };
         showView('journal');
@@ -288,7 +288,11 @@ try {
           const calls = sent.plan.length; edit(); await save(); check(stop().moments[0].spot?.name === 'Le musée' && stop().stay.at && stop().plan && sent.plan.length === calls, 'enregistrer sans rien changer perd un lieu ou refait le plan');
           edit(); set('stop-stay-name', 'Autre hôtel'); await save(); check(!stop().stay.at && stop().moments[0].spot, 'un autre hôtel garde la position de l\\'ancien');
           edit(); press(row(), 'drop'); await save(); check(!stop().moments[0].spot && !card().querySelector('.j-map[data-map=plan]'), 'un lieu retiré reste sur la carte');
-          edit(); await seek(row(), 'Restaurant Trop loin'); check(sent.photon.slice(-2).map(u => new URL(u).searchParams.get('q')).join() === 'Restaurant Trop loin,Trop loin', 'un restaurant introuvable n\\'est pas cherché par son seul nom'); row().querySelectorAll('[data-spot-pick]')[1].click(); await save(); check(!card().querySelector('.j-map[data-map=plan]') && wayPlaces(trip()).some(x => x.name === 'Trop loin'), 'un lieu hors de la ville n\\'est pas sur la carte du trajet');
+          edit(); await seek(row(), 'Restaurant Trop loin'); check(sent.photon.slice(-2).map(u => new URL(u).searchParams.get('q')).join() === 'Restaurant Trop loin,Trop loin', 'un restaurant introuvable n\\'est pas cherché par son seul nom'); row().querySelectorAll('[data-spot-pick]')[1].click(); await save(); const near = () => [...card().querySelectorAll('.j-map[data-map=around] svg text.name')].map(x => x.textContent).join();
+          await until(near); check(stop().around && !card().querySelector('.j-map[data-map=plan]') && near() === 'Testville,Trop loin' && !wayPlaces(trip()).length, 'un lieu hors de la ville n\\'est pas sur la carte des alentours : ' + near());
+          check(!/essai|loin|testville/i.test(decodeURIComponent(sent.plan.join())), 'la demande des alentours contient un nom');
+          edit(); await seek(bed); bed.querySelector('[data-spot-pick]').click(); await save(); await until(() => /Autre/.test(near())); check(near() === 'Testville · Autre hôtel,Trop loin' && !card().querySelector('.j-map[data-map=plan]'), 'l\\'hôtel seul n\\'est pas sur la carte des alentours : ' + near());
+          edit(); await seek(rows()[1].querySelector('.spot'), 'Musée'); rows()[1].querySelector('[data-spot-pick]').click(); await save(); await until(() => /Mus/.test(drawn())); check(/Mus/.test(drawn()) && /Autre hôtel/.test(drawn()) && near() === 'Testville,Trop loin', 'la ville et ses alentours n\\'ont pas chacun leur carte : ' + drawn() + ' / ' + near());
           check(figures() === before && await file(dataFile()) === book, 'un voyage sans vol change le carnet ou ses chiffres');
           openTripForm(id); deleteTripSheet(); await closed('trip-modal');
         }
@@ -310,6 +314,7 @@ try {
         for (const s of (sheets || []).filter(s => s.people[carnet])) {
           if (hasRoadMap(s)) draw(s.title, roadMapData(s), []);
           for (const x of s.stops) if (x.plan) draw(s.title + ', ' + x.place, townMapData(s, x), townMarks(s, x).map(m => m.name));
+          for (const x of s.stops) if (x.around) draw(s.title + ', autour, ' + x.place, aroundMapData(s, x), [x.place, ...aroundMarks(s, x).map(m => m.name)]);
         }
         return { n, bad };
       })()`);
