@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-29.1">
+  <meta name="app-version" content="2026-12-29.2">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -1143,7 +1143,7 @@
     .j-year:first-child{margin-top:6px;}
     .j-year h2{font-family:var(--serif);font-size:42px;font-weight:600;letter-spacing:-1px;line-height:1;}
     .j-year span{font-size:13px;color:var(--text3);}
-    .j-trip{background:var(--card);border:1px solid var(--border);border-radius:18px;overflow:hidden;margin-bottom:20px;}
+    .j-trip{scroll-margin-top:116px;background:var(--card);border:1px solid var(--border);border-radius:18px;overflow:hidden;margin-bottom:20px;}
     .j-trip-head{padding:18px 20px 14px;background:linear-gradient(var(--stub),var(--stub)) top/100% 6px no-repeat,var(--card);border-bottom:2px dashed var(--border);}
     .j-trip-title{font-family:var(--serif);font-size:24px;font-weight:600;letter-spacing:-.2px;line-height:1.2;}
     .j-trip-flags{margin-right:8px;font-size:18px;}
@@ -1166,7 +1166,7 @@
     .j-toggle{display:block;margin-top:12px;font-size:13px;font-weight:600;color:var(--accent2);}
     .j-trip-head:hover .j-toggle{text-decoration:underline;}
     .j-trip[open] .j-show,.j-trip:not([open]) .j-hide{display:none;}
-    .j-tools{display:flex;justify-content:flex-end;margin:4px 0 -8px;}
+    .j-tools{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:4px 0 -8px;}
     .j-trip .pass{border:none;border-radius:0;}
     .j-trip .pass + .pass{border-top:1px dashed var(--border);}
     .j-trip .pass:hover,.j-trip .pass:focus-visible{background:var(--hover);}
@@ -1181,6 +1181,71 @@
     .pass-route .line{flex:1;max-width:140px;border-top:2px dotted var(--text3);position:relative;}
     .pass-route .line::after{content:"✈";position:absolute;left:50%;top:-12px;transform:translateX(-50%);color:var(--accent);font-size:15px;background:var(--card);padding:0 4px;}
     .pass-cities{display:flex;justify-content:space-between;max-width:290px;font-size:12px;color:var(--text2);gap:10px;}
+    /* A trip with its sheet (voyages.json): the stops between the flights, the story, the photos */
+    .j-stops{margin-top:6px;font-size:14px;color:var(--text2);}
+    .j-road b{font-size:16px;margin-right:2px;}
+    .j-story{padding:16px max(20px,calc(100% - 76ch)) 16px 20px;font-size:15px;line-height:1.6;color:var(--text);border-bottom:1px dashed var(--border);}
+    .j-stop{padding:16px 20px 18px;}
+    .j-trip .j-stop + .pass,.j-trip .pass + .j-stop,.j-stop + .j-stop{border-top:1px dashed var(--border);}
+    .j-stop-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 12px;}
+    .j-stop-head h3{font-family:var(--serif);font-size:20px;font-weight:600;line-height:1.2;}
+    .j-stop-head span{font:500 12.5px var(--mono);color:var(--text2);white-space:nowrap;}
+    .j-stay{display:flex;gap:10px;margin-top:8px;font-size:14.5px;}
+    .j-stay i{font-style:normal;line-height:1.4;}
+    .j-moments small{display:block;font-size:13px;color:var(--text2);}
+    .j-stay b{font-weight:600;}
+    .j-moments{list-style:none;margin-top:12px;display:grid;gap:7px;font-size:14.5px;}
+    .j-moments li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 10px;align-items:baseline;}
+    .j-moments time{font:500 12px var(--mono);color:var(--text3);}
+    .j-moments.plain li{display:block;}
+    .j-moments.plain time{display:none;}
+    .j-unesco{border:1px solid var(--accent2);border-radius:999px;background:none;color:var(--accent2);font:600 10.5px/1 var(--sans);letter-spacing:.05em;padding:3px 7px;margin-left:4px;vertical-align:1.5px;cursor:pointer;}
+    .j-unesco:hover{background:var(--accent-bg);}
+    .j-heritage b{display:block;font-weight:600;font-size:14px;}
+    .j-heritage small{color:var(--text2);font-size:12.5px;}
+    .j-comment .j-comment-open + .j-comment-open{margin-left:16px;}
+    .j-add{padding:8px 20px 12px;border-top:1px dashed var(--border);}
+    .place-row{display:flex;gap:8px;}
+    .place-row input{flex:1;min-width:0;}
+    .place-list{display:grid;gap:4px;}
+    .place-list button{text-align:left;background:var(--bg2);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:8px 12px;margin-top:4px;font:14px/1.3 var(--sans);cursor:pointer;}
+    .place-list button:hover{border-color:var(--accent);}
+    .place-list span{color:var(--text2);font-size:13px;}
+    .moment-row{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:8px;margin-bottom:8px;}
+    .moment-btns{display:flex;gap:4px;}
+    .moment-btns .btn:disabled{opacity:.3;cursor:default;}
+    .form-actions .btn-danger{margin-right:auto;}
+    .j-num{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:9px;border-radius:50%;background:var(--accent2);color:var(--card);font:600 12.5px/1 var(--sans);vertical-align:3px;}
+    .j-comment{margin-top:10px;}
+    .j-comment .j-notes{margin:0 0 4px;max-width:76ch;}
+    .j-comment textarea{display:block;width:100%;max-width:76ch;min-height:84px;resize:vertical;background:var(--card);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:9px 12px;font:14.5px/1.55 var(--sans);}
+    .j-comment textarea:focus{border-color:var(--accent);outline:none;}
+    .j-comment-btns{display:flex;gap:8px;margin-top:8px;}
+    .j-comment-open{background:none;border:none;padding:6px 0;margin:-2px 0 -6px;font:600 13px var(--sans);color:var(--accent2);cursor:pointer;}
+    .j-comment-open:hover{text-decoration:underline;}
+    .j-maps{display:flex;gap:14px;padding:16px 20px;border-bottom:1px dashed var(--border);}
+    .j-map{flex:calc(var(--shape,1) * 10) 1 0;min-width:0;margin:0;}
+    .j-map-box{height:380px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--ocean);}
+    .j-map svg{display:block;}
+    .j-map .land{fill:var(--land);stroke:var(--land-line);stroke-width:.8;}
+    .j-map .trk{fill:none;stroke:var(--accent);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;}
+    .j-map .gc{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:5 5;}
+    .j-map .ap{fill:var(--accent2);stroke:var(--card);stroke-width:2;}
+    .j-map .ap.via{fill:var(--card);stroke:var(--accent2);}
+    .j-map .ap.small{fill:var(--text2);stroke-width:1.2;}
+    .j-map .num{fill:var(--accent2);stroke:var(--card);stroke-width:1.5;}
+    .j-map .num-t{fill:var(--card);font:600 12px var(--sans);}
+    .j-map .name{font-family:var(--sans);font-weight:600;fill:var(--text);stroke:var(--land);stroke-width:3.5;stroke-linejoin:round;paint-order:stroke;}
+    .j-map .name.small,.j-map .name.via{font-weight:500;fill:var(--text2);}
+    .j-map figcaption{display:flex;flex-wrap:wrap;gap:0 8px;margin-top:6px;font-size:12px;color:var(--text3);}
+    .j-map figcaption b{font-weight:600;color:var(--text2);}
+    .j-map figcaption a{color:inherit;}
+    .j-photos{display:flex;gap:8px;overflow-x:auto;padding:14px 20px 16px;border-top:1px dashed var(--border);}
+    .j-photos[hidden]{display:none;}
+    .j-photos button{flex:0 0 auto;width:104px;height:104px;padding:0;border:none;border-radius:10px;overflow:hidden;background:var(--bg3);cursor:pointer;}
+    .j-photos button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+    .j-photos img{width:100%;height:100%;object-fit:cover;display:block;}
+    .j-photo-big{display:block;max-width:100%;max-height:72vh;margin:0 auto;border-radius:10px;}
     .j-notes{margin-top:10px;font-size:14.5px;line-height:1.6;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;}
     .has-photo{font-size:12px;margin-left:4px;}
     .stub{width:104px;flex-shrink:0;background:var(--stub);border-left:2px dashed var(--border);border-radius:0 15px 15px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px 6px;text-align:center;}
@@ -1291,7 +1356,7 @@
     /* Form */
     .form-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
     .form-group{margin-bottom:14px;min-width:0;}
-    .form-group label.lbl{display:block;font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px;}
+    .form-group .lbl{display:block;font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px;}
     .form-group input,.form-group select,.form-group textarea{width:100%;background:var(--bg2);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:9px 12px;font-family:inherit;font-size:14px;outline:none;transition:border-color .15s;}
     .form-group input:focus,.form-group select:focus,.form-group textarea:focus{border-color:var(--accent);}
     .form-group textarea{resize:vertical;min-height:70px;}
@@ -1433,6 +1498,17 @@
       .board-sub{text-align:left;}
       .tiles i{min-width:18px;font-size:16px;}
       .j-trip-head{padding:14px 14px 12px;}
+      .j-story,.j-stop{padding-left:14px;padding-right:14px;}
+      .j-photos{padding-left:14px;padding-right:14px;}
+      .j-tools{justify-content:flex-start!important;}
+      #journal-heritage{order:1;}
+      .j-add{padding-left:14px;padding-right:14px;}
+      .moment-row{grid-template-columns:minmax(0,1fr) auto;margin-bottom:16px;}
+      .moment-row input[type=text]{grid-row:2;grid-column:1/-1;}
+      .j-maps{flex-direction:column;padding:14px;}
+      .j-map{flex:none;}
+      .j-map-box{width:100%;height:auto;aspect-ratio:var(--shape,1);max-height:380px;}
+      .j-comment textarea{font-size:16px;}
       .j-trip .stub{border-top:2px dashed var(--border);}
       .ext b{font-size:20px;}
       .st-avg{grid-template-columns:repeat(2,1fr);}
@@ -1744,6 +1820,71 @@
     <div class="stats" id="ach-container"></div>
   </div>
 </main>
+</div>
+
+<!-- Trips without a flight, and the stops of a trip (voyages.json) -->
+<div class="modal-overlay" id="trip-modal" onclick="closeModalOnOverlay(event,'trip-modal')">
+  <div class="modal">
+    <button class="modal-close" type="button" onclick="closeModal('trip-modal')" aria-label="Fermer">✕</button>
+    <h2 id="trip-form-title">Ajouter un voyage sans vol</h2>
+    <form id="trip-form" onsubmit="saveTripForm(event)">
+      <div class="form-group"><label class="lbl" for="trip-title">Titre</label><input type="text" id="trip-title" placeholder="ex. Week-end à la mer" maxlength="80" required></div>
+      <div class="form-row">
+        <div class="form-group"><label class="lbl" for="trip-start">Départ le</label><input type="date" id="trip-start" required></div>
+        <div class="form-group"><label class="lbl" for="trip-end">Retour le</label><input type="date" id="trip-end" required></div>
+      </div>
+      <div class="form-group"><label class="lbl" for="trip-by">Transport</label><select id="trip-by"><option value="car">🚗 Voiture</option><option value="train">🚆 Train</option><option value="bus">🚌 Bus</option><option value="boat">⛴️ Bateau</option></select></div>
+      <div class="form-group">
+        <label class="lbl" for="trip-from">Ville de départ (facultatif)</label>
+        <div class="place-row"><input type="text" id="trip-from" placeholder="ex. Oslo" maxlength="60" autocomplete="off" oninput="document.getElementById('trip-from-list').innerHTML='';placeHint('trip-from')" onkeydown="if(event.key==='Enter'){event.preventDefault();searchPlace('trip-from')}"><button type="button" class="btn btn-secondary" onclick="searchPlace('trip-from')">Chercher</button></div>
+        <div class="form-hint" id="trip-from-hint" aria-live="polite"></div>
+        <div class="place-list" id="trip-from-list"></div>
+      </div>
+      <div class="also-other" id="trip-who-wrap"><span><span>Qui part ?</span><span class="also-other-list" id="trip-who"></span></span></div>
+      <div class="form-group"><label class="lbl" for="trip-with">Avec aussi (facultatif)</label><input type="text" id="trip-with" placeholder="ex. des amis" maxlength="120"><div class="form-hint" id="trip-with-hint"></div></div>
+      <div class="form-group"><label class="lbl" for="trip-story">Récit (facultatif)</label><textarea id="trip-story" placeholder="Le voyage en quelques phrases…"></textarea></div>
+      <div class="form-hint">Recherche de villes : <a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener">Open-Meteo</a>, données <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>.</div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-danger" id="trip-delete" onclick="deleteTripSheet()">Supprimer</button>
+        <button type="button" class="btn btn-ghost" onclick="closeModal('trip-modal')">Annuler</button>
+        <button type="submit" class="btn btn-primary">Enregistrer</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal-overlay" id="stop-modal" onclick="closeModalOnOverlay(event,'stop-modal')">
+  <div class="modal">
+    <button class="modal-close" type="button" onclick="closeModal('stop-modal')" aria-label="Fermer">✕</button>
+    <h2 id="stop-form-title">Ajouter une étape</h2>
+    <form id="stop-form" onsubmit="saveStopForm(event)">
+      <div class="form-group">
+        <label class="lbl" for="stop-place">Lieu</label>
+        <div class="place-row"><input type="text" id="stop-place" placeholder="ex. Florence" maxlength="60" autocomplete="off" required oninput="document.getElementById('stop-place-list').innerHTML='';placeHint('stop-place')" onkeydown="if(event.key==='Enter'){event.preventDefault();searchPlace('stop-place')}"><button type="button" class="btn btn-secondary" onclick="searchPlace('stop-place')">Chercher</button></div>
+        <div class="form-hint" id="stop-place-hint" aria-live="polite"></div>
+        <div class="place-list" id="stop-place-list"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="lbl" for="stop-from">Du</label><input type="date" id="stop-from" required></div>
+        <div class="form-group"><label class="lbl" for="stop-to">Au</label><input type="date" id="stop-to" required></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="lbl" for="stop-stay">Logement</label><select id="stop-stay" onchange="stopStayChanged()"><option value="">Aucun</option><option value="hotel">🏨 Hôtel</option><option value="rental">🏡 Location</option><option value="family">👪 Chez la famille</option><option value="friends">👋 Chez des amis</option><option value="boat">⛴️ À bord</option></select></div>
+        <div class="form-group" id="stop-stay-name-wrap"><label class="lbl" for="stop-stay-name">Nom du logement (facultatif)</label><input type="text" id="stop-stay-name" maxlength="80"></div>
+      </div>
+      <div class="form-group">
+        <span class="lbl">Activités (facultatif)</span>
+        <div id="stop-moments" onclick="momentClick(event)" onchange="momentArrows()"></div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="addMomentRow()">+ Activité</button>
+        <div class="form-hint" id="stop-moments-hint" hidden>Classées par date. Les flèches changent l'ordre dans une même journée, ou la place d'une activité sans date.</div>
+      </div>
+      <div class="form-hint">Recherche de villes : <a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener">Open-Meteo</a>, données <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>.</div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-danger" id="stop-delete" onclick="deleteStop()">Supprimer</button>
+        <button type="button" class="btn btn-ghost" onclick="closeModal('stop-modal')">Annuler</button>
+        <button type="submit" class="btn btn-primary">Enregistrer</button>
+      </div>
+    </form>
+  </div>
 </div>
 
 <!-- Add/Edit Modal -->

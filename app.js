@@ -565,6 +565,7 @@ async function loadRemote() {
   dataSha = sha;
   writeCache();
   refreshUpcoming();
+  refreshSheets();
 }
 
 async function putFile(path, b64, message, sha) {
@@ -863,9 +864,9 @@ function disconnect() {
   if (!confirm('Supprimer la clé d\'accès et la copie locale de cet appareil ?\n\nLes vols restent enregistrés sur GitHub.')) return;
   try {
     localStorage.removeItem(CFG_KEY); localStorage.removeItem(CARNET_KEY);
-    Object.values(CARNETS).forEach(c => localStorage.removeItem(c.cache)); localStorage.removeItem(TRAVELERS_KEY); localStorage.removeItem(UP_CACHE);
+    Object.values(CARNETS).forEach(c => localStorage.removeItem(c.cache)); localStorage.removeItem(TRAVELERS_KEY); localStorage.removeItem(UP_CACHE); localStorage.removeItem(SHEET_CACHE);
   } catch (e) {}
-  upcoming = []; searches = null; clearTimeout(searchTimer);
+  upcoming = []; sheets = null; searches = null; clearTimeout(searchTimer);
   cfg = null; flights = []; routes = []; dataSha = null;
   photoCache.forEach(u => { if (u.startsWith('blob:')) URL.revokeObjectURL(u); });
   photoCache.clear();
@@ -893,6 +894,10 @@ function updateCarnetUI() {
   const tab = document.querySelector('.nav-tab[data-view="flights"]');
   tab.querySelector('.lg').textContent = 'Mes vols';
   tab.querySelector('.sh').textContent = 'Vols';
+  // With the trip sheets, the Journal becomes "Voyages"
+  const name = sheets ? 'Voyages' : 'Journal';
+  document.querySelector('.nav-tab[data-view="journal"]').textContent = name;
+  document.querySelector('#view-journal .fl-title').textContent = name;
   document.title = `Le Grand Cirque · ${CARNETS[carnet].label}`;
 }
 function openWhoModal() { $('who-modal').classList.add('open'); }
@@ -1841,7 +1846,7 @@ async function flightSheet(f) {
   const co2 = co2Of(f);
   const place = a => a.name ? `${esc(a.name)}<br>${esc(a.city)}, ${esc(countryName(a.country))}` : '';
   const arrDay = f.arrivalDate && f.arrivalDate !== f.date ? ` <span style="font-size:11px;color:var(--text3)">(${formatDate(f.arrivalDate)})</span>` : '';
-  const trip = journalTripOf(f);
+  const trip = journalTripOf(f), sheet = trip && sheetOf(trip);
   const [ts, te] = trip?.allDated ? [trip.dStart, trip.dEnd] : [trip?.start, trip?.end];
   const tripWhen = !trip ? '' : trip.memory && !trip.allDated ? trip.when : ts === te ? formatDate(ts) : `${formatDate(ts)} → ${formatDate(te)}`;
   const connection = mem ? f.connection : datedConnection(f);
@@ -1879,7 +1884,7 @@ async function flightSheet(f) {
       ${item('🛩 Avion', esc(f.aircraftType || '–'), esc(f.registration))}
       ${item('🏢 Compagnie', esc(f.airline || '–'), esc(f.flightNumber))}
       ${item('👥 Voyagé avec', esc(f.coTravelers || '–'), '', true)}
-      ${trip ? item('🧳 Voyage', esc(trip.places.join(' · ')), esc([tripWhen, trip.memory ? trip.note : ''].filter(Boolean).join(' · ')), true) : ''}
+      ${trip ? item('🧳 Voyage', esc(sheet?.title || trip.places.join(' · ')), esc([tripWhen, trip.memory ? trip.note : ''].filter(Boolean).join(' · ')), true) : ''}
     </div>
 
     ${f.notes ? `<div class="detail-notes">📝 ${esc(f.notes)}</div>` : ''}
@@ -1902,7 +1907,7 @@ async function flightSheet(f) {
 
     <div class="detail-actions">
       <button class="btn btn-ghost" onclick="closeModal('detail-modal')">Fermer</button>
-      ${trip ? `<button class="btn btn-secondary" data-sheet-trip>Voir le voyage dans le Journal</button>` : ''}
+      ${trip ? `<button class="btn btn-secondary" data-sheet-trip>Voir le voyage${sheets ? '' : ' dans le Journal'}</button>` : ''}
       <button class="btn btn-secondary" onclick="closeModal('detail-modal');openRouteOnMap('${esc(routeKey(f.from, f.to))}')">Voir sur la carte</button>
       ${mem ? '' : `<button class="btn btn-secondary" onclick="closeModal('detail-modal');openModal('${f.id}')">Modifier</button>
       <button class="btn btn-primary" onclick="closeModal('detail-modal');openReturnFlight('${f.id}')" title="Nouveau vol ${esc(f.to)} → ${esc(f.from)}, prérempli">↩ Vol retour</button>
@@ -2693,6 +2698,615 @@ function buildTrips() {
   });
 }
 
+// ─── Trip sheets (voyages.json): the hotels, the highlights and the story of a trip, flown or not ───
+// Kept apart from the logbooks, in one file for every traveler. Only the "Voyages" tab reads them: no figure, rank, map or
+// recap does (they all start from buildTrips). Without the file, the tab is the Journal, as before.
+//   { schema: 1, heritage: [{ id (number of the World Heritage list), name, year (of inscription), country }],
+//     trips: [{ id, title, start, end, keys: [flightKeyOf of its flights], or without a flight: by (car, train, bus, boat),
+//       from: { place, at, country } (where it starts and ends, without a flight),
+//       people: { traveler id: [the others, as this logbook names them] }, story, notes: { traveler id: text },
+//       roads: [{ by, line (encoded polyline) }], points: [{ name, at }] (other places of the map),
+//       stops: [{ id, place, at: [lat, lon], country, from, to, stay: { kind, name },
+//         moments: [{ date, what, note, unesco: id in heritage }], notes: { traveler id: text } }] }] }
+// Never an address: a place is a town. For a private home (family, friends) its position keeps two decimals, about 1 km.
+const SHEET_FILE = 'voyages.json', SHEET_CACHE = 'carnet_voyages';
+let sheets = null;   // null: no file, the tab stays the Journal
+let heritage = new Map();   // the World Heritage sites named by the trips: id -> { id, name, year, country }
+const STAY_KIND = { hotel: ['🏨', 'Hôtel'], rental: ['🏡', 'Location'], family: ['👪', 'Chez la famille'], friends: ['👋', 'Chez des amis'], boat: ['⛴️', 'À bord'] };
+const TRIP_BY = { car: ['🚗', 'en voiture'], train: ['🚆', 'en train'], bus: ['🚌', 'en bus'], boat: ['⛴️', 'en bateau'], plane: ['✈️', 'en avion'] };
+
+// Activities in the order of their dates. One without a date stays behind the one it follows, and a same day keeps its order
+function byDay(list, dateOf) {
+  let day = '';
+  return list.map((x, i) => ({ x, i, day: (day = dateOf(x) || day) })).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.i - b.i)).map(o => o.x);
+}
+function readSheets(doc) {
+  const text = x => (typeof x === 'string' ? x.trim() : ''), list = x => (Array.isArray(x) ? x : []), day = d => (/^\d{4}-\d\d-\d\d$/.test(d) ? d : '');
+  const at = p => (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && Math.abs(p[0]) <= 85 && Math.abs(p[1]) <= 180 ? p : null);
+  const country = c => (/^[A-Z]{2}$/.test(c) ? c : ''), where = x => ({ place: text(x?.place), at: at(x?.at), country: country(x?.country) });
+  const notes = n => Object.fromEntries(Object.entries(n || {}).map(([id, x]) => [id, text(x)]).filter(([, x]) => x));
+  heritage = new Map(list(doc?.heritage).filter(h => Number.isInteger(h?.id) && text(h.name))
+    .map(h => [h.id, { id: h.id, name: text(h.name), year: Number.isInteger(h.year) ? h.year : null, country: country(h.country) }]));
+  sheets = !Array.isArray(doc?.trips) ? null : doc.trips.map(t => ({
+    id: text(t?.id), title: text(t?.title), start: day(t?.start), end: day(t?.end), by: list(t?.keys).length ? 'plane' : TRIP_BY[t?.by] ? t.by : 'car', story: text(t?.story),
+    keys: list(t?.keys).map(text).filter(Boolean), from: text(t?.from?.place) ? where(t.from) : null,
+    people: Object.fromEntries(Object.entries(t?.people || {}).map(([id, p]) => [id, list(p).map(text).filter(Boolean)])),
+    notes: notes(t?.notes), points: list(t?.points).map(p => ({ name: text(p?.name), at: at(p?.at) })).filter(p => p.name && p.at),
+    roads: list(t?.roads).map(r => ({ by: TRIP_BY[r?.by] ? r.by : 'car', pts: decodeLine(text(r?.line)) })).filter(r => r.pts.length > 1),
+    stops: list(t?.stops).map(s => ({
+      id: text(s?.id), ...where(s), from: day(s?.from), to: day(s?.to), notes: notes(s?.notes),
+      stay: s?.stay ? { kind: STAY_KIND[s.stay.kind] ? s.stay.kind : 'hotel', name: text(s.stay.name) } : null,
+      moments: byDay(list(s?.moments).map(m => ({ date: day(m?.date), what: text(m?.what), note: text(m?.note), unesco: heritage.get(m?.unesco) || null })).filter(m => m.what), m => m.date)
+    })).filter(s => s.id && s.place)
+  })).filter(t => t.id && t.title && t.start && t.end);
+}
+// An encoded polyline (five decimals) as [lat, lon] points
+function decodeLine(line) {
+  const out = [], v = [0, 0];
+  for (let i = 0, k = 0; i < line.length; k ^= 1) {
+    let b, shift = 0, x = 0;
+    do { b = line.charCodeAt(i++) - 63; x |= (b & 31) << shift; shift += 5; } while (b >= 32 && i < line.length);
+    v[k] += x & 1 ? ~(x >> 1) : x >> 1;
+    if (k) out.push([v[0] / 1e5, v[1] / 1e5]);
+  }
+  return out;
+}
+function cacheSheets(doc) {
+  try { if (doc) localStorage.setItem(SHEET_CACHE, JSON.stringify(doc)); else localStorage.removeItem(SHEET_CACHE); } catch (e) {}
+}
+// Read after the logbook, like the upcoming flights. Without an answer, the copy of this device stays
+function refreshSheets() {
+  queue(() => readDataFile(SHEET_FILE)).then(({ doc }) => {
+    readSheets(doc);
+    cacheSheets(doc);
+    updateCarnetUI();
+    if (currentView() === 'journal') renderJournal();
+  }).catch(() => {});
+}
+// The dates of a trip of the Journal, when they are known
+const tripDates = t => (t.allDated ? [t.dStart, t.dEnd] : t.memory ? null : [t.start, t.end]);
+// The sheet of a trip with flights: it names them (the same keys in every logbook)
+function sheetOf(t) {
+  const keys = new Set(t.flights.filter(f => !f.memory && f.date).map(flightKeyOf));
+  return (keys.size && (sheets || []).find(s => s.people[carnet] && s.keys.some(k => keys.has(k)))) || null;
+}
+// Every trip of the tab: with flights (and their sheet), remembered, then the sheets without any flight.
+// A sheet whose flights are not found any more is shown too, alone: nothing disappears without a word
+function journalTrips() {
+  // The people named in the sheet were there too, even without a seat on these flights (Papa came by car)
+  const flown = [...buildTrips(), ...memoryJournalTrips()].map(t => {
+    const sheet = sheetOf(t);
+    return { ...t, sheet, people: sheet ? [...new Set([...t.people, ...sheet.people[carnet]])] : t.people };
+  });
+  const used = new Set(flown.map(t => t.sheet).filter(Boolean));
+  const ground = (sheets || []).filter(s => s.people[carnet] && !used.has(s))
+    .map(s => ({ ground: true, sheet: s, flights: [], places: [s.title], countries: [...new Set(s.stops.map(x => x.country).filter(Boolean))], people: s.people[carnet], start: s.start, end: s.end, km: 0 }));
+  return [...flown, ...ground];
+}
+const dayMonth = d => formatDate(d).slice(0, 5);
+function stopHTML(s, t) {
+  const nights = s.from && s.to ? daysBetween(s.from, s.to) : 0, [icon, kind] = STAY_KIND[s.stay?.kind] || [];
+  return `<li class="j-stop">
+    <div class="j-stop-head"><h3>${hasRoadMap(t) && s.at ? `<b class="j-num">${t.stops.indexOf(s) + 1}</b>` : ''}${esc(s.place)}</h3><span>${s.from ? `${dayMonth(s.from)}${s.to && s.to !== s.from ? ` → ${dayMonth(s.to)}` : ''}` : ''}${nights ? ` · ${plural(nights, 'nuit', 'nuits')}` : ''}</span></div>
+    ${s.stay ? `<p class="j-stay"><i aria-hidden="true">${icon}</i><span><b>${esc(s.stay.name || kind)}</b></span></p>` : ''}
+    ${s.moments.length ? `<ul class="j-moments${s.moments.some(m => m.date) ? '' : ' plain'}">${s.moments.map(m => `<li><time>${m.date ? dayMonth(m.date) : ''}</time><span>${esc(m.what)}${m.unesco ? ` <button type="button" class="j-unesco" title="${esc(m.unesco.name)}, patrimoine mondial depuis ${m.unesco.year || '?'}" aria-label="Patrimoine mondial de l'UNESCO : ${esc(m.unesco.name)}. Voir la liste">UNESCO</button>` : ''}${m.note ? `<small>${esc(m.note)}</small>` : ''}</span></li>`).join('')}</ul>` : ''}
+    ${tripNoteHTML(t, s)}
+  </li>`;
+}
+
+// ─── World Heritage: the sites seen in the trips of this logbook, each once, the latest seen first ───
+function heritageSeen() {
+  const seen = new Map();
+  journalTrips().filter(t => t.sheet).forEach(t => t.sheet.stops.forEach(s => s.moments.forEach(m => {
+    if (!m.unesco) return;
+    if (!seen.has(m.unesco.id)) seen.set(m.unesco.id, { ...m.unesco, visits: [] });
+    seen.get(m.unesco.id).visits.push({ date: m.date || s.from || t.sheet.start, exact: !!m.date, t });
+  })));
+  const list = [...seen.values()];
+  list.forEach(h => h.visits.sort((a, b) => b.date.localeCompare(a.date)));
+  return list.sort((a, b) => b.visits[0].date.localeCompare(a.visits[0].date));
+}
+function showHeritage() {
+  const list = heritageSeen(), countries = new Set(list.map(h => h.country).filter(Boolean)).size;
+  showStatPopup('Patrimoine mondial de l\'UNESCO', `<p class="muted" style="margin-bottom:8px">${plural(list.length, 'site vu', 'sites vus')}${countries ? `, ${plural(countries, 'pays', 'pays')}` : ''}. Touche un site pour ouvrir le voyage.</p>
+    <ul class="stat-popup-list j-heritage">${list.map(h => `<li${goAttrs('data-trip-go', tripKey(h.visits[0].t))}>
+      <span class="stat-popup-rank">${h.country ? countryFlag(h.country) : ''}</span>
+      <span><b>${esc(h.name)}</b><small>${h.visits.map(v => `Vu ${v.exact ? `le ${formatDate(v.date)}` : `en ${new Date(v.date + 'T12:00:00Z').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`}, ${esc(v.t.sheet.title)}`).join('<br>')}${h.year ? `<br>Inscrit en ${h.year}` : ''}</small></span>
+    </li>`).join('')}</ul>`);
+}
+function openTripCard(key) {
+  openTrips.add(key);
+  journalYear = '';
+  showView('journal');
+  requestAnimationFrame(() => document.querySelector(`#journal .j-trip[data-trip="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'start' }));
+}
+
+// ─── Comments: one text per trip and one per stop, in each logbook, like the notes of a flight ───
+const noteDrafts = new Map();   // texts being written, kept when the tab is drawn again
+const noteKey = (t, s) => `${carnet}|${t.id}|${s ? s.id : ''}`;
+function tripNoteHTML(t, s) {
+  const key = noteKey(t, s), text = (s || t).notes[carnet] || '', what = s ? `cette étape, ${s.place}` : 'ce voyage';
+  if (noteDrafts.has(key)) return `<div class="j-comment" data-note="${esc(key)}">
+    <textarea aria-label="Commentaire sur ${esc(what)}" placeholder="Souvenirs de ${s ? 'cette étape' : 'ce voyage'}…">${esc(noteDrafts.get(key))}</textarea>
+    <div class="j-comment-btns"><button type="button" class="btn btn-primary" data-note-do="save">Enregistrer</button><button type="button" class="btn btn-ghost" data-note-do="cancel">Annuler</button></div>
+  </div>`;
+  return `<div class="j-comment" data-note="${esc(key)}">${text ? `<p class="j-notes">${esc(text)}</p>` : ''}
+    <button type="button" class="j-comment-open" data-note-do="edit" aria-label="${text ? 'Modifier le' : 'Ajouter un'} commentaire sur ${esc(what)}">${text ? 'Modifier le commentaire' : '+ Commentaire'}</button>${s ? `<button type="button" class="j-comment-open" data-stop-edit="${esc(t.id)}|${esc(s.id)}">Modifier l'étape</button>` : !t.keys.length ? `<button type="button" class="j-comment-open" data-trip-edit="${esc(t.id)}">Modifier le voyage</button>` : ''}</div>`;
+}
+async function tripNoteClick(b) {
+  const box = b.closest('[data-note]'), key = box.dataset.note, [who, id, n] = key.split('|');
+  const find = () => { const t = (sheets || []).find(x => x.id === id); return [t, n === '' ? null : t?.stops.find(x => x.id === n)]; };
+  const [t, s] = find();
+  if (!t || who !== carnet || (n !== '' && !s)) return;
+  const draw = focus => {
+    const now = document.querySelector(`[data-note="${CSS.escape(key)}"]`), [t2, s2] = find();
+    if (!now || !t2 || who !== carnet) return;
+    now.outerHTML = tripNoteHTML(t2, s2);
+    if (focus) document.querySelector(`[data-note="${CSS.escape(key)}"] ${focus}`)?.focus();
+  };
+  if (b.dataset.noteDo === 'edit') { noteDrafts.set(key, (s || t).notes[carnet] || ''); draw('textarea'); return; }
+  if (b.dataset.noteDo === 'cancel') { noteDrafts.delete(key); draw('button'); return; }
+  const text = box.querySelector('textarea').value.trim();
+  box.querySelectorAll('button,textarea').forEach(x => { x.disabled = true; });
+  b.textContent = 'Enregistrement…';
+  setStatus('busy', 'Enregistrement…');
+  try {
+    await saveTripNote(t, s, who, text);
+    noteDrafts.delete(key);
+    setStatus('ok');
+    draw('button');
+    showToast(text ? 'Commentaire enregistré.' : 'Commentaire retiré.');
+  } catch (e) {   // the text stays in the box
+    setStatus('error', e.message);
+    draw('textarea');
+    showToast(`Non enregistré. ${e.message || ''}`, true);
+  }
+}
+// Changes the file as it is now on GitHub: change(doc) edits it in place, what it does not touch stays as it was
+function changeSheets(change, message) {
+  return queue(async () => {
+    for (let tries = 0; ; tries++) {
+      const { doc, sha } = await readDataFile(SHEET_FILE);
+      if (!Array.isArray(doc?.trips)) throw new StoreError('Le fichier des voyages est absent.', -1);
+      change(doc);
+      try { await putFile(SHEET_FILE, utf8ToB64(JSON.stringify(doc, null, 2) + '\n'), message, sha); }
+      catch (e) {
+        if ((e.status === 409 || e.status === 422) && tries < 2) { await new Promise(r => setTimeout(r, 800)); continue; }
+        throw e;
+      }
+      readSheets(doc);
+      cacheSheets(doc);
+      return;
+    }
+  });
+}
+// A trip of the file, or one of its stops
+function rawSheet(doc, id, stop) {
+  const trip = doc.trips.find(x => x?.id === id), found = stop ? trip?.stops?.find(x => x?.id === stop) : trip;
+  if (!found) throw new StoreError('Ce voyage a changé entre-temps : recharge la page.', -1);
+  return found;
+}
+const saveTripNote = (t, s, who, text) => changeSheets(doc => {
+  const where = rawSheet(doc, t.id, s?.id), notes = { ...(where.notes || {}) };
+  if (text) notes[who] = text; else delete notes[who];
+  if (Object.keys(notes).length) where.notes = notes; else delete where.notes;
+}, `Voyages : commentaire sur ${t.title}${s ? `, ${s.place}` : ''}`);
+
+// ─── Trips typed by hand: a trip without a flight, then its stops (also the stops of a trip with flights) ───
+let editTrip = null, editStop = null, sheetSaving = false;   // ids; null: a new one
+const placeFound = {};   // place field -> { text, at, country }: the position found for exactly this text
+const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
+const placeText = id => $(id).value.trim().replace(/\s+/g, ' ');
+function setPlace(id, x) {
+  $(id).value = x?.place || '';
+  placeFound[id] = x?.at ? { text: x.place, at: x.at, country: x.country } : null;
+  $(id + '-list').innerHTML = '';
+  placeHint(id);
+}
+function placeHint(id, msg, cls) {
+  const found = placeFound[id]?.text === placeText(id) && placeFound[id];
+  setHint(id + '-hint', msg || (found ? `📍 Sur la carte${found.country ? ` : ${countryName(found.country)}` : ''}` : 'Une ville ou un village, jamais une adresse. « Chercher » le place sur la carte (facultatif).'), msg ? cls : found ? 'green' : '');
+}
+// Only when the button is pressed, only this field: the name of a town goes to Open-Meteo, nothing else
+async function searchPlace(id) {
+  const name = placeText(id), list = $(id + '-list');
+  list.innerHTML = '';
+  if (name.length < 2) { placeHint(id, 'Écris d\'abord le nom de la ville.', 'red'); return; }
+  if (/\d/.test(name)) { placeHint(id, 'Écris seulement la ville, sans numéro ni adresse.', 'red'); return; }
+  placeHint(id, 'Recherche…', 'loading');
+  try {
+    const r = await fetch(`${GEO}?name=${encodeURIComponent(name)}&count=6&language=fr&format=json`);
+    if (!r.ok) throw new Error();
+    const found = ((await r.json()).results || []).filter(x => Number.isFinite(x.latitude) && Number.isFinite(x.longitude));
+    if (placeText(id) !== name) return;   // typed again meanwhile
+    if (!found.length) { placeHint(id, 'Aucune ville trouvée. Tu peux enregistrer sans la carte.', 'red'); return; }
+    placeHint(id, 'Choisis la bonne ville :', '');
+    list.innerHTML = found.map((x, i) => `<button type="button" data-place="${i}">${countryFlag(x.country_code || '')} <b>${esc(x.name)}</b> <span>${esc([x.admin1, x.country].filter(Boolean).join(', '))}</span></button>`).join('');
+    list.onclick = e => {
+      const x = found[e.target.closest('[data-place]')?.dataset.place];
+      if (!x) return;
+      const place = norm(x.name) === norm(name) ? x.name : name;   // the right accents, but never another name ("Florence" stays, not "Firenze")
+      $(id).value = place;
+      placeFound[id] = { text: place, at: [+x.latitude.toFixed(4), +x.longitude.toFixed(4)], country: /^[A-Z]{2}$/.test(x.country_code) ? x.country_code : '' };
+      list.innerHTML = '';
+      placeHint(id);
+    };
+  } catch (e) { placeHint(id, 'La recherche ne répond pas. Tu peux enregistrer sans la carte.', 'red'); }
+}
+// The place of a field, as the file keeps it
+function placeDoc(id, home) {
+  const place = placeText(id), f = placeFound[id];
+  return !place ? null : { place, ...(f?.text === place ? { at: home ? f.at.map(v => +v.toFixed(2)) : f.at, ...(f.country ? { country: f.country } : {}) } : {}) };
+}
+// The other people of a trip in one logbook: the travelers who came, then the names typed
+const tripMates = (id, who, others) => [...who.filter(x => x !== id && CARNETS[x]).map(x => CARNETS[x].inOther), ...others];
+function openTripForm(id) {
+  const t = id ? (sheets || []).find(x => x.id === id && !x.keys.length) : null, last = [...(sheets || [])].reverse().find(x => x.from);
+  editTrip = t?.id || null;
+  const who = t ? Object.keys(t.people).filter(x => CARNETS[x]) : [carnet], known = who.filter(x => x !== carnet).map(x => norm(CARNETS[x].inOther));
+  $('trip-form-title').textContent = t ? 'Modifier le voyage' : 'Ajouter un voyage sans vol';
+  $('trip-title').value = t?.title || ''; $('trip-start').value = t?.start || ''; $('trip-end').value = t?.end || '';
+  $('trip-by').value = t?.by || 'car'; $('trip-story').value = t?.story || '';
+  setPlace('trip-from', t ? t.from : last?.from);
+  $('trip-who').innerHTML = upWhoHTML(who);
+  $('trip-who-wrap').hidden = travelerIds().length < 2;
+  $('trip-with').value = t ? (t.people[carnet] || []).filter(p => !known.includes(norm(p))).join(', ') : '';
+  $('trip-with-hint').textContent = t && who.length > 1 ? `Change les noms dans le carnet ${CARNETS[carnet].of} seulement.` : '';
+  $('trip-delete').hidden = !t;
+  $('trip-modal').classList.add('open');
+  if (!t) setTimeout(() => $('trip-title').focus(), 50);
+}
+// Runs a save from a form: the buttons wait, the form closes when it is done, and stays with its text if it fails
+async function sheetSave(modal, run, done) {
+  if (sheetSaving) return;
+  const btns = [...$(modal).querySelectorAll('.form-actions button')], main = btns[btns.length - 1], label = main.textContent;
+  sheetSaving = true; btns.forEach(b => { b.disabled = true; }); main.textContent = 'Enregistrement…';
+  setStatus('busy', 'Enregistrement…');
+  try {
+    await run();
+    setStatus('ok');
+    closeModal(modal);
+    done();
+  } catch (e) {
+    setStatus('error', e.message);
+    showToast(`Non enregistré. ${e.message || ''}`, true);
+  } finally { sheetSaving = false; btns.forEach(b => { b.disabled = false; }); main.textContent = label; }
+}
+function saveTripForm(e) {
+  e.preventDefault();
+  const id = editTrip || uid(), isNew = !editTrip, old = (sheets || []).find(x => x.id === editTrip);
+  const title = $('trip-title').value.trim(), start = $('trip-start').value, end = $('trip-end').value, story = $('trip-story').value.trim();
+  const who = travelerIds().length > 1 ? upTicked('trip-who') : [carnet], from = placeDoc('trip-from');
+  if (!title) { showToast('Donne un titre au voyage.', true); return; }
+  if (end < start) { showToast('Le retour doit être après le départ.', true); return; }
+  if (!who.length) { showToast('Coche au moins une personne.', true); return; }
+  const out = old?.stops.find(s => (s.from && s.from < start) || (s.to && s.to > end));
+  if (out) { showToast(`L'étape ${out.place} est en dehors de ces dates. Change-la d'abord.`, true); return; }
+  const taken = who.concat(carnet).map(x => norm(CARNETS[x].inOther)), others = $('trip-with').value.split(',').map(p => p.trim()).filter(p => p && !taken.includes(norm(p)));
+  sheetSave('trip-modal', () => changeSheets(doc => {
+    let t = doc.trips.find(x => x?.id === id);
+    if (!t) {
+      if (!isNew) rawSheet(doc, id);
+      t = { id, title, start, end, by: 'car', people: {}, stops: [] };
+      doc.trips.push(t);
+    }
+    Object.assign(t, { title, start, end, by: $('trip-by').value });
+    // Each logbook names the others its own way ("Maman"): once the trip exists, the names typed here change only the open one.
+    // In another logbook, only the travelers ticked or unticked come and go
+    const was = t.people || {}, left = Object.keys(was).filter(x => !who.includes(x) && CARNETS[x]).map(x => norm(CARNETS[x].inOther));
+    t.people = Object.fromEntries(who.map(x => {
+      if (x === carnet || !Array.isArray(was[x])) return [x, tripMates(x, who, others)];
+      const kept = was[x].filter(p => !left.includes(norm(p)));
+      return [x, [...tripMates(x, who, []).filter(p => !kept.some(k => norm(k) === norm(p))), ...kept]];
+    }));
+    if (from) t.from = from; else delete t.from;
+    if (story) t.story = story; else delete t.story;
+    doc.trips.sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  }, `Voyages : ${isNew ? 'ajout de' : 'modification de'} ${title}`), () => {
+    if (!who.includes(carnet)) { renderJournal(); showToast('Voyage enregistré dans l\'autre carnet.'); return; }
+    openTripCard('v' + id);
+    showToast(isNew ? 'Voyage enregistré. Ajoute maintenant ses étapes.' : 'Voyage modifié.');
+  });
+}
+function deleteTripSheet() {
+  const t = (sheets || []).find(x => x.id === editTrip);
+  if (!t) return;
+  const n = Object.keys(t.people).filter(x => CARNETS[x]).length;
+  if (!confirm(`Supprimer le voyage « ${t.title} » ?\n\nSes étapes et ses commentaires partent avec lui${n > 1 ? ', dans tous les carnets' : ''}.`)) return;
+  sheetSave('trip-modal', () => changeSheets(doc => { rawSheet(doc, t.id); doc.trips = doc.trips.filter(x => x?.id !== t.id); }, `Voyages : suppression de ${t.title}`),
+    () => { renderJournal(); showToast('Voyage supprimé.'); });
+}
+
+function momentRow(m, k) {
+  const t = (sheets || []).find(x => x.id === editTrip);
+  return `<div class="moment-row" data-moment="${k}"><input type="date" aria-label="Date (facultatif)" value="${esc(m?.date || '')}" min="${t.start}" max="${t.end}"><input type="text" aria-label="Activité" placeholder="ex. Le musée de la ville" maxlength="140" value="${esc(m?.what || '')}"><span class="moment-btns"><button type="button" class="btn btn-ghost btn-sm" data-moment-move="-1" aria-label="Monter cette activité">↑</button><button type="button" class="btn btn-ghost btn-sm" data-moment-move="1" aria-label="Descendre cette activité">↓</button><button type="button" class="btn btn-ghost btn-sm" data-moment-del aria-label="Retirer cette activité">✕</button></span></div>`;
+}
+const momentRows = () => [...$('stop-moments').querySelectorAll('.moment-row')], momentDay = r => r.querySelector('input[type=date]').value;
+// The dates decide first: an arrow works inside a same day, or when one of the two activities has no date
+function momentArrows() {
+  const rows = momentRows();
+  rows.forEach((r, i) => r.querySelectorAll('[data-moment-move]').forEach(b => {
+    const next = rows[i + +b.dataset.momentMove], dated = next && momentDay(r) && momentDay(next) && momentDay(r) !== momentDay(next);
+    b.disabled = !next || !!dated; b.title = dated ? 'Classées par date' : '';
+  }));
+  $('stop-moments-hint').hidden = rows.length < 2;
+}
+function sortMomentRows() {
+  const rows = momentRows(), sorted = byDay(rows, momentDay), at = document.activeElement;
+  if (sorted.some((r, i) => r !== rows[i])) {
+    const caret = at.type === 'text' ? [at.selectionStart, at.selectionEnd] : null;
+    $('stop-moments').append(...sorted);
+    if ($('stop-moments').contains(at)) { at.focus({ preventScroll: true }); if (caret) at.setSelectionRange(...caret); }
+  }
+  momentArrows();
+}
+function addMomentRow() {
+  $('stop-moments').insertAdjacentHTML('beforeend', momentRow(null, ''));
+  $('stop-moments').lastElementChild.querySelector('input[type=text]').focus();
+  momentArrows();
+}
+function momentClick(e) {
+  const b = e.target.closest('button'), row = b?.closest('.moment-row'), way = +b?.dataset.momentMove;
+  if (!row) return;
+  if (!way) row.remove();
+  else if (way < 0) row.previousElementSibling.before(row);
+  else row.nextElementSibling.after(row);
+  momentArrows();
+  if (way) (b.disabled ? row.querySelector('[data-moment-move]:not(:disabled)') : b)?.focus();
+}
+// Sorted once the date is left, never while it is typed. The short wait lets a click that leaves the field reach its button
+$('stop-moments').addEventListener('focusout', e => { if (e.target.type === 'date') setTimeout(sortMomentRows, 250); });
+// A private home has no name here: "chez la famille" or "chez des amis", with the town
+const isHome = kind => kind === 'family' || kind === 'friends';
+const stopStayChanged = () => { const k = $('stop-stay').value; $('stop-stay-name-wrap').hidden = !k || isHome(k); };
+function openStopForm(tripId, stopId) {
+  const t = (sheets || []).find(x => x.id === tripId), s = t?.stops.find(x => x.id === stopId), last = t?.stops[t.stops.length - 1];
+  if (!t || (stopId && !s)) return;
+  editTrip = t.id; editStop = s?.id || null;
+  $('stop-form-title').textContent = s ? 'Modifier l\'étape' : 'Ajouter une étape';
+  setPlace('stop-place', s);
+  $('stop-from').min = $('stop-to').min = t.start; $('stop-from').max = $('stop-to').max = t.end;
+  $('stop-from').value = s ? s.from : last?.to || t.start; $('stop-to').value = s ? s.to : t.end;
+  $('stop-stay').value = s?.stay?.kind || ''; $('stop-stay-name').value = s?.stay?.name || '';
+  stopStayChanged();
+  $('stop-moments').innerHTML = (s?.moments || []).map(momentRow).join('');
+  momentArrows();
+  $('stop-delete').hidden = !s;
+  $('stop-modal').classList.add('open');
+  if (!s) setTimeout(() => $('stop-place').focus(), 50);
+}
+function saveStopForm(e) {
+  e.preventDefault();
+  const t = (sheets || []).find(x => x.id === editTrip), old = t?.stops.find(x => x.id === editStop), id = editStop || uid();
+  const kind = $('stop-stay').value, where = placeDoc('stop-place', isHome(kind)), from = $('stop-from').value, to = $('stop-to').value;
+  if (!t || !where) { showToast('Indique le lieu de l\'étape.', true); return; }
+  if (to < from) { showToast('La fin de l\'étape doit être après son début.', true); return; }
+  const name = isHome(kind) ? '' : $('stop-stay-name').value.trim();
+  // The note and the UNESCO mark of an activity stay with it
+  const moments = byDay(momentRows(), momentDay).map(r => {
+    const [date, what] = [...r.querySelectorAll('input')].map(i => i.value.trim()), was = r.dataset.moment === '' ? null : old?.moments[r.dataset.moment];
+    return { ...(date ? { date } : {}), what, ...(was?.note ? { note: was.note } : {}), ...(was?.unesco ? { unesco: was.unesco.id } : {}) };
+  }).filter(m => m.what);
+  sheetSave('stop-modal', () => changeSheets(doc => {
+    const trip = rawSheet(doc, t.id);
+    trip.stops = Array.isArray(trip.stops) ? trip.stops : [];
+    let s = trip.stops.find(x => x?.id === id);
+    if (!s) { if (old) rawSheet(doc, t.id, id); s = { id }; trip.stops.push(s); }
+    for (const k of ['at', 'country']) if (!where[k]) delete s[k];
+    Object.assign(s, where, { from, to, moments });
+    if (kind) s.stay = { kind, ...(name ? { name } : {}) }; else delete s.stay;
+    trip.stops.sort((a, b) => String(a.from || '9').localeCompare(String(b.from || '9')));   // same day: the order they were typed in
+  }, `Voyages : étape ${where.place}, ${t.title}`), () => { renderJournal(); showToast(old ? 'Étape modifiée.' : 'Étape enregistrée.'); });
+}
+function deleteStop() {
+  const t = (sheets || []).find(x => x.id === editTrip), s = t?.stops.find(x => x.id === editStop);
+  if (!s || !confirm(`Supprimer l'étape ${s.place} ?\n\nSes activités et ses commentaires partent avec elle.`)) return;
+  sheetSave('stop-modal', () => changeSheets(doc => { rawSheet(doc, t.id, s.id); const trip = rawSheet(doc, t.id); trip.stops = trip.stops.filter(x => x?.id !== s.id); }, `Voyages : suppression de l'étape ${s.place}, ${t.title}`),
+    () => { renderJournal(); showToast('Étape supprimée.'); });
+}
+
+// ─── The two maps of a trip: the flights, then the way on the spot ───
+// Drawn from the country shapes of the site, at the size of their box, so that names and numbers keep a readable size.
+const hasRoadMap = s => !!s && (s.roads.length > 0 || [s.from, ...s.stops].filter(x => x?.at).length > 1);
+const mercY = lat => Math.log(Math.tan(Math.PI / 4 + lat * D2R / 2)) * R2D;
+// What each map holds. lines: { pts, cls }, marks: { at, name, kind: stop (with its numbers), city, via, small }
+function airMapData(t, conn, tracks) {
+  const known = t.flights.map((f, i) => ({ f, i })).filter(({ f }) => AIRPORTS[f.from] && AIRPORTS[f.to]);
+  const marks = new Map(), frame = [];
+  known.forEach(({ f, i }) => [[f.from, i > 0 && conn[i - 1]], [f.to, conn[i]]].forEach(([c, via]) => {
+    const a = AIRPORTS[c], m = marks.get(a.city) || { at: [a.lat, a.lon], name: a.city, kind: 'via' };
+    if (!via) m.kind = 'city';
+    marks.set(a.city, m);
+  }));
+  const lines = known.map(({ f, i }) => {
+    const A = AIRPORTS[f.from], B = AIRPORTS[f.to], gc = greatCirclePoints(A.lat, A.lon, B.lat, B.lon, 64);
+    frame.push(...gc);
+    return tracks?.[i]?.length > 1 ? { pts: tracks[i], cls: 'trk' } : { pts: gc, cls: 'gc' };
+  });
+  return { lines, marks: [...marks.values()], frame };
+}
+function roadMapData(s) {
+  const marks = [];
+  s.stops.forEach((x, i) => {
+    if (!x.at) return;
+    const same = marks.find(m => m.name === x.place);
+    if (same) same.nums.push(i + 1); else marks.push({ at: x.at, name: x.place, kind: 'stop', nums: [i + 1] });
+  });
+  if (s.from?.at && !marks.some(m => m.name === s.from.place)) marks.push({ at: s.from.at, name: s.from.place, kind: 'city' });
+  marks.push(...s.points.map(p => ({ at: p.at, name: p.name, kind: 'small' })));
+  const lines = s.roads.map(r => ({ pts: r.pts, cls: r.by === 'car' ? 'trk' : 'gc' }));
+  return { lines, marks, frame: [...lines.flatMap(l => l.pts), ...marks.map(m => m.at)] };
+}
+function mapBounds(frame) {
+  const xs = frame.map(p => p[1]), ys = frame.map(p => mercY(p[0]));
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+}
+// The natural shape of a map (width over height), within reason
+const mapShape = d => { const [x0, x1, y0, y1] = mapBounds(d.frame); return Math.min(1.9, Math.max(0.62, (x1 - x0 || 0.1) / (y1 - y0 || 0.1))); };
+// The real width of a name on a map, with a little air
+const mapPen = document.createElement('canvas').getContext('2d');
+function nameW(name, size) {
+  mapPen.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
+  return mapPen.measureText(name).width + 3;
+}
+function tripMapSVG({ lines, marks, frame }, W, H, label) {
+  const [x0, x1, y0, y1] = mapBounds(frame), padX = Math.min(58, W * 0.13), padY = 32;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  worldGeoJSON({});
+  // Close places far from any coast or border would stand on an empty page: the map opens until it shows some of them
+  let k = 0;
+  for (const least of [0.6, 1.5, 2.5, 4]) {
+    k = Math.min((W - 2 * padX) / Math.max(x1 - x0, least), (H - 2 * padY) / Math.max(y1 - y0, least));
+    const inView = ([x, y]) => Math.abs(x - cx) * k < W / 2 - 12 && Math.abs(y) < 85 && Math.abs(mercY(y) - cy) * k < H / 2 - 12;
+    if ((worldFeatures || []).some(c => c.geometry.coordinates.some(([ring]) => ring.filter(inView).length > 2))) break;
+  }
+  const X = lon => (lon - cx) * k + W / 2, Y = lat => (cy - mercY(lat)) * k + H / 2;
+  const path = pts => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[1]).toFixed(1)} ${Y(p[0]).toFixed(1)}`).join('');
+  const west = cx - W / 2 / k, east = cx + W / 2 / k;
+  const land = (worldFeatures || []).flatMap(c => c.geometry.coordinates).flatMap(([ring]) => [-360, 0, 360].map(turn => {
+    let a = 1e9, b = -1e9, lo = 1e9, hi = -1e9;
+    ring.forEach(([x, y]) => { a = Math.min(a, x + turn); b = Math.max(b, x + turn); lo = Math.min(lo, y); hi = Math.max(hi, y); });
+    if (b < west || a > east || Y(Math.max(-85, lo)) < 0 || Y(Math.min(85, hi)) > H) return '';
+    return `<path class="land" d="${path(ring.map(([x, y]) => [Math.max(-85, Math.min(85, y)), x + turn]))}Z"/>`;
+  })).join('');
+  // The names: the stops first, then the other places, each where nothing is written yet and where it hides the least of the way.
+  // A small place without room is left out
+  const way = lines.flatMap(l => l.pts.flatMap((p, i) => {
+    const a = [X(p[1]), Y(p[0])], q = l.pts[i + 1];
+    if (!q) return [a];
+    const b = [X(q[1]), Y(q[0])], n = Math.min(200, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5)) || 1;
+    return Array.from({ length: n }, (_, j) => [a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]);
+  }));
+  const hides = b => way.filter(([x, y]) => x > b[0] && x < b[2] && y > b[1] && y < b[3]).length;
+  const box = (x, y, w, h) => [x - w / 2, y - h / 2, x + w / 2, y + h / 2], hit = (a, b) => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
+  // Stops too close to be told apart at this scale share one mark, with their numbers and names
+  const numW = m => 20 + (m.nums.length - 1) * 15, shown = [];
+  marks.forEach(m => {
+    const near = m.kind === 'stop' && shown.find(n => n.kind === 'stop' && Math.abs(X(n.at[1]) - X(m.at[1])) < (numW(n) + numW(m)) / 2 && Math.abs(Y(n.at[0]) - Y(m.at[0])) < 20);
+    if (!near) { shown.push({ ...m }); return; }
+    near.nums = [...near.nums, ...m.nums].sort((x, y) => x - y);
+    near.name += ` · ${m.name}`;
+  });
+  const items = shown.map(m => { const w = m.kind === 'stop' ? numW(m) : m.kind === 'small' ? 7 : 11; return { ...m, x: X(m.at[1]), y: Y(m.at[0]), w, h: m.kind === 'stop' ? 20 : w }; });
+  const taken = items.filter(m => m.kind !== 'small').map(m => box(m.x, m.y, m.w, m.h));
+  const drawn = items.map(m => {
+    const fs = m.kind === 'small' ? 11.5 : 13.5, tw = nameW(m.name, fs), gap = m.w / 2 + 5, own = box(m.x, m.y, m.w, m.h);
+    if (m.kind === 'small' && taken.some(b => hit(own, b))) return '';
+    const spots = [[gap, 4.5, 'start'], [-gap, 4.5, 'end'], [0, m.h / 2 + fs + 2, 'middle'], [0, -m.h / 2 - 6, 'middle'], [gap, 15, 'start'], [-gap, 15, 'end'], [gap, -7, 'start'], [-gap, -7, 'end']].map(([dx, dy, an]) => {
+      // Above or under, a long name slides to stay inside the map
+      const x = an === 'middle' ? Math.max(tw / 2 + 5, Math.min(W - tw / 2 - 5, m.x)) : m.x + dx, y = m.y + dy, l = an === 'start' ? x : an === 'end' ? x - tw : x - tw / 2;
+      return { x, y, an, b: [l, y - fs * 0.85, l + tw, y + fs * 0.25] };
+    }).filter(q => q.b[0] > 4 && q.b[2] < W - 4 && q.b[1] > 4 && q.b[3] < H - 4);
+    const free = spots.filter(q => !taken.some(b => hit(q.b, b))).map((q, i) => [hides(q.b) + i * 0.1, q]).sort((a, b) => a[0] - b[0])[0]?.[1];
+    if (!free && m.kind === 'small') return '';
+    const q = free || spots[0];
+    taken.push(own, ...(q ? [q.b] : []));
+    const dot = m.kind === 'stop'
+      ? `<rect class="num" x="${(m.x - m.w / 2).toFixed(1)}" y="${(m.y - 10).toFixed(1)}" width="${m.w}" height="20" rx="10"/><text class="num-t" x="${m.x.toFixed(1)}" y="${(m.y + 4).toFixed(1)}" text-anchor="middle">${m.nums.join(' · ')}</text>`
+      : `<circle class="ap ${m.kind}" cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="${m.w / 2}"/>`;
+    return dot + (q ? `<text class="name ${m.kind}" x="${q.x.toFixed(1)}" y="${q.y.toFixed(1)}" text-anchor="${q.an}" font-size="${fs}">${esc(m.name)}</text>` : '');
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">${land}${lines.map(l => `<path class="${l.cls}" d="${path(l.pts)}"/>`).join('')}${drawn}</svg>`;
+}
+function tripMapsHTML(t) {
+  const s = t.sheet, by = s && [...new Set(s.roads.map(r => TRIP_BY[r.by][1]))].join(' et ');
+  const maps = [
+    s && t.flights.some(f => AIRPORTS[f.from] && AIRPORTS[f.to]) ? ['air', 'Les vols', ''] : null,
+    hasRoadMap(s) ? ['road', t.flights.length ? 'Sur place' : 'Le trajet', by ? `${by}, ${s.roads.every(r => r.by === 'boat') ? 'trajet approximatif' : 'par la route la plus probable · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}` : ''] : null
+  ].filter(Boolean);
+  return maps.length ? `<div class="j-maps">${maps.map(([kind, title, more]) => `<figure class="j-map" data-map="${kind}"><div class="j-map-box"></div><figcaption><b>${title}</b><span>${more}</span></figcaption></figure>`).join('')}</div>` : '';
+}
+// Drawn when the trip opens (its box has a size only then), and again when the window changes
+async function fillTripMaps(d) {
+  const figs = [...d.querySelectorAll('.j-map')];
+  if (!figs.length) return;
+  const t = journalTrips().find(x => tripKey(x) === d.dataset.trip);
+  if (!t) return;
+  const conn = t.conn || connectionsOf(t.flights), data = { air: tracks => airMapData(t, conn, tracks), road: () => roadMapData(t.sheet) };
+  figs.forEach(f => { f.style.setProperty('--shape', mapShape(data[f.dataset.map]()).toFixed(2)); });
+  const draw = (f, tracks) => {
+    const box = f.querySelector('.j-map-box'), W = Math.round(box.clientWidth), H = Math.round(box.clientHeight);
+    if (W > 40 && H > 40) box.innerHTML = tripMapSVG(data[f.dataset.map](tracks), W, H, f.dataset.map === 'air' ? `Les vols du voyage : ${t.flights.map(x => `${city(x.from)} à ${city(x.to)}`).join(', ')}` : `Le trajet sur place : ${t.sheet.stops.map(x => x.place).join(', ')}`);
+  };
+  figs.forEach(f => draw(f));
+  const air = figs.find(f => f.dataset.map === 'air');
+  if (!air || !t.flights.some(f => f.real?.track)) return;
+  const tracks = await Promise.all(t.flights.map(f => trackOf(f).then(x => continuous(x.points || []))));
+  if (!air.isConnected) return;
+  draw(air, tracks);
+  const n = tracks.filter(x => x.length > 1).length;
+  air.querySelector('figcaption span').textContent = n === tracks.length ? 'trajet réel' : n ? 'trajet réel, en pointillé quand il manque' : '';
+}
+// Maps and photos of an open trip are loaded when it comes near the screen: "Tout déplier" opens many at once
+const tripEye = new IntersectionObserver(seen => seen.forEach(x => {
+  if (!x.isIntersecting) return;
+  tripEye.unobserve(x.target);
+  fillTripMaps(x.target);
+  fillTripPhotos(x.target);
+}), { rootMargin: '500px 0px' });
+let mapsTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(mapsTimer);
+  mapsTimer = setTimeout(() => { if (currentView() === 'journal') document.querySelectorAll('#journal .j-trip[open]').forEach(d => tripEye.observe(d)); }, 200);
+});
+
+// The inside of a trip, in the order it was lived: each flight at its hour, each stop after the flights of the day it starts.
+// A stop without a date follows the one before it, or the flights of the first day
+function tripBodyHTML(t, conn) {
+  const items = t.flights.map((f, i) => ({ at: `${f.date || ''} ${f.departureTime || f.schedDep || '00:00'}`, k: i, html: passHTML(f, conn[i]) }));
+  let day = t.flights[0]?.date || '';
+  if (t.sheet) t.sheet.stops.forEach((s, i) => { day = s.from || day; items.push({ at: `${day} ~`, k: i, html: stopHTML(s, t.sheet) }); });
+  if (t.sheet) items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.k - b.k));
+  return `${t.sheet ? `<div class="j-story">${t.sheet.story ? `<p>${esc(t.sheet.story)}</p>` : ''}${tripNoteHTML(t.sheet)}</div>` : ''}${tripMapsHTML(t)}
+    <ol class="j-flights">${items.map(x => x.html).join('')}</ol>${t.sheet ? `<div class="j-add"><button type="button" class="j-comment-open" data-stop-edit="${esc(t.sheet.id)}|">+ Étape</button></div>` : ''}
+    ${t.sheet && t.flights.length ? `<div class="j-photos" data-trip-photos="${esc(t.sheet.id)}" hidden></div>` : ''}`;
+}
+// The photos of the album for a trip, loaded when it opens. A click shows the photo in large
+async function fillTripPhotos(d) {
+  const box = d.querySelector('[data-trip-photos]');
+  if (!box || box.dataset.done) return;
+  box.dataset.done = '1';
+  try {
+    if (!albumLoaded) await loadAlbum();
+    const t = journalTrips().find(x => x.sheet?.id === box.dataset.tripPhotos);
+    const [start, end] = tripDates(t), items = tripItems({ start, end, keys: t.flights.filter(f => !f.memory).map(flightKeyOf) }).filter(x => x.kind === 'photo');
+    if (!items.length) return;
+    box.innerHTML = items.map(x => `<button type="button" data-photo="${esc(x.id)}" aria-label="Voir la photo en grand"></button>`).join('');
+    box.hidden = false;
+    for (const x of items) {
+      const url = await mediaURL(x), b = box.querySelector(`[data-photo="${CSS.escape(x.id)}"]`);
+      if (!b) return;
+      b.innerHTML = `<img src="${url}" alt="">`;
+    }
+  } catch (e) { box.dataset.done = ''; }
+}
+async function openTripPhoto(id) {
+  const x = album.items.find(i => i.id === id);
+  if (!x) return;
+  showStatPopup('Photo du voyage', `<img class="j-photo-big" src="${await mediaURL(x)}" alt="">`);
+}
+const tripToggleText = t => (t.sheet ? ['Voir le voyage', 'Masquer le voyage'] : t.flights.length > 1 ? [`Voir les ${t.flights.length} vols`, 'Masquer les vols'] : ['Voir le vol', 'Masquer le vol']);
+const stopsLine = s => (s && s.stops.length ? `<p class="j-stops">${s.stops.map(x => esc(x.place)).join(' · ')}</p>` : '');
+// A trip without a flight: the same card, with the way it was made in place of the airports
+function groundTripHTML(t) {
+  const s = t.sheet, key = tripKey(t), [icon, by] = TRIP_BY[s.by], days = daysBetween(s.start, s.end) + 1;
+  const way = [s.from, ...s.stops, s.from].filter(Boolean).map(x => x.place).filter((p, i, a) => p !== a[i - 1]);
+  return `<details class="j-trip j-ground" data-trip="${esc(key)}"${openTrips.has(key) ? ' open' : ''}>
+    <summary class="j-trip-head">
+      <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(s.title)}</div>
+      <div class="j-itin j-road"><b aria-hidden="true">${icon}</b>${way.map(p => `<span>${esc(p)}</span>`).join('<i aria-hidden="true">→</i>')}</div>
+      <div class="j-chips">
+        <span>${s.start === s.end ? formatDate(s.start) : `${formatDate(s.start)} → ${formatDate(s.end)}`}</span>
+        ${days > 1 ? `<span>${days} jours</span>` : ''}
+        <span>${by}</span>
+        ${t.people.map(p => `<span class="person">${esc(p)}</span>`).join('')}
+      </div>
+      ${tripToggleHTML(t)}
+    </summary>
+    ${tripBodyHTML(t, [])}
+  </details>`;
+}
+
 let journalYear = '';   // '' = every year
 
 // The trip as a chain of airport codes: OSL → FRA → SIN … ; a connection (left the same day) is shown lighter
@@ -2771,8 +3385,8 @@ function memoryTripHTML(t) {
   const when = t.allDated ? (t.dStart === t.dEnd ? formatDate(t.dStart) : `${formatDate(t.dStart)} → ${formatDate(t.dEnd)}`) : t.when;
   return `<details class="j-trip${t.allDated ? '' : ' j-memory'}" data-trip="${esc(key)}"${openTrips.has(key) ? ' open' : ''}>
     <summary class="j-trip-head">
-      <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.places.join(' · '))}</div>
-      <div class="j-itin">${itineraryHTML(memoryItinerary(t.flights, t.conn))}</div>
+      <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.sheet?.title || t.places.join(' · '))}</div>
+      <div class="j-itin">${itineraryHTML(memoryItinerary(t.flights, t.conn))}</div>${stopsLine(t.sheet)}
       <div class="j-chips">
         <span>${esc(when)}</span>
         ${days > 1 ? `<span>${days} jours</span>` : ''}
@@ -2782,15 +3396,15 @@ function memoryTripHTML(t) {
         ${t.people.map(p => `<span class="person">${esc(p)}</span>`).join('')}
       </div>
       ${t.note ? `<p class="j-notes" style="margin-top:8px">${esc(t.note)}</p>` : ''}
-      ${tripToggleHTML(t.flights.length)}
+      ${tripToggleHTML(t)}
     </summary>
-    <ol class="j-flights">${t.flights.map((f, i) => passHTML(f, t.conn[i])).join('')}</ol>
+    ${tripBodyHTML(t, t.conn)}
   </details>`;
 }
 // Journal: each trip shows its head only; its flights open with a click. Open trips stay open while the page is open.
 const openTrips = new Set();
-const tripKey = t => t.memory ? `m${t.year}-${t.title}` : `d${t.flights[0].id}`;
-const tripToggleHTML = n => `<span class="j-toggle" aria-hidden="true"><span class="j-show">Voir ${n > 1 ? `les ${n} vols` : 'le vol'} ▾</span><span class="j-hide">Masquer ${n > 1 ? 'les vols' : 'le vol'} ▴</span></span>`;
+const tripKey = t => t.ground ? `v${t.sheet.id}` : t.memory ? `m${t.year}-${t.title}` : `d${t.flights[0].id}`;
+const tripToggleHTML = t => { const [show, hide] = tripToggleText(t); return `<span class="j-toggle" aria-hidden="true"><span class="j-show">${show} ▾</span><span class="j-hide">${hide} ▴</span></span>`; };
 function updateJournalAllButton() {
   const b = $('journal-all'), all = [...document.querySelectorAll('#journal .j-trip')];
   if (!b) return;
@@ -2802,7 +3416,7 @@ function updateJournalAllButton() {
 
 function renderJournal() {
   const el = $('journal');
-  if (!flights.length && !memoryTrips.length) {
+  if (!flights.length && !memoryTrips.length && !journalTrips().length) {
     $('journal-summary').textContent = '';
     $('journal-years').innerHTML = '';
     el.innerHTML = hasHistory()
@@ -2811,33 +3425,35 @@ function renderJournal() {
     return;
   }
   // Most recent trip first; flights inside a trip stay in order. Remembered trips take their place by year.
-  const all = [...buildTrips(), ...memoryJournalTrips()].sort((a, b) => a.start.localeCompare(b.start)).reverse();
+  const all = journalTrips().sort((a, b) => a.start.localeCompare(b.start)).reverse();
   const years = [...new Set(all.map(t => t.year || t.start.slice(0, 4)))].sort().reverse();
   if (journalYear && !years.includes(journalYear)) journalYear = '';
   const trips = journalYear ? all.filter(t => (t.year || t.start.slice(0, 4)) === journalYear) : all;
-  const nFlights = trips.reduce((s, t) => s + t.flights.length, 0);
-  $('journal-summary').textContent = `${plural(trips.length, 'voyage', 'voyages')} · ${plural(nFlights, 'vol', 'vols')}${journalYear ? ' en ' + journalYear : ''}`;
+  const nFlights = trips.reduce((s, t) => s + t.flights.length, 0), nGround = trips.filter(t => t.ground && !t.sheet.keys.length).length;
+  $('journal-summary').textContent = `${plural(trips.length, 'voyage', 'voyages')} · ${plural(nFlights, 'vol', 'vols')}${nGround ? ` · ${nGround} sans avion` : ''}${journalYear ? ' en ' + journalYear : ''}`;
   $('journal-years').innerHTML = ['', ...years].map(y => `<button type="button" class="pill${y === journalYear ? ' on' : ''}" data-journal-year="${esc(y)}" aria-pressed="${y === journalYear}">${y ? esc(y) : 'Toutes les années'}</button>`).join('');
   pillsInView($('journal-years'));
 
   const byYear = {};
   trips.forEach(t => { const y = t.year || t.start.slice(0, 4); (byYear[y] = byYear[y] || []).push(t); });
 
-  el.innerHTML = '<div class="j-tools"><button type="button" class="pill" id="journal-all">Tout déplier</button></div>'
+  const nHeritage = heritageSeen().length;
+  el.innerHTML = `<div class="j-tools">${sheets ? '<button type="button" class="pill" id="journal-add">+ Voyage sans vol</button>' : ''}${nHeritage ? `<button type="button" class="pill" id="journal-heritage">Patrimoine mondial · ${plural(nHeritage, 'site', 'sites')}</button>` : ''}<button type="button" class="pill" id="journal-all">Tout déplier</button></div>`
     + Object.keys(byYear).sort().reverse().map(year => {
     const list = byYear[year];
     const n = list.reduce((s, t) => s + t.flights.length, 0);
     const km = list.reduce((s, t) => s + t.km, 0);
     return `<div class="j-year"><h2>${esc(year)}</h2><span>${plural(list.length, 'voyage', 'voyages')} · ${plural(n, 'vol', 'vols')} · ${fmtInt(km)} km</span></div>
       ${list.map(t => {
+        if (t.ground) return groundTripHTML(t);
         if (t.memory) return memoryTripHTML(t);
         const days = daysBetween(t.start, t.end) + 1;
         const dates = t.start === t.end ? formatDate(t.start) : `${formatDate(t.start)} → ${formatDate(t.end)}`;
         const key = tripKey(t);
         return `<details class="j-trip" data-trip="${esc(key)}"${openTrips.has(key) ? ' open' : ''}>
           <summary class="j-trip-head">
-            <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.places.join(' · '))}</div>
-            <div class="j-itin">${itineraryHTML(t.flights)}</div>
+            <div class="j-trip-title">${t.countries.length ? `<span class="j-trip-flags">${t.countries.map(countryFlag).join(' ')}</span>` : ''}${esc(t.sheet?.title || t.places.join(' · '))}</div>
+            <div class="j-itin">${itineraryHTML(t.flights)}</div>${stopsLine(t.sheet)}
             <div class="j-chips">
               <span>${dates}</span>
               ${days > 1 ? `<span>${days} jours</span>` : ''}
@@ -2845,13 +3461,14 @@ function renderJournal() {
               <span>${fmtInt(t.km)} km</span>
               ${t.people.map(p => `<span class="person">${esc(p)}</span>`).join('')}
             </div>
-            ${tripToggleHTML(t.flights.length)}
+            ${tripToggleHTML(t)}
           </summary>
-          <ol class="j-flights">${t.flights.map((f, i) => passHTML(f, isConnection(f, t.flights[i + 1]))).join('')}</ol>
+          ${tripBodyHTML(t, connectionsOf(t.flights))}
         </details>`;
       }).join('')}`;
   }).join('');
   updateJournalAllButton();
+  el.querySelectorAll('.j-trip[open]').forEach(d => tripEye.observe(d));
 }
 
 // ═══════════════════════════════════════
@@ -3940,7 +4557,7 @@ function progression() {
     const best = trips.reduce((m, t) => Math.max(m, t.length), 0);
     [4, 6, 8, 10, 12].forEach(n => {
       const t = trips.filter(x => x.length >= n).sort((a, b) => when(a[n - 1]).localeCompare(when(b[n - 1])))[0];
-      if (t) reached(T, String(n), `${n} vols en un voyage`, 'dans un seul voyage du Journal', t[n - 1]); else ahead(T, String(n), `ton record : ${best}`);
+      if (t) reached(T, String(n), `${n} vols en un voyage`, 'dans un seul voyage', t[n - 1]); else ahead(T, String(n), `ton record : ${best}`);
     });
     T.value = `record : ${plural(best, 'vol', 'vols')}`;
   }
@@ -3979,7 +4596,7 @@ function progression() {
     'Sept jours': 'Avoir volé au moins une fois chaque jour de la semaine (vols datés).',
     'Vols de nuit': 'Un vol qui décolle entre 22 h et 5 h, à l\'heure locale, d\'après l\'heure réelle ou prévue du vol.',
     'Décennies': 'Au moins un vol dans chaque décennie, des années 1990 aux suivantes.',
-    'Grand voyage': 'Le nombre de vols dans un seul voyage du Journal, du départ au retour à la maison.'
+    'Grand voyage': 'Le nombre de vols dans un seul voyage, du départ au retour à la maison.'
   };
   tracks.forEach(T => {
     T.how = HOW[T.name] || (T.group === 'Navettes' ? 'Tous les vols entre ces deux villes, dans les deux sens, tous aéroports confondus (Paris CDG et Orly ensemble). « ≈ » quand des vols de l\'Excel n\'ont pas encore de date.'
@@ -6958,9 +7575,9 @@ function searchHTML(f) {
   const parts = (s.missing || []).map(k => SEARCH_PARTS[k]).filter(Boolean), why = s.note ? ` (${s.note})` : '';
   const until = s.until ? ` jusqu'au ${formatDate(s.until)}` : '';
   const check = /numéro|connaît pas|plusieurs/.test(s.note || '') ? ' Vérifie aussi le numéro et la date du vol, avec « Modifier ».' : '';
-  const text = !s.last ? (s.note ? `${s.note}. Nouvel essai demain matin.` : 'Recherche en cours. Les heures réelles, l\'avion et le trajet arrivent dans quelques minutes.')
-    : s.state === 'wait' ? `Pas encore complété${why}. Nouvel essai chaque matin${until}.${check}`
-      : s.state === 'part' ? `Il manque encore : ${parts.join(', ')}. Nouvel essai demain matin.`
+  const text = !s.last ? (s.note ? `${s.note}. Nouvel essai demain.` : 'Recherche en cours. Les heures réelles, l\'avion et le trajet arrivent dans quelques minutes.')
+    : s.state === 'wait' ? `Pas encore complété${why}. Nouvel essai chaque jour${until}.${check}`
+      : s.state === 'part' ? `Il manque encore : ${parts.join(', ')}. Nouvel essai demain.`
         : s.state === 'end' ? (parts.length && !(s.missing || []).includes('heures') ? `FlightAware n'a pas : ${parts.join(', ')}.` : `Vol non complété${why}.`) : '';
   // A difference corrected since in the sheet ("carnet 18:00" while the flight now says 18:40) is no longer one
   const diffs = (Array.isArray(s.diffs) ? s.diffs : []).map(String).filter(d => { const m = d.match(/: carnet ([^,]+),/); return !m || Object.values(f).some(v => String(v).replace(/\s/g, '') === m[1].replace(/\s/g, '')); });
@@ -7840,24 +8457,33 @@ function weatherHTML(f) {
     </div>`;
 }
 const trackCache = new Map();
+// The real track of a flight; without one (or when it cannot be read), no points
+async function trackOf(f) {
+  if (!f.real?.track) return { points: [] };
+  try {
+    if (!trackCache.has(f.real.track)) {
+      const r = await ghFetch(ghUrl(f.real.track) + refQuery(), {}, true);
+      trackCache.set(f.real.track, JSON.parse(await r.text()));
+    }
+    return trackCache.get(f.real.track);
+  } catch (e) { return { points: [] }; }
+}
+// [lat, lon] points with longitudes that do not jump at the 180° meridian
+function continuous(points) {
+  const pts = points.map(p => [p[0], p[1]]);
+  for (let i = 1; i < pts.length; i++) { while (pts[i][1] - pts[i - 1][1] > 180) pts[i][1] -= 360; while (pts[i][1] - pts[i - 1][1] < -180) pts[i][1] += 360; }
+  return pts;
+}
 // The map of a flight: the shortest line between the airports (dashed), and the real track when there is one
 async function drawTrackMap(f, stillOpen) {
-  let data = f.real?.track ? trackCache.get(f.real.track) : { points: [] };
-  try {
-    if (!data) {
-      const r = await ghFetch(ghUrl(f.real.track) + refQuery(), {}, true);
-      data = JSON.parse(await r.text());
-      trackCache.set(f.real.track, data);
-    }
-  } catch (e) { data = { points: [] }; }   // the real track is missing: the theoretical line only
+  const data = await trackOf(f);
   if (!stillOpen() || !$('pr-track')) return;
-  const pts = (data.points || []).map(p => [p[0], p[1]]);
+  const pts = continuous(data.points || []);
   const A = AIRPORTS[f.from], B = AIRPORTS[f.to];
   if (!A || !B) { $('pr-track').innerHTML = '<div class="detail-photo-msg" style="padding:16px">Aéroports sans coordonnées.</div>'; return; }
   const gc = A && B ? greatCirclePoints(A.lat, A.lon, B.lat, B.lon, 64) : [];
   // Longitudes kept continuous (a track across the 180° meridian), then framed with a margin
   const all = [...pts, ...gc];
-  for (let i = 1; i < pts.length; i++) { while (pts[i][1] - pts[i - 1][1] > 180) pts[i][1] -= 360; while (pts[i][1] - pts[i - 1][1] < -180) pts[i][1] += 360; }
   const lats = all.map(p => p[0]), lons = [...pts, ...gc].map(p => p[1]);
   let x0 = Math.min(...lons), x1 = Math.max(...lons), y0 = Math.min(...lats), y1 = Math.max(...lats);
   const padX = Math.max(1, (x1 - x0) * 0.08), padY = Math.max(1, (y1 - y0) * 0.12);
@@ -8334,6 +8960,8 @@ async function exportBackup() {
     if (albumDoc) repo.file(ALBUM_FILE, JSON.stringify(albumDoc, null, 2) + '\n');
     const { doc: upDoc } = await queue(() => readDataFile(UP_FILE));
     if (upDoc) repo.file(UP_FILE, JSON.stringify(upDoc, null, 2) + '\n');
+    const { doc: sheetDoc } = await queue(() => readDataFile(SHEET_FILE));
+    if (sheetDoc) repo.file(SHEET_FILE, JSON.stringify(sheetDoc, null, 2) + '\n');
     const { doc: searchDoc } = await readSearches();
     if (searchDoc) repo.file(SEARCH_FILE, JSON.stringify(searchDoc, null, 2) + '\n');
     // Every file of the photos, traces, videos and music folders and of their subfolders (photos/album: the recaps),
@@ -8372,6 +9000,7 @@ async function exportBackup() {
       'depot-de-donnees : une copie exacte du dépôt GitHub de données.',
       ...counts,
       ...(upDoc?.flights?.length ? [`- ${UP_FILE} : ${upDoc.flights.length} vol(s) à venir, pas encore dans un carnet`] : []),
+      ...(sheetDoc?.trips?.length ? [`- ${SHEET_FILE} : ${sheetDoc.trips.length} voyage(s) raconté(s), avec leurs étapes et leurs commentaires`] : []),
       `- photos : ${nPhotos} photo(s) des vols et des avions`,
       `- traces : ${nTraces} trajet(s) réel(s)`,
       ...(nOf(/^flightaware\//) ? [`- flightaware : ${nOf(/^flightaware\/brut\//)} réponse(s) de FlightAware, gardées telles quelles`] : []),
@@ -8518,13 +9147,14 @@ function popupGo(t) {
   if (t.dataset.weekday) { showWeekdayPopup(+t.dataset.weekday); return; }
   if (t.dataset.over) { if (t.dataset.over === 'all') showFunPopup('over'); else showOverPopup(t.dataset.over); return; }
   closeModal('stat-popup-modal');
-  if (t.dataset.flight) openFlightDetail(t.dataset.flight);
+  if (t.dataset.tripGo) openTripCard(t.dataset.tripGo);
+  else if (t.dataset.flight) openFlightDetail(t.dataset.flight);
   else if (t.dataset.mem) openMemoryFlight(...t.dataset.mem.split(':').map(Number));
   else if (t.dataset.route) openRouteOnMap(t.dataset.route);
   else if (t.dataset.airport) openAirportOnMap(t.dataset.airport);
   else if (t.dataset.person) openFlightsSearch(t.dataset.person);
 }
-const POPUP_GO = '[data-flight],[data-mem],[data-route],[data-airport],[data-person],[data-weekday],[data-over]';
+const POPUP_GO = '[data-flight],[data-mem],[data-route],[data-airport],[data-person],[data-weekday],[data-over],[data-trip-go]';
 $('stat-popup-body').addEventListener('click', e => {
   const b = e.target.closest('[data-set-status]');
   if (b && $('stat-popup-body').dataset.country) { setCountryStatus($('stat-popup-body').dataset.country, b.dataset.setStatus); return; }
@@ -8549,6 +9179,8 @@ $('fun-container').addEventListener('click', e => {
 $('view-journal').addEventListener('click', e => {
   const y = e.target.closest('[data-journal-year]');
   if (y) { journalYear = y.dataset.journalYear; renderJournal(); return; }
+  if (e.target.closest('#journal-add')) { openTripForm(); return; }
+  if (e.target.closest('#journal-heritage,.j-unesco')) { showHeritage(); return; }
   if (e.target.closest('#journal-all')) {
     const all = [...document.querySelectorAll('#journal .j-trip')], open = !all.every(d => d.open);
     all.forEach(d => { d.open = open; if (open) openTrips.add(d.dataset.trip); else openTrips.delete(d.dataset.trip); });
@@ -8559,7 +9191,7 @@ $('view-journal').addEventListener('click', e => {
 $('journal').addEventListener('toggle', e => {
   const d = e.target;
   if (!d.matches?.('.j-trip')) return;
-  if (d.open) openTrips.add(d.dataset.trip); else openTrips.delete(d.dataset.trip);
+  if (d.open) { openTrips.add(d.dataset.trip); tripEye.observe(d); } else openTrips.delete(d.dataset.trip);
   updateJournalAllButton();
 }, true);
 $('view-map').addEventListener('click', e => {
@@ -8595,8 +9227,18 @@ $('flights-table').addEventListener('keydown', e => {
 const openJournalItem = item => item.dataset.flight ? openFlightDetail(item.dataset.flight)
   : item.dataset.mem ? openMemoryFlight(...item.dataset.mem.split(':').map(Number)) : item.dataset.route && openRouteOnMap(item.dataset.route);
 $('journal').addEventListener('click', e => {
+  const ph = e.target.closest('[data-photo]');
+  if (ph) { openTripPhoto(ph.dataset.photo); return; }
+  const edit = e.target.closest('[data-stop-edit],[data-trip-edit]');
+  if (edit) { if (edit.dataset.tripEdit) openTripForm(edit.dataset.tripEdit); else openStopForm(...edit.dataset.stopEdit.split('|')); return; }
+  const note = e.target.closest('[data-note-do]');
+  if (note) { tripNoteClick(note); return; }
   const item = e.target.closest('.j-flight');
   if (item) openJournalItem(item);
+});
+$('journal').addEventListener('input', e => {
+  const box = e.target.closest('[data-note]');
+  if (box) noteDrafts.set(box.dataset.note, e.target.value);
 });
 $('journal').addEventListener('keydown', e => {
   const item = e.target.closest('.j-flight');
@@ -8662,6 +9304,7 @@ async function init() {
   renderWho();
   pickCarnet();
   try { readUpcoming(JSON.parse(localStorage.getItem(UP_CACHE) || 'null')); } catch (e) {}
+  try { readSheets(JSON.parse(localStorage.getItem(SHEET_CACHE) || 'null')); } catch (e) {}
   const askWho = !hashCarnet() && !storedCarnet() && travelerIds().length > 1;   // a new device: which logbook?
   const home = location.hash === '#accueil';   // the home page's own address, also for a connected device
   showApp();

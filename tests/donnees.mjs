@@ -52,7 +52,7 @@ export function verifierDonnees(dir) {
       if (!/^[a-z0-9-]{1,30}$/.test(t?.id || '')) err(w, `identifiant « ${t?.id} » invalide (lettres minuscules, chiffres, tirets)`);
       else if (CARNETS[t.id]) err(w, `identifiant ${t.id} en double`);
       if (typeof t?.name !== 'string' || !t.name.trim()) err(w, 'prénom manquant');
-      if (typeof t?.file !== 'string' || !/^[A-Za-z0-9_.-]+\.json$/.test(t.file) || ['config.json', 'album.json', 'a-venir.json', 'recherches.json'].includes(t.file)) err(w, `fichier « ${t?.file} » invalide`);
+      if (typeof t?.file !== 'string' || !/^[A-Za-z0-9_.-]+\.json$/.test(t.file) || ['config.json', 'album.json', 'a-venir.json', 'recherches.json', 'voyages.json'].includes(t.file)) err(w, `fichier « ${t?.file} » invalide`);
       if (t?.gender != null && !['f', 'm', ''].includes(t.gender)) err(w, `genre « ${t.gender} » : f ou m attendu`);
       if (t?.id && t?.file) CARNETS[t.id] = t.file;
     }
@@ -205,6 +205,85 @@ export function verifierDonnees(dir) {
       if (!Array.isArray(f?.who) || !f.who.length || f.who.some(x => !CARNETS[x])) err(w, 'who doit être une liste de voyageurs connus');
       for (const [x, v] of Object.entries(f?.seats || {})) if (!f.who?.includes(x) || typeof v !== 'string') err(w, `seats.${x} invalide`);
       if (isDate(f?.date) && Date.parse(f.date) < Date.now() - 10 * 864e5) warn(w, 'à confirmer depuis plus de 10 jours : pris ou non ?');
+    }
+  }
+
+  // The told trips: hotels, activities and comments, with or without flights
+  const told = existsSync(join(dir, 'voyages.json')) ? read('voyages.json') : null;
+  if (told) {
+    const KEYS = ['id', 'title', 'start', 'end', 'keys', 'by', 'from', 'people', 'story', 'notes', 'roads', 'points', 'stops'], STOP = ['id', 'place', 'at', 'country', 'from', 'to', 'stay', 'moments', 'notes'];
+    const text = v => typeof v === 'string' && v.trim() !== '', ids = new Set(), sites = new Set();
+    const unknown = (w, o, keys) => { for (const k of Object.keys(o || {})) if (!keys.includes(k)) err(w, `champ « ${k} » inconnu`); };
+    const position = (w, at) => { if (at != null && !(Array.isArray(at) && at.length === 2 && isNum(at[0], -85, 85) && isNum(at[1], -180, 180))) err(w, 'position invalide ([latitude, longitude])'); };
+    const country = (w, c) => { if (c != null && !/^[A-Z]{2}$/.test(c)) err(w, `pays « ${c} » : il faut un code ISO à 2 lettres`); };
+    const comments = (w, n) => { for (const [x, v] of Object.entries(n || {})) { if (!CARNETS[x]) err(w, `commentaire d'un voyageur inconnu : ${x}`); if (!text(v)) err(w, `commentaire vide : ${x}`); } };
+    // An encoded polyline: only characters 63 to 126, and every point on Earth
+    const line = l => {
+      if (!text(l) || /[^?-~]/.test(l)) return false;
+      const v = [0, 0]; let n = 0;
+      for (let i = 0, k = 0; i < l.length; k ^= 1) {
+        let b, shift = 0, x = 0;
+        do { if (i >= l.length) return false; b = l.charCodeAt(i++) - 63; x |= (b & 31) << shift; shift += 5; } while (b >= 32);
+        v[k] += x & 1 ? ~(x >> 1) : x >> 1;
+        if (k) { n++; if (Math.abs(v[0]) > 85e5 || Math.abs(v[1]) > 180e5) return false; }
+      }
+      return n > 1;
+    };
+    scanPrivate('voyages.json', told);
+    if (told.schema !== 1) err('voyages.json', `schema = ${JSON.stringify(told.schema)}, attendu 1`);
+    for (const h of told.heritage || []) {
+      const w = `voyages.json, patrimoine mondial ${h?.id}`;
+      if (!isInt(h?.id, 1, 99999) || sites.has(h.id)) err(w, 'numéro invalide ou en double'); else sites.add(h.id);
+      if (!text(h?.name) || !isInt(h?.year, 1978, 2100)) err(w, 'nom ou année d\'inscription invalide');
+      country(w, h?.country);
+    }
+    if (!Array.isArray(told.trips)) { err('voyages.json', 'trips doit être un tableau'); told.trips = []; }
+    counts.voyages = told.trips.length;
+    const used = new Map();
+    for (const t of told.trips) {
+      const w = `voyages.json, « ${t?.title || t?.id || '?'} »`;
+      if (typeof t?.id !== 'string' || !/^[a-z0-9-]+$/i.test(t.id) || ids.has(t.id)) err(w, 'identifiant manquant, invalide ou en double'); else ids.add(t.id);
+      unknown(w, t, KEYS);
+      if (!text(t?.title)) err(w, 'titre manquant');
+      if (!isDate(t?.start) || !isDate(t?.end) || t.end < t.start) err(w, 'dates invalides');
+      const who = Object.keys(t?.people || {});
+      if (!who.length || who.some(x => !CARNETS[x] || !Array.isArray(t.people[x]) || !t.people[x].every(text))) err(w, 'people doit donner, pour chaque voyageur connu, la liste des autres');
+      if (Array.isArray(t?.keys) && t.keys.length) {
+        // The site finds the trip by its flights: a corrected flight must be corrected here too
+        for (const k of t.keys) {
+          // Two sheets may share a flight when they are for different travelers (other dates, other stops)
+          for (const x of who) { if (used.has(x + k)) err(w, `le vol ${k} est déjà dans « ${used.get(x + k)} » pour ${x}`); else used.set(x + k, t.title); }
+          if (!who.some(x => flightKeys[x]?.has(k))) err(w, `le vol ${k} n'est dans aucun carnet de ce voyage`);
+        }
+        for (const x of who) if (CARNETS[x] && !t.keys.some(k => flightKeys[x]?.has(k))) err(w, `aucun de ses vols n'est dans le carnet ${x}`);
+        if (t.by) err(w, 'by est réservé aux voyages sans vol');
+      } else if (!['car', 'train', 'bus', 'boat'].includes(t?.by)) err(w, `transport « ${t?.by} » inconnu, et aucun vol`);
+      if (t?.from) { unknown(`${w}, départ`, t.from, ['place', 'at', 'country']); if (!text(t.from.place)) err(w, 'ville de départ vide'); position(`${w}, départ`, t.from.at); country(`${w}, départ`, t.from.country); }
+      comments(w, t?.notes);
+      for (const r of t?.roads || []) if (!line(r?.line)) err(w, 'tracé de route illisible');
+      for (const x of t?.points || []) { if (!text(x?.name) || !x.at) err(w, 'lieu de la carte sans nom ou sans position'); position(`${w}, ${x?.name}`, x?.at); }
+      if (!Array.isArray(t?.stops)) { err(w, 'stops doit être un tableau'); continue; }
+      const stops = new Set();
+      for (const s of t.stops) {
+        const ws = `${w}, étape ${s?.place || '?'}`;
+        if (typeof s?.id !== 'string' || !/^[a-z0-9-]+$/i.test(s.id) || stops.has(s.id)) err(ws, 'identifiant manquant, invalide ou en double'); else stops.add(s.id);
+        unknown(ws, s, STOP);
+        if (!text(s?.place)) err(ws, 'lieu manquant');
+        position(ws, s?.at); country(ws, s?.country); comments(ws, s?.notes);
+        if ((s?.from || s?.to) && (!isDate(s.from) || !isDate(s.to) || s.to < s.from || s.from < t.start || s.to > t.end)) err(ws, 'dates invalides, ou en dehors du voyage');
+        if (s?.stay) {
+          unknown(`${ws}, logement`, s.stay, ['kind', 'name']);
+          if (!['hotel', 'rental', 'family', 'friends', 'boat'].includes(s.stay.kind)) err(ws, `logement « ${s.stay.kind} » inconnu`);
+          // A private home: no name, and a position of two decimals at most (about 1 km)
+          if (['family', 'friends'].includes(s.stay.kind) && (s.stay.name || (s.at || []).some(v => Math.abs(v * 100 - Math.round(v * 100)) > 1e-6))) err(ws, 'chez la famille ou des amis : pas de nom, et une position à 2 décimales');
+        }
+        for (const m of s?.moments || []) {
+          unknown(`${ws}, activité`, m, ['date', 'what', 'note', 'unesco']);
+          if (!text(m?.what)) err(ws, 'activité vide');
+          if (m?.date && (!isDate(m.date) || m.date < t.start || m.date > t.end)) err(ws, `activité « ${m.what} » : date invalide, ou en dehors du voyage`);
+          if (m?.unesco != null && !sites.has(m.unesco)) err(ws, `patrimoine mondial ${m.unesco} absent de la liste heritage`);
+        }
+      }
     }
   }
 

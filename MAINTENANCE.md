@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.1).
+Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.2).
 
 ---
 
@@ -105,6 +105,7 @@ Rien à faire pour :
 | `arnaud.json`, `flights.json` | Les carnets de Liv et d'Arnaud (format en section 5) |
 | `album.json` | Photos, vidéos et musique des récaps, communs aux deux carnets |
 | `a-venir.json` | Les vols réservés, pas encore pris, communs aux deux carnets (section 5). Créé au premier vol à venir |
+| `voyages.json` | Les voyages racontés : hôtels, activités, commentaires, avec ou sans vol (section 5). Sans lui, l'onglet « Voyages » redevient « Journal » |
 | `recherches.json` | Les vols à compléter avec FlightAware, et ce qui a été trouvé (section 5) |
 | `flightaware/` | Réponses de FlightAware gardées telles quelles (`brut/`) et dépense estimée de chaque demande (`depenses.csv`) |
 | `.github/workflows/vols.yml` | Le lancement automatique de `outils/apres_vol.py` par GitHub |
@@ -196,6 +197,29 @@ Si une écriture échoue au milieu, le vol reste « à confirmer » : répondre 
 crée pas de doublon. Code : section UPCOMING FLIGHTS de `app.js` (`changeUpcoming()`,
 `upState()`, `renderUpcoming()`, `takeUpcoming()`, `formUpcoming()`, `saveUpcoming()`).
 
+### Les voyages racontés (`voyages.json`)
+
+`{ "schema": 1, "heritage": [ ... ], "trips": [ ... ] }`, un seul fichier pour tous les voyageurs.
+Seul l'onglet « Voyages » le lit : aucun chiffre, succès, rang ou récap n'en dépend.
+
+- un voyage : `{ id, title, start, end, keys, by, from, people, story, notes, roads, points, stops }` ;
+- `keys` : ses vols, `"date|départ|arrivée"` (comme dans l'album). C'est le lien avec les carnets : si la date ou
+  un aéroport d'un vol change, corriger aussi la clé (`tests/donnees.mjs` le signale). Sans vol : `by`
+  (`car`, `train`, `bus`, `boat`) et `from`, la ville de départ. Si deux voyageurs n'ont pas les mêmes dates
+  ou les mêmes étapes, faire une fiche pour chacun : elles peuvent alors citer les mêmes vols ;
+- `people` : pour chaque voyageur, les autres personnes comme son carnet les nomme. Un voyageur absent ne voit pas le voyage ;
+- `notes` : les commentaires, `{ arnaud: "..." }`, sur le voyage et sur chaque étape ;
+- une étape : `{ id, place, at, country, from, to, stay: { kind, name }, moments, notes }` ; `kind` : `hotel`,
+  `rental`, `family`, `friends` ou `boat` ; une activité : `{ date, what, note, unesco }`.
+  Le site range les activités par date (`byDay()`) ; une activité sans date reste derrière celle qu'elle suit ;
+- `roads` : le tracé de la route (« encoded polyline »), calculé une fois avec le routeur d'OpenStreetMap, hors du site ;
+  `points` : d'autres lieux à montrer sur la carte ;
+- `heritage` : les sites du patrimoine mondial cités par les activités, `{ id, name, year, country }`, avec leur numéro UNESCO.
+
+Jamais d'adresse, de prix ni de réservation. Chez la famille ou des amis : pas de nom, et une position à
+2 décimales (environ 1 km). Code : « Trip sheets » dans la section JOURNAL de `app.js` (`readSheets()`,
+`journalTrips()`, `changeSheets()`, `saveTripForm()`, `saveStopForm()`, `tripMapSVG()`).
+
 ### Les recherches FlightAware (`recherches.json`)
 
 `{ "schema": 1, "flights": [ ... ] }`. Le site y ajoute un vol à chaque « Oui » ; sans ce
@@ -249,7 +273,7 @@ Toutes les valeurs du récap, en données simples : `frozen` (date), `Y`, `carne
 `carnet_config` (dépôt et clé de cet appareil), `carnet_current` (dernier carnet
 ouvert), `carnet_travelers` (copie de `config.json`), `carnet_cache_<id>` (copie
 de chaque carnet pour un affichage immédiat et hors ligne), `carnet_avenir` (copie de
-`a-venir.json`), `carnet_theme`, `carnet_mystery_reveal`,
+`a-venir.json`), `carnet_voyages` (copie de `voyages.json`), `carnet_theme`, `carnet_mystery_reveal`,
 `carnet_mystery_seen`. Rien d'irremplaçable : tout se reconstruit depuis GitHub.
 
 ## 6. Listes de référence écrites dans le code
@@ -284,6 +308,7 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | Planespotters, Wikimedia Commons, Wikidata | Photos d'avions dans la fiche d'un vol | Pas de photo, ou la tienne | Rien d'obligatoire |
 | mesonet.agron.iastate.edu (Iowa State University) | Relevés des aéroports (METAR) : température et temps au décollage et à l'atterrissage (`weather.js`). Gratuit, domaine public, une demande par seconde au plus. Reçoit les codes des aéroports et les heures, rien d'autre | Le modèle d'Open-Meteo prend le relais | Une autre archive de METAR |
 | open-meteo.com | La même chose quand il n'y a pas de relevé, d'après un modèle : gratuit pour un usage privé, sans clé, moins de 10,000 demandes par jour, licence CC BY 4.0 (garder le lien « Weather data by Open-Meteo.com » à côté des données). Reçoit la position des aéroports et les jours, rien d'autre | Les nouveaux vols sans relevé n'ont pas de météo, les anciens la gardent | Rien d'obligatoire |
+| geocoding-api.open-meteo.com | La position d'une ville, dans le formulaire d'un voyage sans vol ou d'une étape, seulement quand on touche « Chercher ». Reçoit le nom de la ville, rien d'autre. Données GeoNames (CC BY 4.0, garder le lien dans le formulaire) | Le voyage s'enregistre sans carte | Un autre service de recherche de lieux (`searchPlace()`) |
 | timeapi.io | Fuseau horaire d'un aéroport inconnu | Durée à saisir à la main | Un autre service, ou le fuseau saisi dans `airports` |
 | OurAirports (GitHub) | Liste mondiale des aéroports, pour un aéroport absent | Aéroport à ajouter à la main | Copie locale du fichier CSV |
 
@@ -565,5 +590,8 @@ forcément de compte FlightAware.
 - 26/12/2026 : un « Oui » est l'accord pour demander ce vol à FlightAware, et lui seul. Le programme
   tourne chez GitHub, dans le dépôt privé : la clé n'est ni dans le site ni sur les téléphones. Les
   réponses brutes sont gardées dans ce dépôt, car l'offre gratuite ne permet pas de les redemander.
+- 27/12/2026 : les voyages racontés sont dans un fichier à part. Les vols donnent les chiffres, les voyages
+  donnent les souvenirs : un voyage sans vol n'entre ni dans le rang, ni dans les succès, ni dans le récap.
+  Pour revenir en arrière, annuler le commit du site et laisser `voyages.json` en place : il contient les commentaires.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

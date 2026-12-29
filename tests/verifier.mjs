@@ -72,7 +72,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'carnet-test-'));
 const copy = join(tmp, 'data');
 // The travelers of the data folder (config.json), and their files
 const TRAVELERS = existsSync(join(DATA, 'config.json')) ? JSON.parse(readFileSync(join(DATA, 'config.json'), 'utf8')).travelers || [] : [];
-for (const f of ['config.json', 'album.json', 'a-venir.json', ...TRAVELERS.map(t => t.file)]) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
+for (const f of ['config.json', 'album.json', 'a-venir.json', 'voyages.json', ...TRAVELERS.map(t => t.file)]) if (existsSync(join(DATA, f))) cpSync(join(DATA, f), join(copy, f));
 // The list of the flights to complete with FlightAware, empty: the test adds one. Nothing is asked to FlightAware from here
 writeFileSync(join(copy, 'recherches.json'), JSON.stringify({ schema: 1, flights: [] }, null, 2) + '\n');
 const server = spawn('python3', ['-I', join(SITE, 'tests', 'fake_github.py'), SITE, copy, String(PORT)], { stdio: 'ignore' });
@@ -220,6 +220,52 @@ try {
       })()`);
       bad.length ? bad.forEach(m => fail('vols à venir : ' + m)) : ok('vol à venir : saisi sans compter, puis ajouté au carnet une fois confirmé');
     } catch (e) { fail('vols à venir : ' + e.message); }
+    // A trip without a flight: typed, completed with a stop and a comment, changed, then removed. No figure moves; the city search is imitated
+    try {
+      const bad = await evaluate(`(async () => {
+        if (!sheets) return null;
+        const until = async t => { for (let k = 0; k < 80; k++) { if (t()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+        const figures = () => JSON.stringify([logTotals(), flights.length, progression().points, countryInfo().visited.length, buildTrips().length]);
+        const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('input', { bubbles: true })); };
+        const closed = m => until(() => !$(m).classList.contains('open') && !sheetSaving), bad = [], check = (t, m) => { if (!t) bad.push(m); };
+        const file = async f => JSON.stringify((await readDataFile(f)).doc), realFetch = window.fetch, realConfirm = window.confirm, asked = [];
+        window.fetch = (u, o) => String(u).startsWith(GEO) ? (asked.push(String(u)), Promise.resolve(new Response(JSON.stringify({ results: [{ name: 'Testville', latitude: 58.123456, longitude: 11.654321, country_code: 'SE', country: 'Suède', admin1: 'Test' }] })))) : realFetch(u, o);
+        window.confirm = () => true;
+        const before = figures(), start = await file(SHEET_FILE), book = await file(dataFile()), was = sheets.map(t => t.id), find = async id => { await searchPlace(id); $(id + '-list').querySelector('button')?.click(); };
+        showView('journal');
+        $('journal-add').click(); set('trip-title', 'Essai <b>automatique</b>'); set('trip-start', '2019-03-01'); set('trip-end', '2019-03-04'); set('trip-with', 'des amis');
+        set('trip-from', '12 rue du Test'); await searchPlace('trip-from'); check(!asked.length, 'une adresse part vers la recherche de villes');
+        set('trip-from', 'Départville'); check(!asked.length, 'la recherche part pendant la frappe'); await find('trip-from');
+        check(asked.length === 1 && !asked[0].includes('amis'), 'la recherche de villes n\\'envoie pas seulement la ville');
+        $('trip-form').requestSubmit(); check(await closed('trip-modal'), 'le voyage ne s\\'enregistre pas');
+        const id = sheets.find(t => !was.includes(t.id))?.id, trip = () => sheets.find(t => t.id === id), card = () => document.querySelector('#journal .j-trip[data-trip="v' + id + '"]');
+        check(trip()?.from?.at && trip().people[carnet].join() === 'des amis' && card()?.open, 'le voyage enregistré n\\'est pas complet ou pas affiché');
+        if (id) {
+          card().querySelector('.j-add button').click(); set('stop-place', 'Testville'); await find('stop-place'); $('stop-stay').value = 'friends'; stopStayChanged(); set('stop-stay-name', 'Nom privé');
+          addMomentRow(); $('stop-moments').querySelector('input[type=text]').value = 'Une activité';
+          $('stop-form').requestSubmit(); check(await closed('stop-modal'), 'l\\'étape ne s\\'enregistre pas');
+          const s = trip().stops[0];
+          check(s && s.at.join() === '58.12,11.65' && !s.stay.name && s.moments.length === 1, 'chez des amis : la position ou le nom ne sont pas réduits');
+          await saveTripNote(trip(), s, carnet, 'Un commentaire'); renderJournal();
+          card().querySelector('.j-stop [data-stop-edit]').click(); set('stop-place', 'Autreville'); $('stop-form').requestSubmit(); await closed('stop-modal');
+          check(trip().stops[0].place === 'Autreville' && !trip().stops[0].at && trip().stops[0].notes[carnet] === 'Un commentaire', 'modifier une étape perd le commentaire ou garde l\\'ancienne position');
+          check(/Autreville/.test(card().innerHTML) && !/<b>automatique/.test(card().innerHTML), 'la carte du voyage est fausse');
+          card().querySelector('.j-stop [data-stop-edit]').click(); addMomentRow(); addMomentRow();
+          const rows = () => momentRows(), said = () => rows().map(r => r.querySelector('input[type=text]').value).join(), put = (r, d, w) => { r.querySelector('input[type=date]').value = d; r.querySelector('input[type=text]').value = w; };
+          put(rows()[1], '2019-03-03', 'Le 3'); put(rows()[2], '2019-03-02', 'Le 2'); sortMomentRows();
+          check(said() === 'Une activité,Le 2,Le 3' && rows()[1].querySelector('[data-moment-move="1"]').disabled, 'les activités ne se classent pas par date');
+          rows()[0].querySelector('[data-moment-move="1"]').click(); check(said() === 'Le 2,Une activité,Le 3', 'la flèche ne déplace pas une activité sans date');
+          $('stop-form').requestSubmit(); await closed('stop-modal');
+          check(trip().stops[0].moments.map(m => m.what).join() === 'Le 2,Une activité,Le 3', 'l\\'ordre des activités n\\'est pas enregistré');
+          check(figures() === before && await file(dataFile()) === book, 'un voyage sans vol change le carnet ou ses chiffres');
+          openTripForm(id); deleteTripSheet(); await closed('trip-modal');
+        }
+        check(await file(SHEET_FILE) === start, 'le fichier des voyages n\\'est pas revenu à son état de départ');
+        window.fetch = realFetch; window.confirm = realConfirm;
+        return bad;
+      })()`);
+      if (bad) bad.length ? bad.forEach(m => fail('voyage sans vol : ' + m)) : ok('voyage sans vol : saisi, complété, modifié et supprimé, sans changer un chiffre');
+    } catch (e) { fail('voyage sans vol : ' + e.message); }
     const mine = errors.slice(before);
     mine.length ? mine.forEach(e => fail('erreur JavaScript : ' + e)) : ok('aucune erreur JavaScript');
   }
