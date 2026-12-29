@@ -129,6 +129,9 @@ try {
     let n = 0;
     for (let k = 0; k < 60 && !n; k++) { await sleep(500); try { n = await evaluate(`typeof flights !== 'undefined' && carnet === '${book}' ? flights.length : 0`); } catch (e) {} }
     n ? ok(`${n} vols chargés`) : fail('les vols ne se chargent pas');
+    // The names go through the rules each time the logbook is read: a name of the list must come out unchanged
+    const renamed = await evaluate(`Object.values(TYPE_NAMES).filter(t => aircraftName(t) !== t).map(t => t + ' → ' + aircraftName(t))`);
+    renamed.length ? fail('types d\'avion renommés à la lecture : ' + renamed.join(', ')) : ok('types d\'avion : aucun nom changé à la lecture');
     try {
       const r = await evaluate(`(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));

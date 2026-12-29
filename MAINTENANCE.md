@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 27/12/2026 (version du site 2026-12-27.1).
+Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.1).
 
 ---
 
@@ -262,6 +262,7 @@ Elles sont dans `app.js` et vieilliront. Chacune est un simple tableau à modifi
 | `FLAG_CARRIER` | Compagnie nationale de chaque pays | Rarement |
 | `GIANT_AIRPORTS` | Les 10 plus grands aéroports (classement ACI 2024) | Chaque année, si on veut suivre le classement |
 | `CAPITAL_OF` | Capitale de chaque pays | Rarement |
+| `TYPE_NAMES`, `AIRCRAFT_RULES` | Nom de chaque type d'avion, relu à chaque ouverture du carnet : un nom de `TYPE_NAMES` doit ressortir tel quel des règles | Quand un nouveau type d'avion vole |
 | `AC_RETIRING`, `AC_RANGES`, `AC_FOUR`, `AC_PROP`, `AC_LIGHT` | Familles d'avions, avions en voie de disparition | Quand un type d'avion disparaît |
 | `FR_CITY` | Noms de villes en français | Une ville absente s'affiche en anglais : rien ne casse |
 | `PG_FAMILIES`, `PG_RANKS`, `MEDALS` | Paliers des niveaux et des rangs, médailles | Seulement si on veut changer les règles |
