@@ -2971,6 +2971,22 @@ function drawSpot(box, spot, open) {
       : `<div class="place-row"><input type="text" data-spot-find aria-label="Nom du lieu à chercher" placeholder="${hotel ? 'Le nom de l\'hôtel' : 'ex. Musée des Beaux-Arts'}" maxlength="80" autocomplete="off" value="${hotel ? esc($('stop-stay-name').value.trim()) : ''}"><button type="button" class="btn btn-secondary" data-spot-do="find">Chercher</button><button type="button" class="btn btn-ghost" data-spot-do="close" aria-label="Fermer la recherche">✕</button></div>
     <div class="form-hint" aria-live="polite">Le nom du lieu, jamais une adresse. Seuls ce nom et la zone de la ville partent vers la recherche.</div><div class="place-list"></div>`;
 }
+// The name on the map: the one this place already has in the stop, else the text of the activity when it is short enough for a map,
+// else the name of the place found
+const MAP_NAME = 32;
+function mapName(box, x) {
+  const row = box.closest('.moment-row'), text = row ? spotText(momentText(row).value) : '';
+  const same = row && momentRows().filter(r => r !== row).find(r => { const o = spotOf(r.querySelector('.spot')); return o && haversine(...o.at, ...x.at) < 0.03; });
+  return (same && spotText(same.querySelector('[data-spot-name]').value)) || (text && text.length <= MAP_NAME ? text : x.name.slice(0, 60));
+}
+// The text of an activity is changed: its name on the map follows, while it is the same
+function textChanged(e) {
+  const row = e.target.closest('.moment-row'), name = row?.querySelector('[data-spot-name]');
+  if (!row || e.target !== momentText(row)) return;
+  const was = row.dataset.text || '', now = spotText(e.target.value);
+  if (name && was && spotText(name.value) === was && now.length <= MAP_NAME) name.value = now;
+  if (!name || now.length <= MAP_NAME) row.dataset.text = now;
+}
 function spotClick(e) {
   const b = e.target.closest('[data-spot-do],[data-spot-pick]'), box = b?.closest('.spot');
   if (!box) return;
@@ -2978,7 +2994,7 @@ function spotClick(e) {
   if (what === 'open') { drawSpot(box, null, true); box.querySelector('input').focus(); }
   else if (what === 'find') findSpot(box);
   else if (what === 'close' || what === 'drop') { drawSpot(box, null); box.querySelector('button').focus(); }
-  else { const x = box.found[b.dataset.spotPick]; drawSpot(box, { name: x.name.slice(0, 60), at: x.at }); box.querySelector('input,button').focus(); }
+  else { const x = box.found[b.dataset.spotPick]; drawSpot(box, { name: mapName(box, x), at: x.at }); box.querySelector('input,button').focus(); }
 }
 async function findSpot(box) {
   const field = box.querySelector('[data-spot-find]'), hint = box.querySelector('.form-hint'), list = box.querySelector('.place-list'), name = spotText(field.value), town = stopTown();
@@ -3094,9 +3110,10 @@ function deleteTripSheet() {
 
 function momentRow(m, k) {
   const t = (sheets || []).find(x => x.id === editTrip);
-  return `<div class="moment-row" data-moment="${k}"><input type="date" aria-label="Date (facultatif)" value="${esc(m?.date || '')}" min="${t.start}" max="${t.end}"><input type="text" aria-label="Activité" placeholder="ex. Le musée de la ville" maxlength="140" value="${esc(m?.what || '')}"><span class="moment-btns"><button type="button" class="btn btn-ghost btn-sm" data-moment-move="-1" aria-label="Monter cette activité">↑</button><button type="button" class="btn btn-ghost btn-sm" data-moment-move="1" aria-label="Descendre cette activité">↓</button><button type="button" class="btn btn-ghost btn-sm" data-moment-del aria-label="Retirer cette activité">✕</button></span><div class="spot"></div></div>`;
+  return `<div class="moment-row" data-moment="${k}" data-text="${esc(spotText(m?.what || ''))}"><input type="date" aria-label="Date (facultatif)" value="${esc(m?.date || '')}" min="${t.start}" max="${t.end}"><input type="text" aria-label="Activité" placeholder="ex. Le musée de la ville" maxlength="140" value="${esc(m?.what || '')}"><span class="moment-btns"><button type="button" class="btn btn-ghost btn-sm" data-moment-move="-1" aria-label="Monter cette activité">↑</button><button type="button" class="btn btn-ghost btn-sm" data-moment-move="1" aria-label="Descendre cette activité">↓</button><button type="button" class="btn btn-ghost btn-sm" data-moment-del aria-label="Retirer cette activité">✕</button></span><div class="spot"></div></div>`;
 }
 const drawMomentSpots = moments => momentRows().forEach((r, i) => drawSpot(r.querySelector('.spot'), moments[i]?.spot));
+const momentText = r => r.querySelector('input[type=text]');   // the first text field: the activity
 const momentRows = () => [...$('stop-moments').querySelectorAll('.moment-row')], momentDay = r => r.querySelector('input[type=date]').value;
 // The dates decide first: an arrow works inside a same day, or when one of the two activities has no date
 function momentArrows() {
@@ -3139,6 +3156,7 @@ const isHome = kind => kind === 'family' || kind === 'friends';
 const stopStayChanged = () => { const k = $('stop-stay').value; $('stop-stay-name-wrap').hidden = !k || isHome(k); $('stop-stay-spot').hidden = !['hotel', 'rental'].includes(k); };
 $('stop-stay-name').addEventListener('input', () => { if (spotOf($('stop-stay-spot'))) drawSpot($('stop-stay-spot')); });
 $('stop-form').addEventListener('click', spotClick);
+$('stop-moments').addEventListener('input', textChanged);
 $('stop-form').addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !e.target.matches('[data-spot-find],[data-spot-name]')) return;
   e.preventDefault();

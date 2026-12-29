@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.5).
+Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.6).
 
 ---
 
@@ -217,7 +217,8 @@ Seul l'onglet « Voyages » le lit : aucun chiffre, succès, rang ou récap n'en
 - `notes` : les commentaires, `{ arnaud: "..." }`, sur le voyage et sur chaque étape ;
 - une étape : `{ id, place, at, country, from, to, stay: { kind, name, at }, plan, around, moments, notes }` ; `kind` : `hotel`,
   `rental`, `family`, `friends` ou `boat` ; une activité : `{ date, what, note, unesco, spot: { name, at } }`.
-  `spot` : son lieu sur la carte, avec un nom court. `stay.at` : la position d'un hôtel (jamais d'un logement privé).
+  `spot` : son lieu sur la carte, avec un nom court : le texte de l'activité s'il a 32 caractères au plus, sinon le nom du lieu
+  trouvé (`mapName()`) ; il se change dans le formulaire. `stay.at` : la position d'un hôtel (jamais d'un logement privé).
   Les deux viennent du bouton « Placer sur la carte » du formulaire (`findSpot()`).
   Le site range les activités par date (`byDay()`) ; une activité sans date reste derrière celle qu'elle suit ;
 - `plan` d'une étape : le fond de carte de la ville (`box`, eau, parcs, rues), dessiné par `plan.js` après l'enregistrement

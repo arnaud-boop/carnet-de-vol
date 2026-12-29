@@ -235,7 +235,7 @@ try {
         const until = async t => { for (let k = 0; k < 80; k++) { if (t()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
         const figures = () => JSON.stringify([logTotals(), flights.length, progression().points, countryInfo().visited.length, buildTrips().length]);
         const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('input', { bubbles: true })); };
-        const closed = m => until(() => !$(m).classList.contains('open') && !sheetSaving), bad = [], check = (t, m) => { if (!t) bad.push(m); };
+        const set2 = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, closed = m => until(() => !$(m).classList.contains('open') && !sheetSaving), bad = [], check = (t, m) => { if (!t) bad.push(m); };
         const file = async f => JSON.stringify((await readDataFile(f)).doc), realFetch = window.fetch, realConfirm = window.confirm, asked = [];
         // The place search and the map service answer from here: what is sent to them is checked, and nothing leaves the test
         const sent = { photon: [], plan: [] }, json = x => Promise.resolve(new Response(JSON.stringify(x))); let planDown = true;
@@ -278,7 +278,10 @@ try {
           press(row(), 'close'); await seek(row(), '12 rue du Test'); check(!sent.photon.length, 'une adresse part vers la recherche de lieux');
           press(row(), 'close'); await seek(row(), 'Musée d\\'essai'); const q = new URL(sent.photon[0] || PHOTON).searchParams;
           check(sent.photon.length === 1 && [...q.keys()].sort().join() === 'bbox,lang,lat,limit,lon,q' && q.get('q') === 'Musée d\\'essai' && q.get('lat') === '58.1' && q.get('lon') === '11.7', 'la recherche de lieux n\\'envoie pas seulement le nom et la zone');
-          check(row().querySelectorAll('[data-spot-pick]').length === 2, 'les lieux trouvés ne s\\'affichent pas'); row().querySelector('[data-spot-pick]').click(); row().querySelector('[data-spot-name]').value = 'Le musée';
+          check(row().querySelectorAll('[data-spot-pick]').length === 2, 'les lieux trouvés ne s\\'affichent pas'); momentText(rows()[0]).value = 'Une activité dont le texte est bien trop long'; row().querySelector('[data-spot-pick]').click(); check(row().querySelector('[data-spot-name]').value === 'Musée d\\'essai', 'un texte trop long va sur la carte');
+          press(row(), 'drop'); await seek(row(), 'Musée d\\'essai'); set2(momentText(rows()[0]), 'Visite courte'); row().querySelector('[data-spot-pick]').click(); check(row().querySelector('[data-spot-name]').value === 'Visite courte', 'la carte ne reprend pas le texte de l\\'activité');
+          set2(momentText(rows()[0]), 'Visite du soir'); check(row().querySelector('[data-spot-name]').value === 'Visite du soir', 'le nom sur la carte ne suit pas le texte'); row().querySelector('[data-spot-name]').value = 'Le musée';
+          set2(momentText(rows()[0]), 'Le 2'); check(row().querySelector('[data-spot-name]').value === 'Le musée', 'un nom choisi à la main est remplacé');
           await seek(bed); bed.querySelector('[data-spot-pick]').click(); await save();
           check(stop().moments[0].spot?.name === 'Le musée' && stop().moments[0].spot.at.join() === '58.125,11.66' && stop().stay.at && !stop().moments[1].spot, 'les lieux placés ne sont pas enregistrés');
           check(!stop().plan && card().querySelector('[data-plan-new]'), 'sans réponse du service de cartes, l\\'étape ou le bouton du plan manque');
@@ -289,10 +292,10 @@ try {
           edit(); set('stop-stay-name', 'Autre hôtel'); await save(); check(!stop().stay.at && stop().moments[0].spot, 'un autre hôtel garde la position de l\\'ancien');
           edit(); press(row(), 'drop'); await save(); check(!stop().moments[0].spot && !card().querySelector('.j-map[data-map=plan]'), 'un lieu retiré reste sur la carte');
           edit(); await seek(row(), 'Restaurant Trop loin'); check(sent.photon.slice(-2).map(u => new URL(u).searchParams.get('q')).join() === 'Restaurant Trop loin,Trop loin', 'un restaurant introuvable n\\'est pas cherché par son seul nom'); row().querySelectorAll('[data-spot-pick]')[1].click(); await save(); const near = () => [...card().querySelectorAll('.j-map[data-map=around] svg text.name')].map(x => x.textContent).join();
-          await until(near); check(stop().around && !card().querySelector('.j-map[data-map=plan]') && near() === 'Testville,Trop loin' && !wayPlaces(trip()).length, 'un lieu hors de la ville n\\'est pas sur la carte des alentours : ' + near());
-          check(!/essai|loin|testville/i.test(decodeURIComponent(sent.plan.join())), 'la demande des alentours contient un nom');
-          edit(); await seek(bed); bed.querySelector('[data-spot-pick]').click(); await save(); await until(() => /Autre/.test(near())); check(near() === 'Testville · Autre hôtel,Trop loin' && !card().querySelector('.j-map[data-map=plan]'), 'l\\'hôtel seul n\\'est pas sur la carte des alentours : ' + near());
-          edit(); await seek(rows()[1].querySelector('.spot'), 'Musée'); rows()[1].querySelector('[data-spot-pick]').click(); await save(); await until(() => /Mus/.test(drawn())); check(/Mus/.test(drawn()) && /Autre hôtel/.test(drawn()) && near() === 'Testville,Trop loin', 'la ville et ses alentours n\\'ont pas chacun leur carte : ' + drawn() + ' / ' + near());
+          await until(near); check(stop().around && !card().querySelector('.j-map[data-map=plan]') && near() === 'Testville,Le 2' && !wayPlaces(trip()).length, 'un lieu hors de la ville n\\'est pas sur la carte des alentours : ' + near());
+          check(!/essai|loin|testville|le 2/i.test(decodeURIComponent(sent.plan.join()).replace(/\\+/g, ' ')), 'la demande des alentours contient un nom');
+          edit(); await seek(bed); bed.querySelector('[data-spot-pick]').click(); await save(); await until(() => /Autre/.test(near())); check(near() === 'Testville · Autre hôtel,Le 2' && !card().querySelector('.j-map[data-map=plan]'), 'l\\'hôtel seul n\\'est pas sur la carte des alentours : ' + near());
+          edit(); await seek(rows()[1].querySelector('.spot'), 'Musée'); rows()[1].querySelector('[data-spot-pick]').click(); await save(); await until(() => /Une/.test(drawn())); check(/Une activité/.test(drawn()) && /Autre hôtel/.test(drawn()) && near() === 'Testville,Le 2', 'la ville et ses alentours n\\'ont pas chacun leur carte : ' + drawn() + ' / ' + near());
           check(figures() === before && await file(dataFile()) === book, 'un voyage sans vol change le carnet ou ses chiffres');
           openTripForm(id); deleteTripSheet(); await closed('trip-modal');
         }
