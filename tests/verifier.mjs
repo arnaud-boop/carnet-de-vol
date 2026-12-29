@@ -288,6 +288,10 @@ try {
           planDown = false; card().querySelector('[data-plan-new]').click(); await until(() => stop().plan && !planning.size); await until(() => drawn()); const body = decodeURIComponent(sent.plan.join().replace(/\\+/g, ' '));
           check(stop().plan?.streets.length === 1 && stop().plan.water.length === 1 && drawn() === 'Le musée,Hôtel Essai' || drawn() === 'Le musée · Hôtel Essai', 'le plan de la ville n\\'est pas dessiné : ' + drawn());
           check(!/essai|musée|testville/i.test(body), 'la demande du plan contient un nom');
+          const say = () => stop().moments[0].note, more = what => rows()[0].querySelector('[data-note-field="' + what + '"]').click(), field = () => rows()[0].querySelector('[data-moment-note]');
+          edit(); more('open'); field().value = 'Sous la pluie'; await save(); check(say() === 'Sous la pluie' && /Sous la pluie/.test(card().innerHTML), 'la précision d\\'une activité n\\'est pas enregistrée');
+          edit(); check(field().value === 'Sous la pluie', 'la précision n\\'est pas dans le formulaire'); field().value = 'Au soleil'; await save(); check(say() === 'Au soleil', 'la précision ne se change pas');
+          edit(); more('drop'); await save(); check(!say() && !/Au soleil/.test(card().innerHTML), 'la précision ne se retire pas');
           const calls = sent.plan.length; edit(); await save(); check(stop().moments[0].spot?.name === 'Le musée' && stop().stay.at && stop().plan && sent.plan.length === calls, 'enregistrer sans rien changer perd un lieu ou refait le plan');
           edit(); set('stop-stay-name', 'Autre hôtel'); await save(); check(!stop().stay.at && stop().moments[0].spot, 'un autre hôtel garde la position de l\\'ancien');
           edit(); press(row(), 'drop'); await save(); check(!stop().moments[0].spot && !card().querySelector('.j-map[data-map=plan]'), 'un lieu retiré reste sur la carte');

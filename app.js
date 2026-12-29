@@ -3110,7 +3110,18 @@ function deleteTripSheet() {
 
 function momentRow(m, k) {
   const t = (sheets || []).find(x => x.id === editTrip);
-  return `<div class="moment-row" data-moment="${k}" data-text="${esc(spotText(m?.what || ''))}"><input type="date" aria-label="Date (facultatif)" value="${esc(m?.date || '')}" min="${t.start}" max="${t.end}"><input type="text" aria-label="Activité" placeholder="ex. Le musée de la ville" maxlength="140" value="${esc(m?.what || '')}"><span class="moment-btns"><button type="button" class="btn btn-ghost btn-sm" data-moment-move="-1" aria-label="Monter cette activité">↑</button><button type="button" class="btn btn-ghost btn-sm" data-moment-move="1" aria-label="Descendre cette activité">↓</button><button type="button" class="btn btn-ghost btn-sm" data-moment-del aria-label="Retirer cette activité">✕</button></span><div class="spot"></div></div>`;
+  return `<div class="moment-row" data-moment="${k}" data-text="${esc(spotText(m?.what || ''))}"><input type="date" aria-label="Date (facultatif)" value="${esc(m?.date || '')}" min="${t.start}" max="${t.end}"><input type="text" aria-label="Activité" placeholder="ex. Le musée de la ville" maxlength="140" value="${esc(m?.what || '')}"><span class="moment-btns"><button type="button" class="btn btn-ghost btn-sm" data-moment-move="-1" aria-label="Monter cette activité">↑</button><button type="button" class="btn btn-ghost btn-sm" data-moment-move="1" aria-label="Descendre cette activité">↓</button><button type="button" class="btn btn-ghost btn-sm" data-moment-del aria-label="Retirer cette activité">✕</button></span><div class="moment-more"><div class="moment-note">${noteField(m?.note)}</div><div class="spot"></div></div></div>`;
+}
+// The small text under an activity: a button, or its field once there is one
+function noteField(note, open) {
+  return note || open ? `<input type="text" data-moment-note aria-label="Précision sous l'activité" placeholder="ex. Un jour de pluie" maxlength="200" value="${esc(note || '')}"><button type="button" class="btn btn-ghost btn-sm" data-note-field="drop" aria-label="Retirer cette précision">Retirer</button>`
+    : '<button type="button" class="j-comment-open" data-note-field="open">+ Précision</button>';
+}
+function noteFieldClick(e) {
+  const b = e.target.closest('[data-note-field]'), box = b?.closest('.moment-note');
+  if (!box) return;
+  box.innerHTML = noteField('', b.dataset.noteField === 'open');
+  box.querySelector('input,button').focus();
 }
 const drawMomentSpots = moments => momentRows().forEach((r, i) => drawSpot(r.querySelector('.spot'), moments[i]?.spot));
 const momentText = r => r.querySelector('input[type=text]');   // the first text field: the activity
@@ -3157,6 +3168,7 @@ const stopStayChanged = () => { const k = $('stop-stay').value; $('stop-stay-nam
 $('stop-stay-name').addEventListener('input', () => { if (spotOf($('stop-stay-spot'))) drawSpot($('stop-stay-spot')); });
 $('stop-form').addEventListener('click', spotClick);
 $('stop-moments').addEventListener('input', textChanged);
+$('stop-moments').addEventListener('click', noteFieldClick);
 $('stop-form').addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !e.target.matches('[data-spot-find],[data-spot-name]')) return;
   e.preventDefault();
@@ -3187,11 +3199,11 @@ function saveStopForm(e) {
   if (!t || !where) { showToast('Indique le lieu de l\'étape.', true); return; }
   if (to < from) { showToast('La fin de l\'étape doit être après son début.', true); return; }
   const name = isHome(kind) ? '' : $('stop-stay-name').value.trim(), bed = name && ['hotel', 'rental'].includes(kind) && spotOf($('stop-stay-spot'));
-  // The note and the UNESCO mark of an activity stay with it
+  // The UNESCO mark of an activity stays with it
   const moments = byDay(momentRows(), momentDay).map(r => {
-    const [date, what] = [...r.querySelectorAll('input')].map(i => i.value.trim()), was = r.dataset.moment === '' ? null : old?.moments[r.dataset.moment], spot = spotOf(r.querySelector('.spot'));
+    const [date, what] = [...r.querySelectorAll('input')].map(i => i.value.trim()), was = r.dataset.moment === '' ? null : old?.moments[r.dataset.moment], spot = spotOf(r.querySelector('.spot')), note = r.querySelector('[data-moment-note]')?.value.trim();
     const label = spot && (spotText(r.querySelector('[data-spot-name]')?.value || '') || spot.name);
-    return { ...(date ? { date } : {}), what, ...(was?.note ? { note: was.note } : {}), ...(was?.unesco ? { unesco: was.unesco.id } : {}), ...(spot ? { spot: { name: label, at: spot.at } } : {}) };
+    return { ...(date ? { date } : {}), what, ...(note ? { note } : {}), ...(was?.unesco ? { unesco: was.unesco.id } : {}), ...(spot ? { spot: { name: label, at: spot.at } } : {}) };
   }).filter(m => m.what);
   sheetSave('stop-modal', () => changeSheets(doc => {
     const trip = rawSheet(doc, t.id);
