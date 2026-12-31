@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 31/12/2026 (version du site 2026-12-31.3).
+Dernière mise à jour : 31/12/2026 (version du site 2026-12-31.4).
 
 ---
 
@@ -79,7 +79,7 @@ Rien à faire pour :
 | `app.js` | Toute la logique (environ 7,300 lignes, JavaScript simple) |
 | `airports.js` | 184 aéroports intégrés (les autres viennent du fichier de données ou d'OurAirports) |
 | `world.js` | Contours des pays (Natural Earth, domaine public), pour les petites cartes |
-| `coasts.js` | Les mêmes contours, bien plus fins (Natural Earth 1:10m), pour les cartes du livre imprimé. Chargé seulement quand un livre se fabrique ; s'il manque, le livre prend `world.js` |
+| `coasts.js` | Les mêmes contours, bien plus fins (Natural Earth 1:10m), pour les cartes du récap et du livre imprimé. Chargé seulement quand un récap s'ouvre ou quand un livre se fabrique ; s'il manque, le site prend `world.js` |
 | `sky.js` | Ce qu'un vol a vu en route : pays survolés, couchers et levers de soleil, calculés depuis le trajet et `world.js`. Utilisé par l'import CSV du site et par `outils/ciel.mjs` (dépôt de données) |
 | `weather.js` | La météo au décollage et à l'atterrissage : relevé de l'aéroport, sinon modèle. Utilisé à l'enregistrement d'un vol et par `outils/meteo.mjs` (dépôt de données) |
 | `plan.js` | Le plan d'une ville autour des lieux d'un voyage : le cadre, la demande à OpenStreetMap, la mer d'après la côte, les tracés simplifiés |
@@ -207,7 +207,7 @@ crée pas de doublon. Code : section UPCOMING FLIGHTS de `app.js` (`changeUpcomi
 ### Les voyages racontés (`voyages.json`)
 
 `{ "schema": 1, "heritage": [ ... ], "trips": [ ... ] }`, un seul fichier pour tous les voyageurs.
-L'onglet « Voyages » le lit, et le livre imprimé y prend ses cartes : aucun chiffre, succès, rang ou écran du récap n'en dépend.
+L'onglet « Voyages » le lit. L'album, le récap, sa vidéo et le livre y prennent les titres et les cartes des voyages : aucun chiffre, succès ou rang n'en dépend.
 
 - un voyage : `{ id, title, start, end, keys, by, from, people, story, notes, roads, points, plan, stops }` ;
 - `keys` : ses vols, `"date|départ|arrivée"` (comme dans l'album). C'est le lien avec les carnets : si la date ou
@@ -631,5 +631,10 @@ forcément de compte FlightAware.
   changent. Le récap figé garde ces cartes (`recapWays()`) : il attend donc que `voyages.json` soit lu.
   Ses côtes viennent de `coasts.js`, un fichier à part : `world.js` est trop grossier pour une carte de 18 cm.
   Le PDF ne garde des styles d'un dessin que ceux de `bookPrep()` : sans la taille du texte, les numéros sortaient de leur boîte.
+- 31/12/2026 : le récap prend aux voyages racontés leur titre et leurs cartes. Le titre remplace la ville d'arrivée dans l'album, le récap,
+  la vidéo et le livre (`tripTitle()`) ; sans fiche dans le carnet ouvert, la ville reste. Avant les photos de chaque voyage, un écran de
+  4 secondes (`RECAP_MAPS_S`) montre ses deux cartes, « Les vols » (trajet réel) et « Sur place » (la première carte du voyage dans le
+  livre) : `tripMapsSlide()`, `drawRecapWays()`. L'une sous l'autre sur un téléphone et dans la vidéo, côte à côte sur un grand écran.
+  Sans fiche, il n'y a que la carte des vols. `coasts.js` est donc chargé aussi à l'ouverture du récap. Un voyage sans vol n'y est toujours pas.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

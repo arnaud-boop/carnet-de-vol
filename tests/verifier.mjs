@@ -2,7 +2,7 @@
 //   node tests/verifier.mjs [data folder]
 // It checks that the two version numbers match and that the data follow their format (tests/donnees.mjs), then opens both logbooks in a hidden Chrome, with a copy of the data
 // (the real data folder is never written), goes through every tab, the rank panel, the album and the whole recap, follows an upcoming flight until it is taken,
-// adds two songs to the recap and checks that they follow each other in the film and in the video,
+// adds two songs to the recap and checks that they follow each other in the film and in the video, that each trip shows its maps before its photos,
 // checks that the film goes on by itself and that the site can make the recap's MP4 video and PDF book, and fails on the smallest JavaScript error.
 // Needs Node 22 or later and Google Chrome. No package to install.
 import { spawn, execFileSync } from 'node:child_process';
@@ -167,6 +167,16 @@ try {
           await openRecap(Y); await wait(300);
           if (RC) {
             const total = RC.slides.length; for (let i = 1; i < total; i++) { recapGo(i); await wait(150); } out.push('récap ' + Y + ':' + total);
+            // Before the photos of each trip, its maps, under the title of its sheet: each box gets its drawing
+            let maps = 0, names = true; const told = yearTrips(Y);
+            for (const c of RC.R.chapters) {
+              const i = RC.slides.findIndex(s => s.ways && s.ways.flights === c.flights), t = told.find(t => t.start === c.start && t.end === c.end);
+              names = names && c.title === t.title && t.title === (sheets?.find(s => s.id === t.sheetId)?.title || t.title) && RC.slides[i + 1]?.media?.id === c.items[0].id;
+              recapGo(i); const boxes = [...document.querySelectorAll('.rc-ways .j-map-box')];
+              if (boxes.length === (t.sheetId && RC.slides[i].ways.spot ? 2 : 1) && await until(() => boxes.every(b => b.querySelector('path.trk, path.gc, .num, .ap')))) maps++;
+            }
+            recapGo(total - 1); out.push('au revoir:' + (/Takk for det gamle et à l'année prochaine/.test(document.querySelector('.rc-bye')?.textContent) ? document.querySelectorAll('.rc-bye svg path').length : 0));
+            if (RC.R.chapters.length) out.push('cartes des voyages:' + (names && maps === RC.R.chapters.length ? maps : 0));
             // The film must go on by itself: after 12 s, it is past the first screens
             const heard = [], seen = setInterval(() => { if (RC?.audio && !RC.audio.paused && RC.songs[RC.song].name !== heard[heard.length - 1]) heard.push(RC.songs[RC.song].name); }, 100);
             recapFilm(); await wait(12000); clearInterval(seen); out.push('film:' + (RC.i >= 2 ? RC.i : 0));
