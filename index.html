@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-31.1">
+  <meta name="app-version" content="2026-12-31.2">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -653,6 +653,10 @@
     .bk-map{width:100%;}
     .bk-map .rc-map{width:100%;height:auto;max-height:380px;}
     .bk-tripmap .rc-map{max-height:var(--h);border-radius:10px;}
+    /* The maps of the Voyages tab, in the colors of the book */
+    .bk-page .bk-way{flex:none;box-sizing:border-box;width:100%;border:1px solid var(--bk-line);border-radius:10px;overflow:hidden;line-height:0;background:var(--ocean);--land:#F7F5F1;--land-line:#CDC4B6;--ocean:#D8E4EA;--accent:var(--bk-accent);--accent2:var(--bk-accent);--text:var(--bk-ink);--text2:var(--bk-mute);--card:#fff;--green:#4F7A5B;}
+    .bk-page .bk-way-foot{display:flex;justify-content:space-between;align-items:baseline;width:100%;margin-top:-6px;font:600 11px var(--sans);color:var(--bk-soft);}
+    .bk-page .bk-way-foot small{margin-left:auto;font:500 8.5px var(--sans);color:var(--bk-faint);}
     .bk-page .rc-land{fill:var(--bk-land);}
     .bk-page .rc-arc{stroke:var(--bk-accent);stroke-dasharray:none!important;stroke-dashoffset:0!important;stroke-width:1.6;}
     .bk-page .rc-dot{fill:var(--bk-accent);opacity:1;}
@@ -725,6 +729,8 @@
     .bk-two-cols .bk-in{flex-direction:row;}
     .bk-ph{flex:1;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;width:100%;height:100%;}
     .bk-ph img{max-width:100%;max-height:100%;object-fit:contain;display:block;border-radius:4px;}
+    .bk-line{display:flex;justify-content:center;}
+    .bk-line img{display:block;border-radius:4px;}
     .bk-notes .bk-in{justify-content:flex-start;align-items:stretch;}
     .bk-notes .bk-kicker{text-align:left;}
     .bk-lines{flex:1;display:flex;flex-direction:column;justify-content:space-evenly;}

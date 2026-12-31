@@ -26,7 +26,7 @@ console.log('Fichiers du site');
 const meta = (readFileSync(join(SITE, 'index.html'), 'utf8').match(/name="app-version" content="([^"]+)"/) || [])[1];
 const file = readFileSync(join(SITE, 'version.txt'), 'utf8').trim();
 meta === file ? ok(`version ${meta} identique dans index.html et version.txt`) : fail(`version différente : index.html = ${meta}, version.txt = ${file}`);
-for (const f of ['app.js', 'airports.js', 'world.js', 'sky.js', 'weather.js', 'plan.js']) {
+for (const f of ['app.js', 'airports.js', 'world.js', 'coasts.js', 'sky.js', 'weather.js', 'plan.js']) {
   try { execFileSync(process.execPath, ['--check', join(SITE, f)], { stdio: 'pipe' }); ok(`${f} sans erreur de syntaxe`); }
   catch (e) { fail(`${f} : ${String(e.stderr).split('\n').slice(0, 4).join(' ')}`); }
 }
@@ -197,6 +197,7 @@ try {
         // The book maker: its first 3 pages and its cover must give two PDFs, at CEWE's sizes (in mm)
         await openRecap(); await wait(300);
         const book = await recapMakeBook({ limit: 3, silent: true });
+        // (the map on the spot faces the flights; a trip without a flight has its way, the map on the spot when there is one, then its photos)
         // The order of the book: the title first, the traveller of the year last, CEWE's count, each trip whole, from a left page;
         // the flights, then the achievements with next year beside them, from a left page too. Checked with fewer and fewer photos
         // The copy of the data has no photo files: an empty picture stands for each one
@@ -206,7 +207,8 @@ try {
           const at = c => P.map((h, i) => i).filter(i => is(P[i], c)), row = l => l.every((i, k) => !k || i === l[k - 1] + 1);
           const logs = at('bk-logpage'), news = [...at('bk-achpage'), ...at('bk-nextpage')];
           return P.length >= BOOK.minPages && (P.length - BOOK.minPages) % BOOK.step === 0 && is(P[0], 'bk-title') && is(P[P.length - 1], 'bk-closing')
-            && at('bk-opener').every(i => i % 2 === 1 && is(P[i + 1], 'bk-photos')) && at('bk-photos').every(i => is(P[i - 1], 'bk-photos') || is(P[i - 1], 'bk-opener'))
+            && at('bk-opener').every(i => i % 2 === 1 && (is(P[i], 'bk-opener bk-ground') || is(P[i + 1], 'bk-photos') || is(P[i + 1], 'bk-waypage')))
+            && at('bk-photos').every(i => ['bk-photos', 'bk-opener', 'bk-waypage'].some(c => is(P[i - 1], c))) && at('bk-waypage').every(i => is(P[i - 1], 'bk-opener')) && at('bk-mosaic').every(i => is(P[i - 1], 'bk-opener') || is(P[i - 1], 'bk-waypage'))
             && row(logs) && (logs.length === 1 || (logs.length % 2 === 0 && logs[0] % 2 === 1)) && at('bk-achpage').length > 0 && row(news) && news[0] % 2 === 1;
         };
         let good = true;
@@ -334,7 +336,18 @@ try {
           edit(); await seek(bed); bed.querySelector('[data-spot-pick]').click(); await save(); await until(() => /Autre/.test(near())); check(near() === 'Testville · Autre hôtel,Le 2' && !card().querySelector('.j-map[data-map=plan]'), 'l\\'hôtel seul n\\'est pas sur la carte des alentours : ' + near());
           edit(); await seek(rows()[1].querySelector('.spot'), 'Musée'); rows()[1].querySelector('[data-spot-pick]').click(); await save(); await until(() => /Une/.test(drawn())); check(/Une activité/.test(drawn()) && /Autre hôtel/.test(drawn()) && near() === 'Testville,Le 2', 'la ville et ses alentours n\\'ont pas chacun leur carte : ' + drawn() + ' / ' + near());
           check(figures() === before && await file(dataFile()) === book, 'un voyage sans vol change le carnet ou ses chiffres');
-          openTripForm(id); deleteTripSheet(); await closed('trip-modal');
+          // A photo of a trip without a flight: in the album and beside its map in the book, never in the recap; the sheet stays while it has one
+          const photo = { id: 'essai', path: 'photos/album/essai.jpg', kind: 'photo', w: 4, h: 3, carnet, pick: {}, role: {}, trip: { start: trip().start, end: trip().end, keys: [], sheet: id } }, realMedia = mediaURL; album.items.push(photo);
+          const g = groundTrips(2019).find(t => t.sheetId === id), RY = recapData(lastRecapYear()), ways = recapWays(2019); mediaURL = async () => 'data:,';
+          check(g && albumTrips(2019).some(t => t.sheetId === id) && tripItems(g).length === 1 && !yearTrips(2019).some(t => tripItems(t).includes(photo)), 'la photo d\\'un voyage sans vol est mal rattachée');
+          const pages = await bookPages({ ...RY, ways: { maps: [], ground: ways.ground } }), at = pages.findIndex(h => h.includes('bk-ground') && h.includes('Essai')); mediaURL = realMedia;
+          check(fineCoasts?.length > 1000 && fineCoasts.every(r => r.length > 3 && r.every(([x, y]) => Math.abs(x) <= 180.01 && Math.abs(y) <= 90)), 'les côtes fines du livre (coasts.js) ne sont pas lues');
+          check(at > 0 && at % 2 === 1 && pages[at + (pages[at + 1].includes('bk-waypage') ? 2 : 1)].includes('bk-mosaic') && !pages.join('').includes('<b>automatique</b>'), 'le voyage sans vol manque dans le livre');
+          const paper = document.createElement('div'); paper.className = 'bk-stage'; paper.innerHTML = pages[at]; document.body.append(paper); bookPrep(paper.firstElementChild);
+          check([...paper.querySelectorAll('.bk-way .name')].some(n => n.style.paintOrder.startsWith('stroke')), 'les noms de la carte seraient cachés par leur contour dans le PDF');
+          check([...paper.querySelectorAll('.bk-way .num-t')].every(n => n.style.fontSize === '12px'), 'les numéros de la carte sortiraient de leur boîte dans le PDF'); paper.remove();
+          openTripForm(id); await deleteTripSheet(); check(trip(), 'un voyage qui a une photo est supprimé'); album.items = album.items.filter(x => x !== photo);
+          await deleteTripSheet(); await closed('trip-modal');
         }
         check(await file(SHEET_FILE) === start, 'le fichier des voyages n\\'est pas revenu à son état de départ');
         window.fetch = realFetch; window.confirm = realConfirm;

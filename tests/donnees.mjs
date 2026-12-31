@@ -338,6 +338,7 @@ export function verifierDonnees(dir) {
 
   // Album of the recaps
   const album = existsSync(join(dir, 'album.json')) ? read('album.json') : null;
+  const sheetIds = new Set((Array.isArray(told?.trips) ? told.trips : []).map(t => t?.id));
   if (album) {
     scanPrivate('album.json', album);
     if (!Array.isArray(album.items)) err('album.json', 'items doit être un tableau');
@@ -354,7 +355,10 @@ export function verifierDonnees(dir) {
       if (x?.kind === 'video' && x.dur != null && !isNum(x.dur, 0, 600)) err(w, 'durée de vidéo invalide');
       const t = x?.trip;
       if (!t || !isDate(t.start) || !isDate(t.end) || t.end < t.start) err(w, 'voyage (trip.start, trip.end) invalide');
-      if (!Array.isArray(t?.keys) || !t.keys.length) err(w, 'trip.keys vide : la photo ne sera rattachée à aucun vol');
+      if (t?.sheet != null) {   // a trip without a flight: the photo is tied to its sheet
+        if (typeof t.sheet !== 'string' || !Array.isArray(t.keys)) err(w, 'trip.sheet ou trip.keys invalide');
+        else if (!sheetIds.has(t.sheet)) warn(w, `le voyage « ${t.sheet} » n'est pas dans voyages.json : la photo n'apparaît nulle part`);
+      } else if (!Array.isArray(t?.keys) || !t.keys.length) err(w, 'trip.keys vide : la photo ne sera rattachée à aucun vol');
       else if (!t.keys.some(k => Object.values(flightKeys).some(s => s.has(k)))) warn(w, 'aucun vol des carnets ne correspond à ce voyage : la photo n\'apparaît dans aucun récap');
       for (const [c, v] of Object.entries(x?.pick || {})) if (!CARNETS[c] || typeof v !== 'boolean') err(w, `pick.${c} invalide`);
       for (const [c, v] of Object.entries(x?.role || {})) {

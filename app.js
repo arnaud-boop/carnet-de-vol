@@ -2769,17 +2769,30 @@ function decodeLine(line) {
   }
   return out;
 }
+// The same, the other way: points as an encoded polyline
+function encodeLine(pts) {
+  const last = [0, 0]; let out = '';
+  pts.forEach(p => p.forEach((c, k) => {
+    const v = Math.round(c * 1e5); let x = v - last[k];
+    last[k] = v; x = x < 0 ? ~(x << 1) : x << 1;
+    for (; x >= 32; x >>= 5) out += String.fromCharCode((x & 31 | 32) + 63);
+    out += String.fromCharCode(x + 63);
+  }));
+  return out;
+}
 function cacheSheets(doc) {
   try { if (doc) localStorage.setItem(SHEET_CACHE, JSON.stringify(doc)); else localStorage.removeItem(SHEET_CACHE); } catch (e) {}
 }
 // Read after the logbook, like the upcoming flights. Without an answer, the copy of this device stays
+let sheetsRead = Promise.resolve(false);   // true once the file has been read (or is not there)
 function refreshSheets() {
-  queue(() => readDataFile(SHEET_FILE)).then(({ doc }) => {
+  sheetsRead = queue(() => readDataFile(SHEET_FILE)).then(({ doc }) => {
     readSheets(doc);
     cacheSheets(doc);
     updateCarnetUI();
     if (currentView() === 'journal') renderJournal();
-  }).catch(() => {});
+    return true;
+  }).catch(() => false);
 }
 // The dates of a trip of the Journal, when they are known
 const tripDates = t => (t.allDated ? [t.dStart, t.dEnd] : t.memory ? null : [t.start, t.end]);
@@ -3100,9 +3113,12 @@ function saveTripForm(e) {
     showToast(isNew ? 'Voyage enregistré. Ajoute maintenant ses étapes.' : 'Voyage modifié.');
   });
 }
-function deleteTripSheet() {
+async function deleteTripSheet() {
   const t = (sheets || []).find(x => x.id === editTrip);
   if (!t) return;
+  if (!albumLoaded) { try { await loadAlbum(); } catch (e) { /* asked again below without the photos */ } }
+  const photos = album.items.filter(x => x.trip.sheet === t.id).length;
+  if (photos) { showToast(`Ce voyage a ${plural(photos, 'photo', 'photos')} dans l'album. Retire d'abord ${photos > 1 ? 'ces photos' : 'cette photo'} avec le bouton 📷 Photos.`, true); return; }
   const n = Object.keys(t.people).filter(x => CARNETS[x]).length;
   if (!confirm(`Supprimer le voyage « ${t.title} » ?\n\nSes étapes et ses commentaires partent avec lui${n > 1 ? ', dans tous les carnets' : ''}.`)) return;
   sheetSave('trip-modal', () => changeSheets(doc => { rawSheet(doc, t.id); doc.trips = doc.trips.filter(x => x?.id !== t.id); }, `Voyages : suppression de ${t.title}`),
@@ -3339,7 +3355,7 @@ function nameW(name, size) {
   mapPen.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
   return mapPen.measureText(name).width + 3;
 }
-function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
+function tripMapSVG({ lines, marks, frame, plan, coasts }, W, H, label) {
   const [x0, x1, y0, y1] = mapBounds(frame), padX = Math.min(58, W * 0.13), padY = 32;
   let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   worldGeoJSON({});
@@ -3362,11 +3378,13 @@ function tripMapSVG({ lines, marks, frame, plan }, W, H, label) {
   const west = cx - W / 2 / k, east = cx + W / 2 / k;
   // Each water or park has its own path: its other rings are holes, and two that overlap do not hide each other
   const all = (cls, list, end) => (end ? list : list.length ? [list.flat()] : []).map(shape => `<path class="${cls}" d="${shape.map(l => path(l) + end).join('')}"/>`).join('');
-  const land = plan ? `<rect class="land" x="-2" y="-2" width="${W + 4}" height="${H + 4}"/>${all('park', plan.parks, 'Z')}${all('water', plan.water, 'Z')}${all('river', plan.rivers, '')}${all('street', plan.streets, '')}` : (worldFeatures || []).flatMap(c => c.geometry.coordinates).flatMap(([ring]) => [-360, 0, 360].map(turn => {
+  const land = plan ? `<rect class="land" x="-2" y="-2" width="${W + 4}" height="${H + 4}"/>${all('park', plan.parks, 'Z')}${all('water', plan.water, 'Z')}${all('river', plan.rivers, '')}${all('street', plan.streets, '')}` : (coasts || (worldFeatures || []).flatMap(c => c.geometry.coordinates.map(([ring]) => ring))).flatMap(ring => [-360, 0, 360].map(turn => {
     let a = 1e9, b = -1e9, lo = 1e9, hi = -1e9;
     ring.forEach(([x, y]) => { a = Math.min(a, x + turn); b = Math.max(b, x + turn); lo = Math.min(lo, y); hi = Math.max(hi, y); });
     if (b < west || a > east || Y(Math.max(-85, lo)) < 0 || Y(Math.min(85, hi)) > H) return '';
-    return `<path class="land" d="${path(ring.map(([x, y]) => [Math.max(-85, Math.min(85, y)), x + turn]))}Z"/>`;
+    let pts = ring.map(([x, y]) => [Math.max(-85, Math.min(85, y)), x + turn]);
+    if (coasts) { let u = 1e9, v = 1e9; pts = pts.filter(p => { const x = X(p[1]), y = Y(p[0]); if (Math.abs(x - u) + Math.abs(y - v) < 0.5) return false; u = x; v = y; return true; }); }   // no more points than the paper shows
+    return pts.length > 2 ? `<path class="land" d="${path(pts)}Z"/>` : '';
   })).join('');
   // The names: the stops first, then the other places, each where nothing is written yet and where it hides the least of the way.
   // A small place without room is left out
@@ -3488,7 +3506,7 @@ function tripBodyHTML(t, conn) {
   if (t.sheet) items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.k - b.k));
   return `${t.sheet ? `<div class="j-story">${t.sheet.story ? `<p>${esc(t.sheet.story)}</p>` : ''}${tripNoteHTML(t.sheet)}</div>` : ''}${tripMapsHTML(t)}
     <ol class="j-flights">${items.map(x => x.html).join('')}</ol>${t.sheet ? `<div class="j-add"><button type="button" class="j-comment-open" data-stop-edit="${esc(t.sheet.id)}|">+ Étape</button></div>` : ''}
-    ${t.sheet && t.flights.length ? `<div class="j-photos" data-trip-photos="${esc(t.sheet.id)}" hidden></div>` : ''}`;
+    ${t.sheet ? `<div class="j-photos" data-trip-photos="${esc(t.sheet.id)}" hidden></div>` : ''}`;
 }
 // The photos of the album for a trip, loaded when it opens. A click shows the photo in large
 async function fillTripPhotos(d) {
@@ -3498,7 +3516,7 @@ async function fillTripPhotos(d) {
   try {
     if (!albumLoaded) await loadAlbum();
     const t = journalTrips().find(x => x.sheet?.id === box.dataset.tripPhotos);
-    const [start, end] = tripDates(t), items = tripItems({ start, end, keys: t.flights.filter(f => !f.memory).map(flightKeyOf) }).filter(x => x.kind === 'photo');
+    const [start, end] = tripDates(t), items = tripItems({ start, end, keys: t.flights.filter(f => !f.memory).map(flightKeyOf), sheetId: t.sheet.id }).filter(x => x.kind === 'photo');
     if (!items.length) return;
     box.innerHTML = items.map(x => `<button type="button" data-photo="${esc(x.id)}" aria-label="Voir la photo en grand"></button>`).join('');
     box.hidden = false;
@@ -5604,11 +5622,18 @@ function yearTrips(Y) {
   return [...buildTrips().map(t => ({ title: t.places.join(', '), start: t.start, end: t.end, flights: t.flights, countries: t.countries })),
     ...memoryJournalTrips().filter(t => t.allDated).map(t => ({ title: t.title, start: t.dStart, end: t.dEnd, flights: t.flights, countries: t.countries }))]
     .filter(t => t.start.startsWith(ys) || t.end.startsWith(ys)).sort((a, b) => a.start.localeCompare(b.start))
-    .map(t => ({ ...t, keys: t.flights.filter(f => !f.memory).map(flightKeyOf) }));
+    .map(t => ({ ...t, keys: t.flights.filter(f => !f.memory).map(flightKeyOf), sheetId: sheetOf(t)?.id }));
 }
-// The items that belong to a trip of this logbook (added here, or sharing a flight with it)
+// The trips of a year made without a flight, once they have begun. They are in the album and in the printed book, not in the recap
+function groundTrips(Y) {
+  const ys = String(Y), today = todayISO();
+  return journalTrips().filter(t => t.ground && !t.sheet.keys.length && (t.start.startsWith(ys) || t.end.startsWith(ys)) && t.start <= today)
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .map(t => ({ ground: true, title: t.sheet.title, start: t.start, end: t.end, flights: [], countries: t.countries, keys: [], sheetId: t.sheet.id, sheet: t.sheet }));
+}
+// The items that belong to a trip of this logbook (added here, or sharing a flight with it). A trip without a flight is known by its sheet
 function tripItems(t) {
-  return album.items.filter(x => (x.carnet === carnet && x.trip.start === t.start && x.trip.end === t.end) || x.trip.keys.some(k => t.keys.includes(k)))
+  return album.items.filter(x => (x.trip.sheet ? x.trip.sheet === t.sheetId : (x.carnet === carnet && x.trip.start === t.start && x.trip.end === t.end) || x.trip.keys.some(k => t.keys.includes(k))))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
 }
 const isPicked = x => x.pick?.[carnet] !== false;
@@ -5674,11 +5699,11 @@ const imgSize = dataUrl => new Promise(res => { const i = new Image(); i.onload 
 // The album screen: the trips of the year, their photos and videos; add, keep in the recap or not, pick the backgrounds
 // The album is open all year on the current year: photos can be added after each trip, while the recap of the year
 // stays hidden until 1 December. The years of the album: those of the recaps, plus the current year once a trip has begun.
-const tripsSoFar = Y => { const t = todayISO(); return yearTrips(Y).filter(x => x.start <= t); };
+const albumTrips = Y => { const t = todayISO(); return [...yearTrips(Y), ...groundTrips(Y)].filter(x => x.start <= t).sort((a, b) => a.start.localeCompare(b.start)); };
 function albumYears() {
   const y = +todayISO().slice(0, 4);
   const out = recapYears().filter(Y => flights.some(f => f.date.startsWith(String(Y))));
-  if (!out.includes(y) && tripsSoFar(y).length) out.push(y);
+  if (!out.includes(y) && albumTrips(y).length) out.push(y);
   return out;
 }
 const albumYear = () => albumYears().slice(-1)[0] ?? lastRecapYear();
@@ -5693,14 +5718,14 @@ function renderAlbum(Y) {
   if (!body) return;
   $('stat-popup-title').textContent = `📷 Photos et vidéos du récap ${Y}`;
   const thisYear = +todayISO().slice(0, 4), early = Y === thisYear && !recapYears().includes(Y);
-  const trips = Y === thisYear ? tripsSoFar(Y) : yearTrips(Y);
+  const trips = albumTrips(Y);
   const years = albumYears();
   const songs = songsOf();
   const role = r => album.items.find(x => x.role?.[carnet] === r && trips.some(t => tripItems(t).includes(x)));
   body.innerHTML = `<div class="al">
     ${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
     ${early ? `<p class="al-early">🎁 Le récap ${Y} apparaîtra le 1er décembre. D'ici là, ajoute les photos de chaque voyage à ton retour : elles t'y attendront.</p>` : ''}
-    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. ${otherCarnets().length ? 'Celles d\'un voyage fait ensemble vont aussi dans le récap des autres voyageurs du voyage.' : ''} Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
+    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. ${otherCarnets().length ? 'Celles d\'un voyage fait ensemble vont aussi dans le récap des autres voyageurs du voyage.' : ''}${trips.some(t => t.ground) ? ' Celles d\'un voyage sans vol vont dans le livre et dans l\'onglet Voyages.' : ''} Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
     <div class="al-music"><span>🎵 Musique du récap${songs.length ? '' : ' : <b>aucune</b>'}</span>
       <label class="btn btn-ghost btn-sm al-add">＋ Ajouter des chansons<input type="file" accept="audio/*" multiple hidden data-al-song-add></label>
@@ -5711,12 +5736,12 @@ function renderAlbum(Y) {
     ${trips.map((t, ti) => {
       const items = tripItems(t);
       return `<section class="al-trip">
-        <div class="al-head"><div><b>${esc(t.title || 'Voyage')}</b><small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}</small></div>
-          <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="image/*,video/*" multiple hidden data-al-add="${ti}"></label></div>
+        <div class="al-head"><div><b>${esc(t.title || 'Voyage')}</b><small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}${t.ground ? ` · ${TRIP_BY[t.sheet.by][1]} · le livre prend les ${BOOK_GROUND} premières photos cochées` : ''}</small></div>
+          <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="${t.ground ? 'image/*' : 'image/*,video/*'}" multiple hidden data-al-add="${ti}"></label></div>
         <div class="al-grid">${items.length ? items.map((x, k) => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
             <div class="al-thumb" data-al-thumb="${esc(x.id)}">${x.kind === 'video' ? '🎞' : '🖼'}</div>
             <figcaption>
-              <label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le récap</label>
+              <label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le ${t.ground ? 'livre' : 'récap'}</label>
               <span class="al-roles-btn"><button type="button" data-al-move="-1" data-id="${esc(x.id)}" title="Plus tôt dans le récap"${k ? '' : ' disabled'}>◀</button><button type="button" data-al-move="1" data-id="${esc(x.id)}" title="Plus tard dans le récap"${k < items.length - 1 ? '' : ' disabled'}>▶</button>${x.kind === 'photo' ? `<button type="button" class="${x.role?.[carnet] === 'intro' ? 'on' : ''}" data-al-role="intro" data-id="${esc(x.id)}" title="Fond de l'écran d'ouverture">🎬</button><button type="button" class="${x.role?.[carnet] === 'outro' ? 'on' : ''}" data-al-role="outro" data-id="${esc(x.id)}" title="Fond de l'écran de fin">🏁</button>` : `<small>${x.dur ? `${Math.round(x.dur)} s` : 'vidéo'}</small>`}${x.carnet === carnet ? `<button type="button" data-al-del="${esc(x.id)}" title="Retirer de l'album">🗑</button>` : ''}</span>
             </figcaption></figure>`).join('') : '<p class="muted al-empty">Pas encore de photo.</p>'}</div>
       </section>`;
@@ -5738,6 +5763,7 @@ function renderAlbum(Y) {
         try {
           const id = uid();
           let item;
+          if (t.ground && !file.type.startsWith('image/')) { showToast(`« ${file.name} » : un voyage sans vol ne prend que des photos.`, true); continue; }
           if (file.type.startsWith('video/')) {
             if (file.size > MEDIA_MAX_MB * 1048576) { showToast(`« ${file.name} » fait plus de ${MEDIA_MAX_MB} Mo : raccourcis la vidéo.`, true); continue; }
             const meta = await videoMeta(file);
@@ -5753,7 +5779,7 @@ function renderAlbum(Y) {
             mediaCache.set(path, dataUrl);
             item = { id, path, kind: 'photo', ...size };
           }
-          album.items.push({ ...item, carnet, added: todayISO(), trip: { start: t.start, end: t.end, keys: t.keys }, pick: {}, role: {}, order: Date.now() });
+          album.items.push({ ...item, carnet, added: todayISO(), trip: { start: t.start, end: t.end, keys: t.keys, ...(t.ground ? { sheet: t.sheetId } : {}) }, pick: {}, role: {}, order: Date.now() });
           await saveAlbum(`Album : ${t.title}`);
         } catch (e) { showToast(`« ${file.name} » n'a pas pu être ajouté. ${e.message || ''}`, true); }
       }
@@ -5936,6 +5962,7 @@ function recapData(Y) {
     rank: P.ultimate ? 5 : P.rankIdx, rankName: RANK_NAMES()[P.ultimate ? 5 : P.rankIdx], who: CARNETS[carnet].label,
     // From the album: the chosen photos and videos of each trip, and the background photos of the first and last screens
     ...recapAlbumPart(Y),
+    ways: recapWays(Y),
     compare: recapCompare(Y, yf.length, km, countries.length, visited),
     records: recapRecords(ys, yf, P),
     next: recapNext(+Y, P)
@@ -6800,6 +6827,7 @@ async function recapMakeFilm(opts = {}) {
 //   is 7 mm wide for 26 pages, then 1.3 mm more every 16 pages (another paper has another spine).
 // Inner pages: at least 26, then by 4 (CEWE's rule). Photos that get a page of their own fill what is missing, then pages for notes.
 const BOOK = { mm: 205, bleed: 3, dpi: 300, minPages: 26, maxPages: 178, step: 4, coverMore: 5, coverBleed: 10 };
+const BOOK_GROUND = 4;   // the photos of a trip without a flight: one page
 const BOOK_ART = { page: 600, bleed: 12 };   // a page is drawn 600 CSS pixels wide, with 12 more on each side to cut in
 const bookSpine = pages => 7 + 1.3 * Math.floor((pages - BOOK.minPages) / 16);   // in mm
 const JSPDF_URL = 'lib/jspdf.umd.min.js';
@@ -6886,7 +6914,11 @@ async function bookPages(R) {
     <table class="bk-log"><thead><tr><th>Date</th><th>Trajet</th><th>Vol</th><th>Avion</th><th>Durée</th></tr></thead><tbody>${rows.slice(k * perLog, (k + 1) * perLog).join('')}</tbody></table>`));
 
   // ── A chapter per trip with photos: its page of the logbook (map and flights), then its photos ──
-  const chapters = [];
+  const chapters = [], ways = R.ways || { maps: [], ground: [] };
+  if ([...ways.maps, ...ways.ground].some(x => x.maps.some(m => !m.plan))) await loadCoasts();
+  const wayHTML = (m, h, title = '') => `<div class="j-map bk-way">${wayMapSVG(m, 518, h, m.title)}</div>${title || m.osm ? `<div class="bk-way-foot"><b>${esc(title)}</b>${m.osm ? `<small>${m.osm} : © OpenStreetMap</small>` : ''}</div>` : ''}`;
+  // One map takes the page; two share it, each with its name
+  const wayPage = (maps, title, kicker = 'Sur place') => page('bk-waypage', `<div class="bk-kicker">${esc(kicker)}</div>${maps.map(m => wayHTML(m, maps.length > 1 ? 216 : 440, maps.length > 1 ? m.title : '')).join('')}`, esc(title));
   for (const c of R.chapters) {
     const photos = c.items.filter(x => x.kind === 'photo');
     const urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
@@ -6905,9 +6937,28 @@ async function bookPages(R) {
     const img = x => `<div class="bk-ph"><img src="${x.url}" alt=""></div>`;
     const shots = [];   // the photos of each page: one or two
     for (let i = 0; i < items.length; i++) { const a = items[i], b = items[i + 1]; if (b && a.wide === b.wide) { shots.push([a, b]); i++; } else shots.push([a]); }
-    const draw = g => page(`bk-photos ${g.length > 1 ? (g[0].wide ? 'bk-two-rows' : 'bk-two-cols') : 'bk-one'}`, g.map(img).join(''), esc(c.title));
-    chapters.push({ title: c.title, opener, shots, draw });
+    // Its map on the spot, in large, faces the flights and comes before the photos
+    const way = ways.maps.find(m => m.start === c.start && m.end === c.end);
+    if (way) shots.unshift([{ way: wayPage(way.maps, c.title) }]);
+    const draw = g => g[0].way || page(`bk-photos ${g.length > 1 ? (g[0].wide ? 'bk-two-rows' : 'bk-two-cols') : 'bk-one'}`, g.map(img).join(''), esc(c.title));
+    chapters.push({ title: c.title, start: c.start, opener, shots, draw });
   }
+  // ── A trip without a flight, at its place in the year: its way, the map on the spot, then one page of photos. No figure counts it ──
+  for (const g of ways.ground) {
+    const photos = tripItems({ sheetId: g.id, start: g.start, end: g.end, keys: [] }).filter(x => x.kind === 'photo' && isPicked(x)).slice(0, BOOK_GROUND);
+    const urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
+    const items = photos.map((x, i) => ({ url: urls[i], ratio: (x.w || 4) / (x.h || 3) })).filter(x => x.url);
+    if (!g.maps.length && !items.length) continue;
+    const [first, ...near] = g.maps, days = daysBetween(g.start, g.end) + 1;
+    chapters.push({ title: g.title, start: g.start, shots: [...(near.length ? [[{ way: wayPage(near, g.title, near.length > 1 ? 'Sur place' : near[0].title) }]] : []), ...(items.length ? [items] : [])], ground: true,
+      opener: page('bk-opener bk-ground', `
+        <div class="bk-kicker">Il n'y a pas que l'avion</div>
+        <h2 class="bk-h">${esc(g.title)}</h2>
+        <p class="bk-p">${g.countries.length ? `${flags(g.countries)} · ` : ''}${days > 1 ? `${esc(formatDate(g.start))} → ${esc(formatDate(g.end))}` : esc(formatDate(g.start))} · ${plural(days, 'jour', 'jours')} ${TRIP_BY[g.by][1]}</p>
+        ${first ? wayHTML(first, 340) : ''}`),
+      draw: list => list[0].way || page('bk-photos bk-mosaic', bookMosaic(list, 548, 528, 14), esc(g.title)) });
+  }
+  chapters.sort((a, b) => a.start.localeCompare(b.start));
 
   const firsts = R.newCountries.length || R.newAirports.length || R.newAirlines.length || R.newTypes.length ? page('', `
     <div class="bk-kicker">Pour la première fois</div>
@@ -6942,6 +6993,18 @@ async function bookPages(R) {
   }
   // The page numbers: none on the title, as in a real book
   return [title.replace('<div class="bk-folio"></div>', ''), ...inner.pages, closing].map((h, i) => h.replace('<div class="bk-folio"></div>', `<div class="bk-folio">${i + 1}</div>`));
+}
+// A few photos on one page, never cropped, in their order: the rows that fill the most of the page
+function bookMosaic(list, W, H, gap) {
+  let best = null;
+  for (let cut = 0; cut < 1 << (list.length - 1); cut++) {   // each bit: a new row after this photo
+    const rows = [[]];
+    list.forEach((x, i) => { rows[rows.length - 1].push(x); if (cut >> i & 1 && i < list.length - 1) rows.push([]); });
+    const high = rows.map(r => (W - gap * (r.length - 1)) / r.reduce((s, x) => s + x.ratio, 0));
+    const k = Math.min(1, (H - gap * (rows.length - 1)) / high.reduce((s, h) => s + h, 0)), area = rows.reduce((s, r, i) => s + r.reduce((q, x) => q + x.ratio, 0) * (high[i] * k) ** 2, 0);
+    if (!best || area > best.area) best = { area, rows, high: high.map(h => h * k) };
+  }
+  return best.rows.map((r, i) => `<div class="bk-line" style="gap:${gap}px">${r.map(x => `<img src="${x.url}" alt="" style="width:${(x.ratio * best.high[i]).toFixed(1)}px;height:${best.high[i].toFixed(1)}px">`).join('')}</div>`).join('');
 }
 // The achievements of the year: each with its flight, the boxes ticked in the collections, and the counters of the logbook.
 // A mystery achievement shows only its name: never its condition, nor the flight that would give it away.
@@ -6983,7 +7046,7 @@ function bookAchievements(R, page) {
 // Three things always start on a left page: a trip, the table of the flights, and the achievements with next year beside them
 // (news). So each part has an even number of pages. The total fits CEWE's count (26, then by 4).
 function bookOrder(open, chapters, recap, logs, news, lines) {
-  const pairs = c => c.shots.filter(g => g.length > 1).length, len = c => 1 + c.shots.length, sum = f => chapters.reduce((t, c) => t + f(c), 0);
+  const pairs = c => (c.ground ? 0 : c.shots.filter(g => g.length > 1).length), len = c => 1 + c.shots.length, sum = f => chapters.reduce((t, c) => t + f(c), 0);
   const split = c => {   // two photos of a page get a page each: the first page if it can (it faces the trip), then the one in the middle
     const at = c.shots.map((g, i) => (g.length > 1 ? i : -1)).filter(i => i >= 0), i = at[0] === 0 ? 0 : at[at.length >> 1];
     c.shots.splice(i, 1, [c.shots[i][0]], [c.shots[i][1]]);
@@ -7065,6 +7128,8 @@ async function recapMakeBook(opts = {}) {
     await Promise.all([needLib(HTML2IMG_URL, 'htmlToImage'), needLib(JSPDF_URL, 'jspdf')]);
     await document.fonts.ready;
     const fontEmbedCSS = await filmFonts();
+    await sheetsRead;
+    if (!R.frozen) R.ways = recapWays(R.Y);   // the sheets may have come after the recap was opened
     const inner = await bookPages(R), cover = await bookCover(R, inner.length);
     if (inner.length > BOOK.maxPages) throw new Error(`${inner.length} pages, et ${BOOK.maxPages} au maximum : retire des photos de l'album`);
     const list = inner.slice(0, opts.limit || 1e9), k = BOOK.dpi / 25.4, art = BOOK_ART.page / BOOK.mm, r = k / art;   // art: CSS pixels in a mm
@@ -7136,7 +7201,7 @@ function bookPrep(root) {
     const vb = svg.viewBox?.baseVal, k = vb && vb.width && svg.clientWidth ? vb.width / svg.clientWidth : 1;
     svg.querySelectorAll('*').forEach(n => {
       const cs = getComputedStyle(n);
-      ['fill', 'fill-opacity', 'stroke', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'stroke-dasharray', 'stroke-dashoffset'].forEach(p => n.style.setProperty(p, cs.getPropertyValue(p)));
+      ['fill', 'fill-opacity', 'stroke', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'stroke-dasharray', 'stroke-dashoffset', 'paint-order', 'fill-rule', 'font-family', 'font-size', 'font-weight'].forEach(p => n.style.setProperty(p, cs.getPropertyValue(p)));
       if (cs.getPropertyValue('vector-effect') === 'non-scaling-stroke') { n.style.setProperty('stroke-width', String(parseFloat(cs.strokeWidth) * k)); n.style.setProperty('vector-effect', 'none'); }
       else n.style.setProperty('stroke-width', cs.getPropertyValue('stroke-width'));
     });
@@ -7216,9 +7281,40 @@ function recapAlbumPart(Y) {
   };
 }
 
+// The maps of the trips, for the printed book only, as plain data that a frozen recap keeps. A trip of three places or more has its
+// main map. A shorter one also has the plan of its town or its surroundings, as in the Voyages tab: two maps at most.
+// ground: the trips made without a flight
+const WAY_PLACES = 3;
+function recapWays(Y) {
+  const pack = l => l.map(shape => shape.map(encodeLine).join(' '));
+  const keep = (title, { marks, lines, frame, plan: p }, roads) => {
+    const [x0, x1, y0, y1] = mapBounds(frame);
+    return { title, marks, lines: lines.map(l => ({ cls: l.cls, line: encodeLine(l.pts) })), frame: [unmerc(x0, y0), unmerc(x1, y1)], osm: p ? 'Carte' : roads.some(r => r.by !== 'boat') ? 'Route' : '',
+      plan: p && { box: p.box, water: pack(p.water), parks: pack(p.parks), rivers: pack(p.rivers), streets: pack(p.streets) } };
+  };
+  const maps = s => {
+    const places = [...new Set(s.stops.map(x => x.place))], out = hasRoadMap(s) ? [keep(places.join(' et '), roadMapData(s), mainRoads(s))] : [];
+    if (places.length < WAY_PLACES) (isTownTrip(s) ? [planStop(s, s.stops[0])] : s.stops).forEach(x => {
+      if (x.plan && townPlan(s, x).length) out.push(keep(x.place, townMapData(s, x), []));
+      if (x.around && aroundMarks(s, x).length) out.push(keep(`Autour ${ofName(x.place)}`, aroundMapData(s, x), []));
+    });
+    return out.slice(0, 2);
+  };
+  return {
+    maps: yearTrips(Y).map(t => ({ t, s: sheetOf(t) })).filter(({ s }) => s).map(({ t, s }) => ({ start: t.start, end: t.end, maps: maps(s) })).filter(x => x.maps.length),
+    ground: groundTrips(Y).map(t => ({ id: t.sheetId, title: t.title, start: t.start, end: t.end, by: t.sheet.by, countries: t.countries, maps: maps(t.sheet) }))
+  };
+}
+// The fine coasts of the printed maps, as rings of [lon, lat] (coasts.js); without them, the ones of the site
+const COASTS_URL = 'coasts.js';
+let fineCoasts = null;
+const loadCoasts = () => needLib(COASTS_URL, 'COASTS').then(() => { fineCoasts = fineCoasts || window.COASTS.map(l => decodeLine(l).map(([lat, lon]) => [lon * 100, lat * 100])); }).catch(() => {});
+// Such a map, drawn: the data of tripMapSVG again
+const wayMapSVG = (m, W, H, label) => tripMapSVG({ coasts: fineCoasts, lines: m.lines.map(l => ({ cls: l.cls, pts: decodeLine(l.line) })), marks: m.marks, frame: m.frame, plan: readPlan(m.plan) }, W, H, label);
+
 // ─── Frozen recaps: from 15 January, the recap of the year before is kept as it was ───
 // recaps/<year>-<logbook>.json in the data repository holds every figure and text of the recap (flights, map, comparison,
-// records, next year, rank). The recap, its video and its book are then made from it, whatever changes in the code or
+// records, next year, rank, maps of the trips). The recap, its video and its book are then made from it, whatever changes in the code or
 // the data later. Only the photos still come from the album. To make a frozen recap again: delete its file.
 const RECAP_FREEZE_DAY = '01-15';
 const recapFile = (Y, who = carnet) => `recaps/${Y}-${who}.json`;
@@ -7234,7 +7330,7 @@ function recapSnapshot(R) {
     newCountries: R.newCountries, newAirports: R.newAirports, newAirlines: R.newAirlines, newTypes: R.newTypes,
     airlines: R.airlines, types: R.types, people: R.people, trips: R.trips, profile: R.profile,
     earned: R.earned.map(b => ({ icon: b.icon, title: b.title, date: b.f?.date || '', ...(b.kind === 'mystery' ? { kind: 'mystery' } : { sub: b.sub || '', from: b.f?.from || '', to: b.f?.to || '', approx: !!b.approx }) })),
-    ticks: R.ticks, total: R.total,
+    ticks: R.ticks, total: R.total, ways: R.ways,
     compare: R.compare, records: R.records, next: R.next,
     flights: R.flights.map(fl), longest: fl(R.longest)
   };
@@ -7267,6 +7363,7 @@ async function recapFreezeDue() {
       if (Y >= y || t < `${Y + 1}-${RECAP_FREEZE_DAY}` || !flights.some(f => f.date.startsWith(String(Y)))) continue;
       if ((await frozenRecap(Y)) !== null) continue;   // already frozen, or not readable now: next time
       if (!albumLoaded) await loadAlbum();
+      if (!(await sheetsRead)) return;   // the trips could not be read: their maps would be missing for good
       if (carnet !== who) return;
       const R = recapData(Y);
       const kept = album.ranks?.[String(Y)]?.[carnet];

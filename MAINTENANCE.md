@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 31/12/2026 (version du site 2026-12-31.1).
+Dernière mise à jour : 31/12/2026 (version du site 2026-12-31.2).
 
 ---
 
@@ -79,6 +79,7 @@ Rien à faire pour :
 | `app.js` | Toute la logique (environ 7,300 lignes, JavaScript simple) |
 | `airports.js` | 184 aéroports intégrés (les autres viennent du fichier de données ou d'OurAirports) |
 | `world.js` | Contours des pays (Natural Earth, domaine public), pour les petites cartes |
+| `coasts.js` | Les mêmes contours, bien plus fins (Natural Earth 1:10m), pour les cartes du livre imprimé. Chargé seulement quand un livre se fabrique ; s'il manque, le livre prend `world.js` |
 | `sky.js` | Ce qu'un vol a vu en route : pays survolés, couchers et levers de soleil, calculés depuis le trajet et `world.js`. Utilisé par l'import CSV du site et par `outils/ciel.mjs` (dépôt de données) |
 | `weather.js` | La météo au décollage et à l'atterrissage : relevé de l'aéroport, sinon modèle. Utilisé à l'enregistrement d'un vol et par `outils/meteo.mjs` (dépôt de données) |
 | `plan.js` | Le plan d'une ville autour des lieux d'un voyage : le cadre, la demande à OpenStreetMap, la mer d'après la côte, les tracés simplifiés |
@@ -206,7 +207,7 @@ crée pas de doublon. Code : section UPCOMING FLIGHTS de `app.js` (`changeUpcomi
 ### Les voyages racontés (`voyages.json`)
 
 `{ "schema": 1, "heritage": [ ... ], "trips": [ ... ] }`, un seul fichier pour tous les voyageurs.
-Seul l'onglet « Voyages » le lit : aucun chiffre, succès, rang ou récap n'en dépend.
+L'onglet « Voyages » le lit, et le livre imprimé y prend ses cartes : aucun chiffre, succès, rang ou écran du récap n'en dépend.
 
 - un voyage : `{ id, title, start, end, keys, by, from, people, story, notes, roads, points, plan, stops }` ;
 - `keys` : ses vols, `"date|départ|arrivée"` (comme dans l'album). C'est le lien avec les carnets : si la date ou
@@ -274,6 +275,9 @@ Code du site : `addSearch()`, `watchSearch()`, `searchHTML()`.
 
 - un élément : `{ id, path, kind (photo ou video), type, w, h, dur, carnet, added, order, trip: { start, end, keys }, pick: { liv, arnaud }, role: { liv, arnaud } }` ;
 - `trip.keys` : les vols du voyage (`date|de|à`) ; une photo apparaît dans l'autre carnet quand il a un de ces vols ;
+- `trip.sheet` : pour un voyage sans vol, l'`id` de sa fiche dans `voyages.json` (`keys` est alors vide). La photo va dans le livre
+  (les quatre premières cochées) et dans l'onglet « Voyages » de tous ses voyageurs, jamais dans le récap ni la vidéo. Une fiche qui a encore
+  des photos ne se supprime pas ;
 - `pick` : `false` si l'élément est retiré du récap de ce carnet ; `role` : `intro` ou `outro` (fond de l'écran d'ouverture ou de fin) ;
 - `music` : les chansons de chaque carnet, dans l'ordre où elles passent, `[{ path, name, type, dur }]` (`dur` en secondes). Avant le 31/12/2026, une seule chanson, sans liste : le site lit les deux formes et écrit la liste au premier changement. Après la dernière, la musique reprend à la première. Code : `songsOf()`, `changeSongs()`, `recapSong()` ; `ranks` : le rang de fin d'année gardé pour chaque récap ;
 - `removed` : identifiants d'éléments retirés, gardés pour que deux appareils ne remettent pas une photo supprimée ;
@@ -285,7 +289,7 @@ Toutes les valeurs du récap, en données simples : `frozen` (date), `Y`, `carne
 `who`, `rank`, `rankName`, `n`, `km`, `mins`, `home`, `countries`, `dests`,
 `destCodes`, `newCountries`, `newAirports`, `newAirlines`, `newTypes`, `airlines`,
 `types`, `people`, `trips`, `profile`, `earned`, `ticks` (cases cochées dans les collections),
-`total` (compteurs du carnet au 31 décembre), `compare`, `records`, `next`,
+`total` (compteurs du carnet au 31 décembre), `ways` (les cartes des voyages pour le livre), `compare`, `records`, `next`,
 `flights` (les vols de l'année, réduits aux champs utiles, avec leur durée) et
 `longest`. Un succès mystère n'y garde que son nom et sa date, jamais sa condition. Code : `recapSnapshot()`, `recapFromSnapshot()`, `recapFreezeDue()`.
 
@@ -430,7 +434,7 @@ Le test vérifie que les deux numéros de version sont identiques, que le code s
 lit sans erreur, et que les données respectent leur format (ci-dessous), puis ouvre les deux carnets dans un Chrome caché avec une copie
 des données (les vraies ne sont jamais modifiées) : tous les onglets, le rang,
 l'album, le récap entier, le mode film, la fabrication d'une courte vidéo et
-de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il saisit aussi un vol à venir, vérifie qu'aucun chiffre ne change, puis le confirme. Il vérifie alors que la recherche FlightAware est notée, sans rien demander à FlightAware. Il échoue à la moindre erreur JavaScript.
+de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, cartes en face des vols, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il saisit aussi un vol à venir, vérifie qu'aucun chiffre ne change, puis le confirme. Il vérifie alors que la recherche FlightAware est notée, sans rien demander à FlightAware. Il échoue à la moindre erreur JavaScript.
 
 ```bash
 node tests/verifier.mjs
@@ -616,5 +620,14 @@ forcément de compte FlightAware.
 - 27/12/2026 : les voyages racontés sont dans un fichier à part. Les vols donnent les chiffres, les voyages
   donnent les souvenirs : un voyage sans vol n'entre ni dans le rang, ni dans les succès, ni dans le récap.
   Pour revenir en arrière, annuler le commit du site et laisser `voyages.json` en place : il contient les commentaires.
+- 30/12/2026 : le livre prend deux choses aux voyages racontés, et rien d'autre (ni commentaire, ni liste d'activités).
+  Chaque voyage qui a une fiche a sa carte en grand, en face de ses vols, avant ses photos. À partir de trois lieux
+  (`WAY_PLACES`), c'est la carte principale seule. Pour un ou deux lieux, il y a aussi le plan de la ville ou de ses
+  alentours, comme dans l'onglet « Voyages » : deux cartes au plus sur la page.
+  Un voyage sans vol a ses pages, à sa date, sous le titre « Il n'y a pas que l'avion » : sa route, la carte des alentours s'il y en
+  a une, puis quatre photos au plus (`BOOK_GROUND`). Ni les chiffres, ni le récap à l'écran, ni la vidéo ne
+  changent. Le récap figé garde ces cartes (`recapWays()`) : il attend donc que `voyages.json` soit lu.
+  Ses côtes viennent de `coasts.js`, un fichier à part : `world.js` est trop grossier pour une carte de 18 cm.
+  Le PDF ne garde des styles d'un dessin que ceux de `bookPrep()` : sans la taille du texte, les numéros sortaient de leur boîte.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).
