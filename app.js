@@ -2814,6 +2814,8 @@ function journalTrips() {
     .map(s => ({ ground: true, sheet: s, flights: [], places: [s.title], countries: [...new Set(s.stops.map(x => x.country).filter(Boolean))], people: s.people[carnet], start: s.start, end: s.end, km: 0 }));
   return [...flown, ...ground];
 }
+// A trip made without any flight (a sheet whose flights are lost is not one)
+const isGround = t => !!t.ground && !t.sheet.keys.length;
 const dayMonth = d => formatDate(d).slice(0, 5);
 function stopHTML(s, t) {
   const nights = s.from && s.to ? daysBetween(s.from, s.to) : 0, [icon, kind] = STAY_KIND[s.stay?.kind] || [];
@@ -3116,9 +3118,13 @@ function saveTripForm(e) {
 async function deleteTripSheet() {
   const t = (sheets || []).find(x => x.id === editTrip);
   if (!t) return;
-  if (!albumLoaded) { try { await loadAlbum(); } catch (e) { /* asked again below without the photos */ } }
-  const photos = album.items.filter(x => x.trip.sheet === t.id).length;
-  if (photos) { showToast(`Ce voyage a ${plural(photos, 'photo', 'photos')} dans l'album. Retire d'abord ${photos > 1 ? 'ces photos' : 'cette photo'} avec le bouton 📷 Photos.`, true); return; }
+  // The album is read again: a photo may have been added on another device. It says nothing: the trip stays
+  try { await loadAlbum(); } catch (e) { showToast(`L'album n'a pas pu être lu : le voyage reste. ${e.message || ''}`, true); return; }
+  const photos = album.items.filter(x => x.trip.sheet === t.id), away = [...new Set(photos.map(x => x.carnet).filter(c => c !== carnet && CARNETS[c]))].map(c => CARNETS[c].label);
+  if (photos.length) {
+    showToast(`Ce voyage a encore ${plural(photos.length, 'photo', 'photos')}. Retire-${photos.length > 1 ? 'les' : 'la'} d'abord avec « + Photos »${away.length ? `, dans le carnet où ${photos.length > 1 ? 'elles ont été ajoutées' : 'elle a été ajoutée'} (${away.join(', ')})` : ''}.`, true);
+    return;
+  }
   const n = Object.keys(t.people).filter(x => CARNETS[x]).length;
   if (!confirm(`Supprimer le voyage « ${t.title} » ?\n\nSes étapes et ses commentaires partent avec lui${n > 1 ? ', dans tous les carnets' : ''}.`)) return;
   sheetSave('trip-modal', () => changeSheets(doc => { rawSheet(doc, t.id); doc.trips = doc.trips.filter(x => x?.id !== t.id); }, `Voyages : suppression de ${t.title}`),
@@ -3505,7 +3511,7 @@ function tripBodyHTML(t, conn) {
   if (t.sheet) t.sheet.stops.forEach((s, i) => { day = s.from || day; items.push({ at: `${day} ~`, k: i, html: stopHTML(s, t.sheet) }); });
   if (t.sheet) items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.k - b.k));
   return `${t.sheet ? `<div class="j-story">${t.sheet.story ? `<p>${esc(t.sheet.story)}</p>` : ''}${tripNoteHTML(t.sheet)}</div>` : ''}${tripMapsHTML(t)}
-    <ol class="j-flights">${items.map(x => x.html).join('')}</ol>${t.sheet ? `<div class="j-add"><button type="button" class="j-comment-open" data-stop-edit="${esc(t.sheet.id)}|">+ Étape</button></div>` : ''}
+    <ol class="j-flights">${items.map(x => x.html).join('')}</ol>${t.sheet ? `<div class="j-add"><button type="button" class="j-comment-open" data-stop-edit="${esc(t.sheet.id)}|">+ Étape</button>${isGround(t) ? `<button type="button" class="j-comment-open" data-trip-album="${esc(t.sheet.id)}">+ Photos</button>` : ''}</div>` : ''}
     ${t.sheet ? `<div class="j-photos" data-trip-photos="${esc(t.sheet.id)}" hidden></div>` : ''}`;
 }
 // The photos of the album for a trip, loaded when it opens. A click shows the photo in large
@@ -3517,15 +3523,18 @@ async function fillTripPhotos(d) {
     if (!albumLoaded) await loadAlbum();
     const t = journalTrips().find(x => x.sheet?.id === box.dataset.tripPhotos);
     const [start, end] = tripDates(t), items = tripItems({ start, end, keys: t.flights.filter(f => !f.memory).map(flightKeyOf), sheetId: t.sheet.id }).filter(x => x.kind === 'photo');
-    if (!items.length) return;
     box.innerHTML = items.map(x => `<button type="button" data-photo="${esc(x.id)}" aria-label="Voir la photo en grand"></button>`).join('');
-    box.hidden = false;
+    box.hidden = !items.length;
     for (const x of items) {
       const url = await mediaURL(x), b = box.querySelector(`[data-photo="${CSS.escape(x.id)}"]`);
       if (!b) return;
       b.innerHTML = `<img src="${url}" alt="">`;
     }
   } catch (e) { box.dataset.done = ''; }
+}
+// The album changed: the trips already open show their photos again
+function refreshTripPhotos() {
+  document.querySelectorAll('#journal [data-trip-photos][data-done="1"]').forEach(b => { b.dataset.done = ''; fillTripPhotos(b.closest('.j-trip')); });
 }
 async function openTripPhoto(id) {
   const x = album.items.find(i => i.id === id);
@@ -5590,6 +5599,7 @@ function saveAlbum(message) {
       albumSha = await putFile(ALBUM_FILE, utf8ToB64(JSON.stringify(album, null, 2) + '\n'), message, sha);
     }
     orderSaved = moves;
+    refreshTripPhotos();
   });
 }
 // The order of the photos: many clicks in a row, one save, a few seconds after the last one.
@@ -5625,9 +5635,10 @@ function yearTrips(Y) {
     .map(t => ({ ...t, keys: t.flights.filter(f => !f.memory).map(flightKeyOf), sheetId: sheetOf(t)?.id }));
 }
 // The trips of a year made without a flight, once they have begun. They are in the album and in the printed book, not in the recap
-function groundTrips(Y) {
+// With `only`, the id of a sheet: this trip alone, whatever its dates (the button « + Photos » of the trip)
+function groundTrips(Y, only) {
   const ys = String(Y), today = todayISO();
-  return journalTrips().filter(t => t.ground && !t.sheet.keys.length && (t.start.startsWith(ys) || t.end.startsWith(ys)) && t.start <= today)
+  return journalTrips().filter(t => isGround(t) && (only ? t.sheet.id === only : (t.start.startsWith(ys) || t.end.startsWith(ys)) && t.start <= today))
     .sort((a, b) => a.start.localeCompare(b.start))
     .map(t => ({ ground: true, title: t.sheet.title, start: t.start, end: t.end, flights: [], countries: t.countries, keys: [], sheetId: t.sheet.id, sheet: t.sheet }));
 }
@@ -5707,23 +5718,25 @@ function albumYears() {
   return out;
 }
 const albumYear = () => albumYears().slice(-1)[0] ?? lastRecapYear();
-async function openAlbum(Y = albumYear()) {
-  showStatPopup(`📷 Photos et vidéos du récap ${Y}`, '<p class="muted">Chargement de l\'album…</p>');
+// `only`: the id of a trip without a flight, to open the album on its photos alone
+const albumTitle = (Y, only) => (only ? `📷 Photos · ${(sheets || []).find(t => t.id === only)?.title || ''}` : `📷 Photos et vidéos du récap ${Y}`);
+async function openAlbum(Y = albumYear(), only = '') {
+  showStatPopup(albumTitle(Y, only), '<p class="muted">Chargement de l\'album…</p>');
   $('stat-popup-modal').querySelector('.modal').classList.add('al-wide');
   try { await loadAlbum(); } catch (e) { $('stat-popup-body').innerHTML = `<p class="muted">L'album n'a pas pu être lu. ${esc(e.message || '')}</p>`; return; }
-  renderAlbum(Y);
+  renderAlbum(Y, only);
 }
-function renderAlbum(Y) {
+function renderAlbum(Y, only = '') {
   const body = $('stat-popup-body');
   if (!body) return;
-  $('stat-popup-title').textContent = `📷 Photos et vidéos du récap ${Y}`;
+  $('stat-popup-title').textContent = albumTitle(Y, only);
   const thisYear = +todayISO().slice(0, 4), early = Y === thisYear && !recapYears().includes(Y);
-  const trips = albumTrips(Y);
+  const trips = only ? groundTrips(Y, only) : albumTrips(Y), booked = Y >= RECAP_FROM;   // no recap and no book before
   const years = albumYears();
   const songs = songsOf();
   const role = r => album.items.find(x => x.role?.[carnet] === r && trips.some(t => tripItems(t).includes(x)));
   body.innerHTML = `<div class="al">
-    ${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
+    ${only ? '' : `${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
     ${early ? `<p class="al-early">🎁 Le récap ${Y} apparaîtra le 1er décembre. D'ici là, ajoute les photos de chaque voyage à ton retour : elles t'y attendront.</p>` : ''}
     <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. ${otherCarnets().length ? 'Celles d\'un voyage fait ensemble vont aussi dans le récap des autres voyageurs du voyage.' : ''}${trips.some(t => t.ground) ? ' Celles d\'un voyage sans vol vont dans le livre et dans l\'onglet Voyages.' : ''} Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
@@ -5732,17 +5745,17 @@ function renderAlbum(Y) {
       ${songs.length ? `<ol class="al-songs">${songs.map((m, i) => `<li><span class="al-song">${esc(m.name || 'Chanson')}</span><small id="al-song-${i}">${m.dur ? minSec(m.dur) : ''}</small>
         <span class="al-roles-btn"><button type="button" data-al-song-move="-1" data-path="${esc(m.path)}" title="Plus tôt" aria-label="Plus tôt"${i ? '' : ' disabled'}>▲</button><button type="button" data-al-song-move="1" data-path="${esc(m.path)}" title="Plus tard" aria-label="Plus tard"${i < songs.length - 1 ? '' : ' disabled'}>▼</button><button type="button" data-al-song-del="${esc(m.path)}" title="Retirer" aria-label="Retirer">🗑</button></span></li>`).join('')}</ol>` : ''}
       <small class="muted" id="al-song-time"></small>
-      <small class="muted">MP3 ou M4A, 15 Mo au plus par chanson. Elles se suivent dans cet ordre, puis reprennent au début. La musique démarre au premier toucher.</small></div>
+      <small class="muted">MP3 ou M4A, 15 Mo au plus par chanson. Elles se suivent dans cet ordre, puis reprennent au début. La musique démarre au premier toucher.</small></div>`}
     ${trips.map((t, ti) => {
       const items = tripItems(t);
       return `<section class="al-trip">
-        <div class="al-head"><div><b>${esc(t.title || 'Voyage')}</b><small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}${t.ground ? ` · ${TRIP_BY[t.sheet.by][1]} · le livre prend les ${BOOK_GROUND} premières photos cochées` : ''}</small></div>
+        <div class="al-head"><div>${only ? '' : `<b>${esc(t.title || 'Voyage')}</b>`}<small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}${t.ground ? ` · ${TRIP_BY[t.sheet.by][1]}${booked ? ` · le livre prend les ${BOOK_GROUND} premières photos cochées` : ''}` : ''}</small></div>
           <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="${t.ground ? 'image/*' : 'image/*,video/*'}" multiple hidden data-al-add="${ti}"></label></div>
         <div class="al-grid">${items.length ? items.map((x, k) => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
             <div class="al-thumb" data-al-thumb="${esc(x.id)}">${x.kind === 'video' ? '🎞' : '🖼'}</div>
             <figcaption>
-              <label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le ${t.ground ? 'livre' : 'récap'}</label>
-              <span class="al-roles-btn"><button type="button" data-al-move="-1" data-id="${esc(x.id)}" title="Plus tôt dans le récap"${k ? '' : ' disabled'}>◀</button><button type="button" data-al-move="1" data-id="${esc(x.id)}" title="Plus tard dans le récap"${k < items.length - 1 ? '' : ' disabled'}>▶</button>${x.kind === 'photo' ? `<button type="button" class="${x.role?.[carnet] === 'intro' ? 'on' : ''}" data-al-role="intro" data-id="${esc(x.id)}" title="Fond de l'écran d'ouverture">🎬</button><button type="button" class="${x.role?.[carnet] === 'outro' ? 'on' : ''}" data-al-role="outro" data-id="${esc(x.id)}" title="Fond de l'écran de fin">🏁</button>` : `<small>${x.dur ? `${Math.round(x.dur)} s` : 'vidéo'}</small>`}${x.carnet === carnet ? `<button type="button" data-al-del="${esc(x.id)}" title="Retirer de l'album">🗑</button>` : ''}</span>
+              ${booked ? `<label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le ${t.ground ? 'livre' : 'récap'}</label>` : ''}
+              <span class="al-roles-btn"><button type="button" data-al-move="-1" data-id="${esc(x.id)}" title="Plus tôt"${k ? '' : ' disabled'}>◀</button><button type="button" data-al-move="1" data-id="${esc(x.id)}" title="Plus tard"${k < items.length - 1 ? '' : ' disabled'}>▶</button>${x.kind === 'photo' && !booked ? '' : x.kind === 'photo' ? `<button type="button" class="${x.role?.[carnet] === 'intro' ? 'on' : ''}" data-al-role="intro" data-id="${esc(x.id)}" title="Fond de l'écran d'ouverture">🎬</button><button type="button" class="${x.role?.[carnet] === 'outro' ? 'on' : ''}" data-al-role="outro" data-id="${esc(x.id)}" title="Fond de l'écran de fin">🏁</button>` : `<small>${x.dur ? `${Math.round(x.dur)} s` : 'vidéo'}</small>`}${x.carnet === carnet ? `<button type="button" data-al-del="${esc(x.id)}" title="Retirer de l'album">🗑</button>` : ''}</span>
             </figcaption></figure>`).join('') : '<p class="muted al-empty">Pas encore de photo.</p>'}</div>
       </section>`;
     }).join('') || '<p class="muted">Pas de voyage cette année.</p>'}
@@ -5775,7 +5788,7 @@ function renderAlbum(Y) {
             const dataUrl = await resizeImage(file, 1600, 0.82);
             const size = await imgSize(dataUrl);
             const path = `photos/album/${id}.jpg`;
-            await queue(() => putFile(path, dataUrl.split(',')[1], `Photo du récap : ${t.title}`));
+            await queue(() => putFile(path, dataUrl.split(',')[1], `Photo du ${t.ground ? 'voyage' : 'récap'} : ${t.title}`));
             mediaCache.set(path, dataUrl);
             item = { id, path, kind: 'photo', ...size };
           }
@@ -5784,7 +5797,7 @@ function renderAlbum(Y) {
         } catch (e) { showToast(`« ${file.name} » n'a pas pu être ajouté. ${e.message || ''}`, true); }
       }
       status('');
-      renderAlbum(Y);
+      renderAlbum(Y, only);
     };
   });
   body.querySelectorAll('[data-al-move]').forEach(b => {
@@ -5795,21 +5808,21 @@ function renderAlbum(Y) {
       if (j < 0 || j >= items.length) return;
       [items[k], items[j]] = [items[j], items[k]];
       items.forEach((i, n) => { i.order = n; });
-      renderAlbum(Y);
+      renderAlbum(Y, only);
       albumOrderChanged();
     };
   });
-  if (!early) showSongTime(Y);
+  if (!early && !only) showSongTime(Y);
   // One change of the songs at a time; the album is drawn again only if it is still open
   const songJob = async (label, job) => {
     if (songsBusy) { showToast('Un changement de musique est déjà en cours.'); return; }
     songsBusy = true; status(label);
     try { await job(); } catch (e) { showToast(`Musique non enregistrée. ${e.message || ''}`, true); }
     songsBusy = false; status('');
-    if ($('al-status')) renderAlbum(Y);
+    if ($('al-status')) renderAlbum(Y, only);
   };
   const songAdd = body.querySelector('[data-al-song-add]');
-  songAdd.onchange = () => {
+  if (songAdd) songAdd.onchange = () => {
     const files = [...songAdd.files], ok = files.filter(f => f.size <= 15 * 1048576), big = files.filter(f => !ok.includes(f));
     if (big.length) showToast(`Plus de 15 Mo, non ajoutée : ${big.map(f => f.name).join(', ')}`, true);
     if (!ok.length) return;
@@ -5857,7 +5870,7 @@ function renderAlbum(Y) {
       const x = album.items.find(i => i.id === cb.dataset.alPick);
       x.pick = { ...(x.pick || {}), [carnet]: cb.checked };
       cb.closest('.al-item').classList.toggle('off', !cb.checked);
-      if (!early) showSongTime(Y);
+      if (!early && !only) showSongTime(Y);
       try { await saveAlbum('Album : sélection du récap'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
     };
   });
@@ -5868,7 +5881,7 @@ function renderAlbum(Y) {
       album.items.forEach(i => { if (i.role?.[carnet] === r) i.role = { ...i.role, [carnet]: '' }; });
       if (!on) x.role = { ...(x.role || {}), [carnet]: r };
       try { await saveAlbum(`Album : fond ${r === 'intro' ? 'd\'ouverture' : 'de fin'}`); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
-      renderAlbum(Y);
+      renderAlbum(Y, only);
     };
   });
   body.querySelectorAll('[data-al-del]').forEach(b => {
@@ -5878,7 +5891,7 @@ function renderAlbum(Y) {
       album.items = album.items.filter(i => i !== x);
       album.removed = [...(album.removed || []), x.id];
       try { await saveAlbum('Album : une photo retirée'); delete album.removed; deletePhoto(x.path, 'Retrait d\'une photo de l\'album'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
-      renderAlbum(Y);
+      renderAlbum(Y, only);
     };
   });
 }
@@ -5889,9 +5902,10 @@ function renderAlbum(Y) {
 // A full-screen story: tap on the right to go on, on the left to go back, hold to pause. Static screens wait for a tap;
 // animated screens play by themselves, then move on. Computed live from the logbook (prototype, 2026 only, no photos yet).
 // The recap years: from 2026 (the first one), each year until the last one ended, plus the current year from 1 December
+const RECAP_FROM = 2026;
 function recapYears() {
   const t = todayISO(), y = +t.slice(0, 4), out = [];
-  for (let Y = 2026; Y < y || (Y === y && t.slice(5, 7) === '12'); Y++) out.push(Y);
+  for (let Y = RECAP_FROM; Y < y || (Y === y && t.slice(5, 7) === '12'); Y++) out.push(Y);
   return out;
 }
 const lastRecapYear = () => recapYears().slice(-1)[0];
@@ -9665,6 +9679,8 @@ $('journal').addEventListener('click', e => {
   if (ph) { openTripPhoto(ph.dataset.photo); return; }
   const draw = e.target.closest('[data-plan-new]');
   if (draw) { makePlan(...draw.dataset.planNew.split('|')); return; }
+  const pics = e.target.closest('[data-trip-album]');
+  if (pics) { const t = (sheets || []).find(x => x.id === pics.dataset.tripAlbum); if (t) openAlbum(+t.start.slice(0, 4), t.id); return; }
   const edit = e.target.closest('[data-stop-edit],[data-trip-edit]');
   if (edit) { if (edit.dataset.tripEdit) openTripForm(edit.dataset.tripEdit); else openStopForm(...edit.dataset.stopEdit.split('|')); return; }
   const note = e.target.closest('[data-note-do]');

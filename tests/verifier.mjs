@@ -346,8 +346,21 @@ try {
           const paper = document.createElement('div'); paper.className = 'bk-stage'; paper.innerHTML = pages[at]; document.body.append(paper); bookPrep(paper.firstElementChild);
           check([...paper.querySelectorAll('.bk-way .name')].some(n => n.style.paintOrder.startsWith('stroke')), 'les noms de la carte seraient cachés par leur contour dans le PDF');
           check([...paper.querySelectorAll('.bk-way .num-t')].every(n => n.style.fontSize === '12px'), 'les numéros de la carte sortiraient de leur boîte dans le PDF'); paper.remove();
-          openTripForm(id); await deleteTripSheet(); check(trip(), 'un voyage qui a une photo est supprimé'); album.items = album.items.filter(x => x !== photo);
-          await deleteTripSheet(); await closed('trip-modal');
+          album.items = album.items.filter(x => x !== photo);
+          // « + Photos »: added from the trip, shown there, and removed before the trip can go
+          await loadAlbum(); const kept = JSON.stringify(album.items), strip = () => card().querySelectorAll('.j-photos img').length, boxed = $('stat-popup-body');
+          const pic = await new Promise(r => { const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20); c.toBlob(r, 'image/jpeg'); });
+          card().querySelector('[data-trip-album]').click(); await until(() => boxed.querySelector('[data-al-add]')); check(boxed.querySelectorAll('.al-trip').length === 1 && !boxed.querySelector('.al-music'), 'l\\'album ne s\\'ouvre pas sur le seul voyage');
+          const give = async (...files) => { const d = new DataTransfer(); files.forEach(x => d.items.add(x)); const i = boxed.querySelector('[data-al-add]'); i.files = d.files; await i.onchange(); };
+          await give(new File([pic], 'un.jpg', { type: 'image/jpeg' }), new File(['x'], 'film.mp4', { type: 'video/mp4' }), new File([pic], 'deux.jpg', { type: 'image/jpeg' }));
+          const mine = () => album.items.filter(x => x.trip.sheet === id); check(mine().length === 2 && mine().every(x => x.kind === 'photo' && !x.trip.keys.length) && JSON.parse(await file(ALBUM_FILE)).items.length === album.items.length, 'les photos ne sont pas enregistrées');
+          check(!boxed.querySelector('[data-al-pick],[data-al-role]') && !/livre|récap|vidéo/i.test(boxed.textContent), 'une photo d\\'avant 2026 parle du livre ou du récap');
+          await until(() => strip() === 2); check(strip() === 2, 'les photos ne sont pas dans le voyage : ' + strip());
+          closeModal('stat-popup-modal'); openTripForm(id); await deleteTripSheet(); check(trip(), 'un voyage est supprimé avec ses photos'); closeModal('trip-modal');
+          card().querySelector('[data-trip-album]').click(); await until(() => boxed.querySelector('[data-al-del]'));
+          for (let n = 2; n; n--) { const b = boxed.querySelector('[data-al-del]'); b.click(); await b.onclick(); }
+          await until(() => !strip()); check(!strip() && card().querySelector('.j-photos').hidden && JSON.stringify(album.items) === kept, 'les photos retirées restent'); closeModal('stat-popup-modal');
+          openTripForm(id); await deleteTripSheet(); await closed('trip-modal');
         }
         check(await file(SHEET_FILE) === start, 'le fichier des voyages n\\'est pas revenu à son état de départ');
         window.fetch = realFetch; window.confirm = realConfirm;
