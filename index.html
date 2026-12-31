@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2026-12-29.8">
+  <meta name="app-version" content="2026-12-31.1">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -581,7 +581,13 @@
     .rc-mute{position:absolute;top:calc(20px + env(safe-area-inset-top,0px));left:14px;z-index:4;border:none;background:rgba(0,0,0,.25);color:#fff;font-size:16px;width:36px;height:36px;border-radius:50%;cursor:pointer;}
     .rc-share{margin-top:8px;border:none;border-radius:999px;padding:10px 20px;font:700 14px var(--sans);background:#fff;color:#1f1147;cursor:pointer;}
     .al-music{font-size:13px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
-    .al-music small{flex-basis:100%;font-size:11px;}
+    .al-music>small{flex-basis:100%;font-size:11px;}
+    .al-songs{flex-basis:100%;margin:0;padding-left:22px;}
+    .al-songs li{padding:3px 0;}
+    .al-songs li::marker{color:var(--text2);}
+    .al-song{overflow-wrap:anywhere;font-weight:600;}
+    .al-songs small{margin:0 8px;color:var(--text2);white-space:nowrap;}
+    .al-songs .al-roles-btn{display:inline-flex;vertical-align:middle;}
     .al-roles-btn button:disabled{opacity:.35;cursor:default;}
     .rc-film-btn{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35);}
     .rc-film-note{font-size:12px;opacity:.6;max-width:280px;margin:0 auto;}

@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 29/12/2026 (version du site 2026-12-29.8).
+Dernière mise à jour : 31/12/2026 (version du site 2026-12-31.1).
 
 ---
 
@@ -275,7 +275,7 @@ Code du site : `addSearch()`, `watchSearch()`, `searchHTML()`.
 - un élément : `{ id, path, kind (photo ou video), type, w, h, dur, carnet, added, order, trip: { start, end, keys }, pick: { liv, arnaud }, role: { liv, arnaud } }` ;
 - `trip.keys` : les vols du voyage (`date|de|à`) ; une photo apparaît dans l'autre carnet quand il a un de ces vols ;
 - `pick` : `false` si l'élément est retiré du récap de ce carnet ; `role` : `intro` ou `outro` (fond de l'écran d'ouverture ou de fin) ;
-- `music` : `{ path, name, type }` par carnet ; `ranks` : le rang de fin d'année gardé pour chaque récap ;
+- `music` : les chansons de chaque carnet, dans l'ordre où elles passent, `[{ path, name, type, dur }]` (`dur` en secondes). Avant le 31/12/2026, une seule chanson, sans liste : le site lit les deux formes et écrit la liste au premier changement. Après la dernière, la musique reprend à la première. Code : `songsOf()`, `changeSongs()`, `recapSong()` ; `ranks` : le rang de fin d'année gardé pour chaque récap ;
 - `removed` : identifiants d'éléments retirés, gardés pour que deux appareils ne remettent pas une photo supprimée ;
 - `order` : la place de l'élément dans son voyage. Les déplacements (◀ ▶) sont regroupés en un seul commit, 5 secondes après le dernier (`ALBUM_ORDER_WAIT`), ou tout de suite quand on ferme ou rouvre l'album, avant une sauvegarde ZIP, et quand on quitte la page. Code : `albumOrderChanged()`, `flushAlbumOrder()`.
 

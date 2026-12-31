@@ -5551,6 +5551,7 @@ async function loadAlbum() {
   try { const { doc, sha } = await readDataFile(ALBUM_FILE); album = doc && Array.isArray(doc.items) ? doc : { items: [] }; albumSha = sha; albumLoaded = true; orderSaved = orderMoves; }
   catch (e) { album = { items: [] }; albumSha = null; albumLoaded = false; throw e; }
 }
+let songRedo = null;   // the change of the songs being saved
 function saveAlbum(message) {
   return queue(async () => {
     const body = utf8ToB64(JSON.stringify(album, null, 2) + '\n');
@@ -5566,7 +5567,8 @@ function saveAlbum(message) {
       const theirs = doc && Array.isArray(doc.items) ? doc.items : [];
       const byId = new Map(theirs.map(x => [x.id, x]));
       mine.items.forEach(x => byId.set(x.id, x));
-      album = { ...(doc || {}), music: { ...(doc?.music || {}), ...(mine.music || {}) }, ranks: { ...(doc?.ranks || {}), ...(mine.ranks || {}) }, items: [...byId.values()].filter(x => !mine.removed?.includes(x.id)) };
+      album = { ...(doc || {}), music: doc?.music || {}, ranks: { ...(doc?.ranks || {}), ...(mine.ranks || {}) }, items: [...byId.values()].filter(x => !mine.removed?.includes(x.id)) };
+      songRedo?.();   // on the songs just read
       albumSha = await putFile(ALBUM_FILE, utf8ToB64(JSON.stringify(album, null, 2) + '\n'), message, sha);
     }
     orderSaved = moves;
@@ -5618,6 +5620,48 @@ async function mediaURL(x) {
   mediaCache.set(x.path, url);
   return url;
 }
+// The songs of the recap, in the order they play: a list per logbook (before 31/12/2026, one song alone)
+const songsOf = (who = carnet) => [album.music?.[who] || []].flat().filter(m => m?.path);
+const minSec = s => { const n = Math.round(s); return `${Math.floor(n / 60)} min ${String(n % 60).padStart(2, '0')}`; };
+let songsBusy = false;   // one change at a time
+// `change` may run again, on the songs of another device: running it twice must give the same list
+async function changeSongs(change, message) {
+  const who = carnet, before = album.music;
+  const apply = () => { album.music = { ...(album.music || {}), [who]: change(songsOf(who)) }; };
+  songRedo = apply; apply();
+  try { await saveAlbum(message); } catch (e) { album.music = before; throw e; } finally { songRedo = null; }
+}
+// A song file goes when no logbook uses it any more
+function dropSong(path) {
+  if (!Object.keys(album.music || {}).some(who => songsOf(who).some(m => m.path === path))) deletePhoto(path, 'Retrait d\'une chanson du récap');
+}
+const songLoads = new Map();   // one request per song, even when it is asked twice
+function songURL(m) {
+  if (!songLoads.has(m.path)) songLoads.set(m.path, mediaURL({ path: m.path, kind: 'audio', type: m.type }).catch(e => { songLoads.delete(m.path); throw e; }));
+  return songLoads.get(m.path);
+}
+const songLength = url => new Promise(res => {
+  const a = new Audio(); a.preload = 'metadata';
+  a.onloadedmetadata = () => res(isFinite(a.duration) ? Math.round(a.duration * 10) / 10 : 0);
+  a.onerror = () => res(null);   // this browser cannot read it
+  setTimeout(() => res(0), 8000);   // length unknown
+  a.src = url;
+});
+// Under the songs: how long they last, and how long the video of the recap is, to know if one more is needed
+async function showSongTime(Y) {
+  const el = $('al-song-time'), songs = songsOf();
+  if (!el) return;
+  try {
+    const slides = recapSlides(await recapFor(Y)), film = slides.reduce((t, s, i) => t + filmDur(s, i, slides.length), 0);
+    for (const m of songs) if (m.dur == null) m.dur = await songURL(m).then(songLength).catch(() => null);   // added before the lengths were kept
+    if (!el.isConnected) return;
+    songs.forEach((m, i) => { const d = $('al-song-' + i); if (d && m.dur) d.textContent = minSec(m.dur); });
+    const total = songs.reduce((t, m) => t + (m.dur || 0), 0), all = songs.every(m => m.dur);
+    el.textContent = `La vidéo du récap ${Y} dure environ ${minSec(film)}.`
+      + (!songs.length || !all ? '' : ` ${songs.length > 1 ? `Tes ${songs.length} chansons durent` : 'Ta chanson dure'} ${minSec(total)}`
+        + (total < film ? ` : il manque ${minSec(film - total)}, et la musique reprendra au début.` : ' : cela suffit.'));
+  } catch (e) { /* without the lengths, the songs still play */ }
+}
 const fileToB64 = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(file); });
 const videoMeta = file => new Promise(res => {
   const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true;
@@ -5651,16 +5695,19 @@ function renderAlbum(Y) {
   const thisYear = +todayISO().slice(0, 4), early = Y === thisYear && !recapYears().includes(Y);
   const trips = Y === thisYear ? tripsSoFar(Y) : yearTrips(Y);
   const years = albumYears();
+  const songs = songsOf();
   const role = r => album.items.find(x => x.role?.[carnet] === r && trips.some(t => tripItems(t).includes(x)));
   body.innerHTML = `<div class="al">
     ${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
     ${early ? `<p class="al-early">🎁 Le récap ${Y} apparaîtra le 1er décembre. D'ici là, ajoute les photos de chaque voyage à ton retour : elles t'y attendront.</p>` : ''}
     <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. ${otherCarnets().length ? 'Celles d\'un voyage fait ensemble vont aussi dans le récap des autres voyageurs du voyage.' : ''} Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
-    <div class="al-music">🎵 Musique du récap : <b>${esc(album.music?.[carnet]?.name || 'aucune')}</b>
-      <label class="btn btn-ghost btn-sm al-add">${album.music?.[carnet] ? 'Changer' : 'Choisir un fichier'}<input type="file" accept="audio/*" hidden data-al-music></label>
-      ${album.music?.[carnet] ? '<button type="button" class="btn btn-ghost btn-sm" data-al-music-del>Retirer</button>' : ''}
-      <small class="muted">MP3 ou M4A, 15 Mo au plus. Elle démarre au premier toucher.</small></div>
+    <div class="al-music"><span>🎵 Musique du récap${songs.length ? '' : ' : <b>aucune</b>'}</span>
+      <label class="btn btn-ghost btn-sm al-add">＋ Ajouter des chansons<input type="file" accept="audio/*" multiple hidden data-al-song-add></label>
+      ${songs.length ? `<ol class="al-songs">${songs.map((m, i) => `<li><span class="al-song">${esc(m.name || 'Chanson')}</span><small id="al-song-${i}">${m.dur ? minSec(m.dur) : ''}</small>
+        <span class="al-roles-btn"><button type="button" data-al-song-move="-1" data-path="${esc(m.path)}" title="Plus tôt" aria-label="Plus tôt"${i ? '' : ' disabled'}>▲</button><button type="button" data-al-song-move="1" data-path="${esc(m.path)}" title="Plus tard" aria-label="Plus tard"${i < songs.length - 1 ? '' : ' disabled'}>▼</button><button type="button" data-al-song-del="${esc(m.path)}" title="Retirer" aria-label="Retirer">🗑</button></span></li>`).join('')}</ol>` : ''}
+      <small class="muted" id="al-song-time"></small>
+      <small class="muted">MP3 ou M4A, 15 Mo au plus par chanson. Elles se suivent dans cet ordre, puis reprennent au début. La musique démarre au premier toucher.</small></div>
     ${trips.map((t, ti) => {
       const items = tripItems(t);
       return `<section class="al-trip">
@@ -5726,36 +5773,65 @@ function renderAlbum(Y) {
       albumOrderChanged();
     };
   });
-  const mus = body.querySelector('[data-al-music]');
-  if (mus) mus.onchange = async () => {
-    const file = mus.files[0];
-    if (!file) return;
-    if (file.size > 15 * 1048576) { showToast('La musique fait plus de 15 Mo.', true); return; }
-    status('Envoi de la musique…');
-    try {
-      const id = uid(), ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3';
-      const path = `music/${id}.${ext}`;
-      await queue(async () => putFile(path, await fileToB64(file), `Musique du récap (${CARNETS[carnet].label})`));
-      const old = album.music?.[carnet];
-      album.music = { ...(album.music || {}), [carnet]: { path, name: file.name, type: file.type || 'audio/mpeg' } };
-      await saveAlbum('Album : musique du récap');
-      if (old?.path && !Object.values(album.music).some(m => m?.path === old.path)) deletePhoto(old.path, 'Retrait de l\'ancienne musique');
-    } catch (e) { showToast(`Musique non ajoutée. ${e.message || ''}`, true); }
-    status('');
-    renderAlbum(Y);
+  if (!early) showSongTime(Y);
+  // One change of the songs at a time; the album is drawn again only if it is still open
+  const songJob = async (label, job) => {
+    if (songsBusy) { showToast('Un changement de musique est déjà en cours.'); return; }
+    songsBusy = true; status(label);
+    try { await job(); } catch (e) { showToast(`Musique non enregistrée. ${e.message || ''}`, true); }
+    songsBusy = false; status('');
+    if ($('al-status')) renderAlbum(Y);
   };
-  const musDel = body.querySelector('[data-al-music-del]');
-  if (musDel) musDel.onclick = async () => {
-    const old = album.music?.[carnet];
-    album.music = { ...(album.music || {}), [carnet]: null };
-    try { await saveAlbum('Album : musique retirée'); if (old?.path && !Object.values(album.music).some(m => m?.path === old.path)) deletePhoto(old.path, 'Retrait de la musique'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
-    renderAlbum(Y);
+  const songAdd = body.querySelector('[data-al-song-add]');
+  songAdd.onchange = () => {
+    const files = [...songAdd.files], ok = files.filter(f => f.size <= 15 * 1048576), big = files.filter(f => !ok.includes(f));
+    if (big.length) showToast(`Plus de 15 Mo, non ajoutée : ${big.map(f => f.name).join(', ')}`, true);
+    if (!ok.length) return;
+    songJob('Envoi de la musique…', async () => {
+      const added = [], who = CARNETS[carnet].label;
+      let failed = null;
+      for (const [i, file] of ok.entries()) {
+        status(`Envoi de la chanson ${i + 1} sur ${ok.length}…`);
+        try {
+          const ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3', path = `music/${uid()}.${ext}`;
+          const url = URL.createObjectURL(file), dur = await songLength(url); URL.revokeObjectURL(url);
+          if (dur == null) throw new Error('ce navigateur ne sait pas la lire.');
+          await queue(async () => putFile(path, await fileToB64(file), `Chanson du récap (${who})`));
+          added.push({ path, name: file.name, type: file.type || 'audio/mpeg', dur });
+        } catch (e) { failed = `« ${file.name} » n'a pas été ajoutée : ${e.message || ''}`; }
+      }
+      // The songs that did arrive are kept, even if another one did not
+      if (added.length) {
+        try { await changeSongs(list => [...list.filter(m => !added.some(x => x.path === m.path)), ...added], 'Album : chansons du récap'); }
+        catch (e) { added.forEach(m => dropSong(m.path)); throw e; }
+      }
+      if (failed) showToast(failed, true);
+    });
   };
+  body.querySelectorAll('[data-al-song-move]').forEach(b => {
+    b.onclick = () => {
+      const order = songsOf().map(m => m.path), k = order.indexOf(b.dataset.path), j = k + Number(b.dataset.alSongMove);
+      if (k < 0 || !order[j]) return;
+      [order[k], order[j]] = [order[j], order[k]];
+      const rank = m => (order.indexOf(m.path) + 1) || order.length + 1;   // a song added elsewhere meanwhile: last
+      songJob('Ordre des chansons…', () => changeSongs(list => [...list].sort((x, y) => rank(x) - rank(y)), 'Album : ordre des chansons'));
+    };
+  });
+  body.querySelectorAll('[data-al-song-del]').forEach(b => {
+    b.onclick = () => {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sûr ?'; setTimeout(() => { if (b.isConnected) { b.dataset.sure = ''; b.textContent = '🗑'; } }, 3000); return; }
+      songJob('Retrait de la chanson…', async () => {
+        await changeSongs(list => list.filter(m => m.path !== b.dataset.alSongDel), 'Album : chanson retirée');
+        dropSong(b.dataset.alSongDel);
+      });
+    };
+  });
   body.querySelectorAll('[data-al-pick]').forEach(cb => {
     cb.onchange = async () => {
       const x = album.items.find(i => i.id === cb.dataset.alPick);
       x.pick = { ...(x.pick || {}), [carnet]: cb.checked };
       cb.closest('.al-item').classList.toggle('off', !cb.checked);
+      if (!early) showSongTime(Y);
       try { await saveAlbum('Album : sélection du récap'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
     };
   });
@@ -6191,16 +6267,23 @@ async function openRecap(Y = lastRecapYear()) {
   // One video element for all the clips: once it has played after a touch, phones let it play with sound
   const vid = document.createElement('video');
   vid.className = 'rc-fit'; vid.playsInline = true; vid.setAttribute('playsinline', '');
-  RC = { slides, i: -1, el, timer: null, started: 0, left: 0, paused: false, raf: 0, R, audio: null, muted: false, film: false, vid, gain: null, ac: null };
+  RC = { slides, i: -1, el, timer: null, started: 0, left: 0, paused: false, raf: 0, R, audio: null, muted: false, film: false, vid, gain: null, ac: null,
+    songs: [], song: 0, ready: false, touched: false, asked: false, bad: 0 };
   // Load the photos now, so the screens do not wait for them; each video only comes just before its screen
   // (all the videos at once could weigh hundreds of Mo on a phone's data plan)
   slides.forEach(sl => [sl.media, sl.bgItem].filter(x => x && x.kind === 'photo').forEach(x => mediaURL(x).catch(() => {})));
-  // Music: the file chosen in the album; it can only start with a touch (the browser's rule), so it starts at the first one
-  const mus = album.music?.[carnet];
-  if (mus?.path) {
-    RC.audio = new Audio(); RC.audio.loop = true;
+  // Music: the songs chosen in the album, one after the other; they can only start with a touch (the browser's rule),
+  // so the first one starts at the first touch
+  if (songsOf().length) {
+    const rc = RC, a = rc.audio = new Audio();
+    rc.songs = songsOf();
+    a.onended = () => { if (RC === rc) recapSong(rc.song + 1); };
+    a.onplaying = () => { rc.bad = 0; };
+    a.onerror = () => { if (RC === rc) recapSkip(); };
+    // The next song is loaded near the end of this one: no silence between them, and no data for songs never reached
+    a.ontimeupdate = () => { if (RC === rc && !rc.asked && rc.songs.length > 1 && a.duration - a.currentTime < 40) { rc.asked = true; songURL(rc.songs[(rc.song + 1) % rc.songs.length]).catch(() => {}); } };
+    recapSong(0);
     el.insertAdjacentHTML('beforeend', '<button type="button" class="rc-mute" aria-label="Couper la musique">🔊</button>');
-    mediaURL({ path: mus.path, kind: 'audio', type: mus.type }).then(url => { if (RC && RC.el === el) RC.audio.src = url; }).catch(() => {});
     el.querySelector('.rc-mute').onclick = e => {
       e.stopPropagation();
       RC.muted = !RC.muted;
@@ -6333,7 +6416,7 @@ function recapPause(on) {
   RC.el.classList.toggle('paused', on);
   if (RC.waiting === RC.i) { if (on) RC.vid.pause(); else RC.vid.play().catch(() => {}); return; }
   RC.el.querySelectorAll('.rc-stage video').forEach(v => { if (on) v.pause(); else v.play().catch(() => {}); });
-  if (RC.audio && !RC.muted) { if (on) RC.audio.pause(); else RC.audio.play().catch(() => {}); }
+  if (on) RC.audio?.pause(); else recapPlay();
   if (!RC.vid.isConnected) RC.vid.pause();
   const bar = RC.el.querySelectorAll('.rc-bars b')[RC.i];
   if (on) {
@@ -6349,12 +6432,28 @@ function recapPause(on) {
 }
 const RECAP_VOL = 0.8;
 const recapTimed = s => s.kind === 'anim' || RC?.film;
+// Puts a song in the player (after the last one, the first again); it starts at once when the music is already on
+function recapSong(n) {
+  const rc = RC, k = n % rc.songs.length;
+  rc.song = k; rc.ready = false; rc.asked = false;
+  songURL(rc.songs[k]).then(url => {
+    if (RC !== rc || rc.song !== k) return;
+    rc.audio.src = url; rc.audio.loop = rc.songs.length === 1; rc.ready = true;
+    if (rc.touched) recapPlay();
+  }).catch(() => { if (RC === rc && rc.song === k) recapSkip(); });
+}
+// A song that cannot be loaded or read: on to the next one, unless none of them can
+function recapSkip() { RC.ready = false; if (++RC.bad < RC.songs.length) recapSong(RC.song + 1); }
+function recapPlay() {
+  if (RC?.audio && RC.ready && !RC.muted && !RC.paused && !RC.making && RC.audio.paused) RC.audio.play().catch(() => {});
+}
 // Called during a touch: starts the music, and lets the clips play with sound later on (phones ask for a touch first)
 function recapMusic() {
   if (!RC) return;
   const v = RC.vid;
   if (!v.dataset.unlocked) { v.dataset.unlocked = '1'; v.muted = false; v.play().catch(() => {}); v.pause(); }
   const a = RC.audio;
+  RC.touched = true;
   if (!a || RC.muted) return;
   // The volume goes through Web Audio: on the iPhone, it is the only way to make the music fade
   if (!RC.gain) {
@@ -6367,7 +6466,7 @@ function recapMusic() {
     } catch (e) { a.volume = RECAP_VOL; }
   }
   RC.ac?.resume().catch(() => {});
-  if (a.paused) a.play().catch(() => {});
+  recapPlay();
 }
 // The music goes smoothly to a volume (0 = silent) in some seconds
 function recapFade(to, sec) {
@@ -6385,7 +6484,7 @@ function recapFade(to, sec) {
 function recapFilm() {
   if (!RC) return;
   recapMusic();
-  if (RC.audio) { RC.audio.currentTime = 0; if (RC.gain) RC.gain.gain.value = RECAP_VOL; }
+  if (RC.audio) { if (RC.song) recapSong(0); else RC.audio.currentTime = 0; if (RC.gain) RC.gain.gain.value = RECAP_VOL; }
   RC.film = true;
   RC.el.classList.add('rc-film');
   recapGo(0);
@@ -6557,12 +6656,22 @@ async function recapMakeFilm(opts = {}) {
         clipSound.push([starts[i], starts[i] + plan[i].dur]);
       } catch (e) { /* a clip without sound */ }
     }
-    const mus = album.music?.[carnet];
-    if (mus?.path) {
+    // One song after the other, from the first again after the last, until the end of the film. Each one is read only if the film gets to it
+    const songs = songsOf(), read = [];
+    if (songs.length) {
       try {
-        const buf = await oac.decodeAudioData(await (await fetchBlob(await mediaURL({ path: mus.path, kind: 'audio', type: mus.type }))).arrayBuffer());
-        const src = oac.createBufferSource(); src.buffer = buf; src.loop = true;
-        const g = oac.createGain(); src.connect(g).connect(oac.destination);
+        const g = oac.createGain(); g.connect(oac.destination);
+        for (let at = 0, k = 0; at < total; k++) {
+          const n = k % songs.length;
+          if (k < songs.length) {
+            check();
+            try { read[n] = await oac.decodeAudioData(await (await fetchBlob(await songURL(songs[n]))).arrayBuffer()); } catch (e) { read[n] = null; /* a song that cannot be read is left out */ }
+            if (read[n]?.duration < 1) read[n] = null;
+          }
+          if (!read[n]) { if (k >= songs.length - 1 && !read.some(Boolean)) break; continue; }
+          const src = oac.createBufferSource(); src.buffer = read[n]; src.connect(g);
+          src.start(at); at += read[n].duration;
+        }
         // the clips next to each other count as one silence
         const quiet = [];
         clipSound.forEach(([a, b]) => { const last = quiet[quiet.length - 1]; if (last && a - last[1] < 0.01) last[1] = b; else quiet.push([a, b]); });
@@ -6574,7 +6683,6 @@ async function recapMakeFilm(opts = {}) {
         const end = Math.max(0, total - 3);
         if (!quiet.some(([a, b]) => end < b + 1.5 && end > a)) g.gain.setValueAtTime(RECAP_VOL, end);
         g.gain.linearRampToValueAtTime(0, total);
-        src.start(0);
       } catch (e) { /* the film goes without music */ }
     }
     const mix = await oac.startRendering();
@@ -6663,7 +6771,7 @@ async function recapMakeFilm(opts = {}) {
       const file = new File([blob], name, { type: 'video/mp4' });
       const canShare = !!navigator.canShare?.({ files: [file] });
       ui.querySelector('.rc-making-box b').textContent = '🎬 Vidéo prête';
-      say(`${Math.floor(total / 60)} min ${String(Math.round(total % 60)).padStart(2, '0')} · ${(blob.size / 1048576).toFixed(1)} Mo`, 1);
+      say(`${minSec(total)} · ${(blob.size / 1048576).toFixed(1)} Mo`, 1);
       ui.querySelector('.rc-making-btns').innerHTML = `<button type="button" data-mk="save">⬇ Enregistrer</button>${canShare ? '<button type="button" data-mk="share">↗ Partager</button>' : ''}<button type="button" data-mk="close">Fermer</button>`;
       await new Promise(done => {
         ui.querySelector('[data-mk="save"]').onclick = e => { e.stopPropagation(); download(blob, name); showToast('🎬 Vidéo enregistrée dans Téléchargements.'); };

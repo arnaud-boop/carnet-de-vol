@@ -2,6 +2,7 @@
 //   node tests/verifier.mjs [data folder]
 // It checks that the two version numbers match and that the data follow their format (tests/donnees.mjs), then opens both logbooks in a hidden Chrome, with a copy of the data
 // (the real data folder is never written), goes through every tab, the rank panel, the album and the whole recap, follows an upcoming flight until it is taken,
+// adds two songs to the recap and checks that they follow each other in the film and in the video,
 // checks that the film goes on by itself and that the site can make the recap's MP4 video and PDF book, and fails on the smallest JavaScript error.
 // Needs Node 22 or later and Google Chrome. No package to install.
 import { spawn, execFileSync } from 'node:child_process';
@@ -144,12 +145,33 @@ try {
         }
         openRankPanel(); await wait(400); closeModal('stat-popup-modal');
         await openAlbum(); await wait(500); out.push('album:' + document.querySelectorAll('#stat-popup-body .al-trip').length); closeModal('stat-popup-modal');
+        // Two short songs (one note each, 3 and 4 s) added together in the album: they follow each other in the recap and in its video
+        const until = async t => { for (let k = 0; k < 100; k++) { if (t()) return true; await wait(100); } return false; };
+        const note = (hz, sec) => {
+          const n = 48000 * sec, d = new DataView(new ArrayBuffer(44 + n * 2)), txt = (o, s) => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+          txt(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); txt(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+          d.setUint32(24, 48000, true); d.setUint32(28, 96000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); txt(36, 'data'); d.setUint32(40, n * 2, true);
+          for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, 12000 * Math.sin(2 * Math.PI * hz * i / 48000), true);
+          return new File([d.buffer], hz + '.wav', { type: 'audio/wav' });
+        };
+        const mine = () => songsOf().filter(m => /^(440|880)[.]wav$/.test(m.name)).map(m => parseInt(m.name)).join('-');
+        const click = async (sel, t) => { await until(() => !songsBusy); document.querySelector(sel).click(); if (sel.includes('del')) document.querySelector(sel).click(); return await until(() => !songsBusy && t()); };
+        const before = songsOf().length, files = new DataTransfer();
+        await openAlbum(); files.items.add(note(880, 4)); files.items.add(note(440, 3));
+        const inp = document.querySelector('[data-al-song-add]'); inp.files = files.files; inp.onchange();
+        let songs = await until(() => !songsBusy && mine() === '880-440') && songsOf().length === before + 2 && songsOf().slice(-1)[0].dur === 3;
+        songs = await click('.al-songs li:last-child [data-al-song-move="-1"]', () => mine() === '440-880') && songs;
+        const kept = (await readDataFile('album.json')).doc.music[carnet].map(m => m.name).slice(-2).join() === '440.wav,880.wav';
+        out.push('chansons:' + (songs && kept ? 2 : 0)); closeModal('stat-popup-modal');
         for (const Y of recapYears()) {
           await openRecap(Y); await wait(300);
           if (RC) {
             const total = RC.slides.length; for (let i = 1; i < total; i++) { recapGo(i); await wait(150); } out.push('récap ' + Y + ':' + total);
             // The film must go on by itself: after 12 s, it is past the first screens
-            recapFilm(); await wait(12000); out.push('film:' + (RC.i >= 2 ? RC.i : 0));
+            const heard = [], seen = setInterval(() => { if (RC?.audio && !RC.audio.paused && RC.songs[RC.song].name !== heard[heard.length - 1]) heard.push(RC.songs[RC.song].name); }, 100);
+            recapFilm(); await wait(12000); clearInterval(seen); out.push('film:' + (RC.i >= 2 ? RC.i : 0));
+            // One song, then the other, then the first again
+            out.push('musique:' + (heard.join() === '440.wav,880.wav,440.wav' || heard.join() === '440.wav,880.wav,440.wav,880.wav' ? heard.length : 0));
             closeRecap();
           }
         }
@@ -161,7 +183,17 @@ try {
           const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(blob);
           const dur = await new Promise(r => { v.onloadedmetadata = () => r(v.duration); v.onerror = () => r(0); setTimeout(() => r(0), 5000); });
           out.push('vidéo:' + (dur > 10 ? dur.toFixed(1) + 's' : 0));
+          // Its sound: the note heard at 1.5 s, 5 s and 8.5 s (counting how often the wave goes up through zero)
+          const snd = await new OfflineAudioContext(1, 48000, 48000).decodeAudioData(await blob.arrayBuffer()), wave = snd.getChannelData(0);
+          const hz = t => { let n = 0; for (let i = Math.round(t * snd.sampleRate), end = i + snd.sampleRate / 2; i < end; i++) if (wave[i] <= 0 && wave[i + 1] > 0) n++; return n * 2; };
+          const near = (t, f) => Math.abs(hz(t) - f) < 15;
+          out.push('son de la vidéo:' + (near(1.5, 440) && near(5, 880) && near(8.5, 440) ? 'les chansons se suivent' : 0));
         } else out.push('vidéo:0');
+        // Taken out again, one by one: the list is as before, and their files are gone
+        await openAlbum(); let left = true;
+        for (let k = 1; k >= 0; k--) left = await click('.al-songs li:last-child [data-al-song-del]', () => songsOf().length === before + k) && left;
+        await queue(async () => {}); const dir = await (await ghFetch(ghUrl('music'))).json().catch(() => []);
+        out.push('chansons retirées:' + (left && dir.length === 0 ? 2 : 0)); closeModal('stat-popup-modal');
         // The book maker: its first 3 pages and its cover must give two PDFs, at CEWE's sizes (in mm)
         await openRecap(); await wait(300);
         const book = await recapMakeBook({ limit: 3, silent: true });

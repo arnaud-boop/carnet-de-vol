@@ -364,7 +364,11 @@ export function verifierDonnees(dir) {
     }
     for (const [c, m] of Object.entries(album.music || {})) {
       if (!CARNETS[c]) err('album.json', `musique d'un carnet inconnu « ${c} »`);
-      else if (m) fileThere(`album.json, musique ${c}`, m.path, 'music/');
+      else for (const [k, x] of [m || []].flat().entries()) {   // a list of songs, or one song alone (before 31/12/2026)
+        const w = `album.json, musique ${c}, chanson ${k + 1}`;
+        fileThere(w, x?.path, 'music/');
+        if (x?.dur != null && !isNum(x.dur, 0, 7200)) err(w, 'durée invalide');
+      }
     }
     for (const [y, r] of Object.entries(album.ranks || {})) {
       if (!/^\d{4}$/.test(y)) err('album.json', `ranks : année « ${y} » invalide`);
