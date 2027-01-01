@@ -5755,7 +5755,7 @@ function renderAlbum(Y, only = '') {
     ${trips.map((t, ti) => {
       const items = tripItems(t);
       return `<section class="al-trip">
-        <div class="al-head"><div>${only ? '' : `<b>${esc(t.title || 'Voyage')}</b>`}<small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}${t.ground ? ` · ${TRIP_BY[t.sheet.by][1]}${booked ? ` · le livre prend les ${BOOK_GROUND} premières photos cochées` : ''}` : ''}</small></div>
+        <div class="al-head"><div>${only ? '' : `<b>${esc(t.title || 'Voyage')}</b>`}<small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}${t.ground ? ` · ${TRIP_BY[t.sheet.by][1]}` : ''}</small></div>
           <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="${t.ground ? 'image/*' : 'image/*,video/*'}" multiple hidden data-al-add="${ti}"></label></div>
         <div class="al-grid">${items.length ? items.map((x, k) => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
             <div class="al-thumb" data-al-thumb="${esc(x.id)}">${x.kind === 'video' ? '🎞' : '🖼'}</div>
@@ -6898,7 +6898,6 @@ async function recapMakeFilm(opts = {}) {
 //   is 7 mm wide for 26 pages, then 1.3 mm more every 16 pages (another paper has another spine).
 // Inner pages: at least 26, then by 4 (CEWE's rule). Photos that get a page of their own fill what is missing, then pages for notes.
 const BOOK = { mm: 205, bleed: 3, dpi: 300, minPages: 26, maxPages: 178, step: 4, coverMore: 5, coverBleed: 10 };
-const BOOK_GROUND = 4;   // the photos of a trip without a flight: one page
 const BOOK_ART = { page: 600, bleed: 12 };   // a page is drawn 600 CSS pixels wide, with 12 more on each side to cut in
 const bookSpine = pages => 7 + 1.3 * Math.floor((pages - BOOK.minPages) / 16);   // in mm
 const JSPDF_URL = 'lib/jspdf.umd.min.js';
@@ -6990,11 +6989,17 @@ async function bookPages(R) {
   const wayHTML = (m, h, title = '') => `<div class="j-map bk-way">${wayMapSVG(m, 518, h, m.title)}</div>${title || m.osm ? `<div class="bk-way-foot"><b>${esc(title)}</b>${m.osm ? `<small>${m.osm} : © OpenStreetMap</small>` : ''}</div>` : ''}`;
   // One map takes the page; two share it, each with its name
   const wayPage = (maps, title, kicker = 'Sur place') => page('bk-waypage', `<div class="bk-kicker">${esc(kicker)}</div>${maps.map(m => wayHTML(m, maps.length > 1 ? 216 : 440, maps.length > 1 ? m.title : '')).join('')}`, esc(title));
-  for (const c of R.chapters) {
-    const photos = c.items.filter(x => x.kind === 'photo');
-    const urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
+  // The photos of each page: two landscape ones one above the other, two upright ones side by side, otherwise one; never cropped
+  const shotsOf = async list => {
+    const photos = list.filter(x => x.kind === 'photo'), urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null))), shots = [];
     const items = photos.map((x, i) => ({ url: urls[i], wide: (x.w || 4) >= (x.h || 3) })).filter(x => x.url);
-    if (!items.length) continue;
+    for (let i = 0; i < items.length; i++) { const a = items[i], b = items[i + 1]; if (b && a.wide === b.wide) { shots.push([a, b]); i++; } else shots.push([a]); }
+    return shots;
+  };
+  const drawOf = title => g => g[0].way || page(`bk-photos ${g.length > 1 ? (g[0].wide ? 'bk-two-rows' : 'bk-two-cols') : 'bk-one'}`, g.map(x => `<div class="bk-ph"><img src="${x.url}" alt=""></div>`).join(''), esc(title));
+  for (const c of R.chapters) {
+    const shots = await shotsOf(c.items);
+    if (!shots.length) continue;
     const trip = R.trips.find(t => t.start === c.start), fl = R.flights.filter(f => f.date >= c.start && f.date <= c.end);
     const shown = fl.length > 8 ? fl.slice(0, 7) : fl;
     const opener = page('bk-opener', `
@@ -7004,30 +7009,23 @@ async function bookPages(R) {
       ${fl.length ? `<div class="bk-map bk-tripmap" style="--h:${shown.length > 6 ? 130 : shown.length > 4 ? 180 : 230}px">${recapMapSVG({ flights: fl, countries: [] }, 0, 0.44)}</div>
       <table class="bk-log"><tbody>${shown.map(f => `<tr><td>${dm(f.date)}</td><td><b>${esc(f.from)} → ${esc(f.to)}</b></td><td>${flightName(f)}</td><td>${dur(f)}</td></tr>`).join('')}</tbody></table>
       ${fl.length > shown.length ? `<p class="bk-p">et ${fl.length - shown.length} autres vols</p>` : ''}` : ''}`);
-    // Two landscape photos one above the other, two upright ones side by side, otherwise one per page; never cropped
-    const img = x => `<div class="bk-ph"><img src="${x.url}" alt=""></div>`;
-    const shots = [];   // the photos of each page: one or two
-    for (let i = 0; i < items.length; i++) { const a = items[i], b = items[i + 1]; if (b && a.wide === b.wide) { shots.push([a, b]); i++; } else shots.push([a]); }
     // Its map on the spot, in large, faces the flights and comes before the photos
     const way = ways.maps.find(m => m.start === c.start && m.end === c.end);
     if (way) shots.unshift([{ way: wayPage(way.maps, c.title) }]);
-    const draw = g => g[0].way || page(`bk-photos ${g.length > 1 ? (g[0].wide ? 'bk-two-rows' : 'bk-two-cols') : 'bk-one'}`, g.map(img).join(''), esc(c.title));
-    chapters.push({ title: c.title, start: c.start, opener, shots, draw });
+    chapters.push({ title: c.title, start: c.start, opener, shots, draw: drawOf(c.title) });
   }
-  // ── A trip without a flight, at its place in the year: its way, the map on the spot, then one page of photos. No figure counts it ──
+  // ── A trip without a flight, at its place in the year: its way, the map on the spot, then its photos. No figure counts it ──
   for (const g of ways.ground) {
-    const photos = tripItems({ sheetId: g.id, start: g.start, end: g.end, keys: [] }).filter(x => x.kind === 'photo' && isPicked(x)).slice(0, BOOK_GROUND);
-    const urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
-    const items = photos.map((x, i) => ({ url: urls[i], ratio: (x.w || 4) / (x.h || 3) })).filter(x => x.url);
-    if (!g.maps.length && !items.length) continue;
+    const shots = await shotsOf(tripItems({ sheetId: g.id, start: g.start, end: g.end, keys: [] }).filter(isPicked));
+    if (!g.maps.length && !shots.length) continue;
     const [first, ...near] = g.maps, days = daysBetween(g.start, g.end) + 1;
-    chapters.push({ title: g.title, start: g.start, shots: [...(near.length ? [[{ way: wayPage(near, g.title, near.length > 1 ? 'Sur place' : near[0].title) }]] : []), ...(items.length ? [items] : [])], ground: true,
+    if (near.length) shots.unshift([{ way: wayPage(near, g.title, near.length > 1 ? 'Sur place' : near[0].title) }]);
+    chapters.push({ title: g.title, start: g.start, shots, draw: drawOf(g.title),
       opener: page('bk-opener bk-ground', `
         <div class="bk-kicker">Il n'y a pas que l'avion</div>
         <h2 class="bk-h">${esc(g.title)}</h2>
         <p class="bk-p">${g.countries.length ? `${flags(g.countries)} · ` : ''}${days > 1 ? `${esc(formatDate(g.start))} → ${esc(formatDate(g.end))}` : esc(formatDate(g.start))} · ${plural(days, 'jour', 'jours')} ${TRIP_BY[g.by][1]}</p>
-        ${first ? wayHTML(first, 340) : ''}`),
-      draw: list => list[0].way || page('bk-photos bk-mosaic', bookMosaic(list, 548, 528, 14), esc(g.title)) });
+        ${first ? wayHTML(first, 340) : ''}`) });
   }
   chapters.sort((a, b) => a.start.localeCompare(b.start));
 
@@ -7064,18 +7062,6 @@ async function bookPages(R) {
   }
   // The page numbers: none on the title, as in a real book
   return [title.replace('<div class="bk-folio"></div>', ''), ...inner.pages, closing].map((h, i) => h.replace('<div class="bk-folio"></div>', `<div class="bk-folio">${i + 1}</div>`));
-}
-// A few photos on one page, never cropped, in their order: the rows that fill the most of the page
-function bookMosaic(list, W, H, gap) {
-  let best = null;
-  for (let cut = 0; cut < 1 << (list.length - 1); cut++) {   // each bit: a new row after this photo
-    const rows = [[]];
-    list.forEach((x, i) => { rows[rows.length - 1].push(x); if (cut >> i & 1 && i < list.length - 1) rows.push([]); });
-    const high = rows.map(r => (W - gap * (r.length - 1)) / r.reduce((s, x) => s + x.ratio, 0));
-    const k = Math.min(1, (H - gap * (rows.length - 1)) / high.reduce((s, h) => s + h, 0)), area = rows.reduce((s, r, i) => s + r.reduce((q, x) => q + x.ratio, 0) * (high[i] * k) ** 2, 0);
-    if (!best || area > best.area) best = { area, rows, high: high.map(h => h * k) };
-  }
-  return best.rows.map((r, i) => `<div class="bk-line" style="gap:${gap}px">${r.map(x => `<img src="${x.url}" alt="" style="width:${(x.ratio * best.high[i]).toFixed(1)}px;height:${best.high[i].toFixed(1)}px">`).join('')}</div>`).join('');
 }
 // The achievements of the year: each with its flight, the boxes ticked in the collections, and the counters of the logbook.
 // A mystery achievement shows only its name: never its condition, nor the flight that would give it away.
@@ -7117,7 +7103,7 @@ function bookAchievements(R, page) {
 // Three things always start on a left page: a trip, the table of the flights, and the achievements with next year beside them
 // (news). So each part has an even number of pages. The total fits CEWE's count (26, then by 4).
 function bookOrder(open, chapters, recap, logs, news, lines) {
-  const pairs = c => (c.ground ? 0 : c.shots.filter(g => g.length > 1).length), len = c => 1 + c.shots.length, sum = f => chapters.reduce((t, c) => t + f(c), 0);
+  const pairs = c => c.shots.filter(g => g.length > 1).length, len = c => 1 + c.shots.length, sum = f => chapters.reduce((t, c) => t + f(c), 0);
   const split = c => {   // two photos of a page get a page each: the first page if it can (it faces the trip), then the one in the middle
     const at = c.shots.map((g, i) => (g.length > 1 ? i : -1)).filter(i => i >= 0), i = at[0] === 0 ? 0 : at[at.length >> 1];
     c.shots.splice(i, 1, [c.shots[i][0]], [c.shots[i][1]]);

@@ -218,7 +218,7 @@ try {
           const logs = at('bk-logpage'), news = [...at('bk-achpage'), ...at('bk-nextpage')];
           return P.length >= BOOK.minPages && (P.length - BOOK.minPages) % BOOK.step === 0 && is(P[0], 'bk-title') && is(P[P.length - 1], 'bk-closing')
             && at('bk-opener').every(i => i % 2 === 1 && (is(P[i], 'bk-opener bk-ground') || is(P[i + 1], 'bk-photos') || is(P[i + 1], 'bk-waypage')))
-            && at('bk-photos').every(i => ['bk-photos', 'bk-opener', 'bk-waypage'].some(c => is(P[i - 1], c))) && at('bk-waypage').every(i => is(P[i - 1], 'bk-opener')) && at('bk-mosaic').every(i => is(P[i - 1], 'bk-opener') || is(P[i - 1], 'bk-waypage'))
+            && at('bk-photos').every(i => ['bk-photos', 'bk-opener', 'bk-waypage'].some(c => is(P[i - 1], c))) && at('bk-waypage').every(i => is(P[i - 1], 'bk-opener'))
             && row(logs) && (logs.length === 1 || (logs.length % 2 === 0 && logs[0] % 2 === 1)) && at('bk-achpage').length > 0 && row(news) && news[0] % 2 === 1;
         };
         let good = true;
@@ -350,13 +350,15 @@ try {
           const photo = { id: 'essai', path: 'photos/album/essai.jpg', kind: 'photo', w: 4, h: 3, carnet, pick: {}, role: {}, trip: { start: trip().start, end: trip().end, keys: [], sheet: id } }, realMedia = mediaURL; album.items.push(photo);
           const g = groundTrips(2019).find(t => t.sheetId === id), RY = recapData(lastRecapYear()), ways = recapWays(2019); mediaURL = async () => 'data:,';
           check(g && albumTrips(2019).some(t => t.sheetId === id) && tripItems(g).length === 1 && !yearTrips(2019).some(t => tripItems(t).includes(photo)), 'la photo d\\'un voyage sans vol est mal rattachée');
+          const sixMore = Array.from({ length: 6 }, (_, i) => ({ ...photo, id: 'essai' + i, h: i % 2 ? 3 : 6, pick: { [carnet]: i < 5 } })); album.items.push(...sixMore);
           const pages = await bookPages({ ...RY, ways: { maps: [], ground: ways.ground } }), at = pages.findIndex(h => h.includes('bk-ground') && h.includes('Essai')); mediaURL = realMedia;
           check(fineCoasts?.length > 1000 && fineCoasts.every(r => r.length > 3 && r.every(([x, y]) => Math.abs(x) <= 180.01 && Math.abs(y) <= 90)), 'les côtes fines du livre (coasts.js) ne sont pas lues');
-          check(at > 0 && at % 2 === 1 && pages[at + (pages[at + 1].includes('bk-waypage') ? 2 : 1)].includes('bk-mosaic') && !pages.join('').includes('<b>automatique</b>'), 'le voyage sans vol manque dans le livre');
+          check(at > 0 && at % 2 === 1 && pages[at + (pages[at + 1].includes('bk-waypage') ? 2 : 1)].includes('bk-photos') && !pages.join('').includes('<b>automatique</b>'), 'le voyage sans vol manque dans le livre');
+          check(pages.filter(h => h.includes('bk-page bk-photos') && h.includes('Essai')).join('').split('<img').length - 1 === 6, 'le livre ne prend pas toutes les photos cochées d\\'un voyage sans vol, ou en prend une décochée');
           const paper = document.createElement('div'); paper.className = 'bk-stage'; paper.innerHTML = pages[at]; document.body.append(paper); bookPrep(paper.firstElementChild);
           check([...paper.querySelectorAll('.bk-way .name')].some(n => n.style.paintOrder.startsWith('stroke')), 'les noms de la carte seraient cachés par leur contour dans le PDF');
           check([...paper.querySelectorAll('.bk-way .num-t')].every(n => n.style.fontSize === '12px'), 'les numéros de la carte sortiraient de leur boîte dans le PDF'); paper.remove();
-          album.items = album.items.filter(x => x !== photo);
+          album.items = album.items.filter(x => x !== photo && !sixMore.includes(x));
           // « + Photos »: added from the trip, shown there, and removed before the trip can go
           await loadAlbum(); const kept = JSON.stringify(album.items), strip = () => card().querySelectorAll('.j-photos img').length, boxed = $('stat-popup-body');
           const pic = await new Promise(r => { const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20); c.toBlob(r, 'image/jpeg'); });

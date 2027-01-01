@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 31/12/2026 (version du site 2026-12-31.4).
+Dernière mise à jour : 01/01/2027 (version du site 2027-01-01.1).
 
 ---
 
@@ -276,7 +276,7 @@ Code du site : `addSearch()`, `watchSearch()`, `searchHTML()`.
 - un élément : `{ id, path, kind (photo ou video), type, w, h, dur, carnet, added, order, trip: { start, end, keys }, pick: { liv, arnaud }, role: { liv, arnaud } }` ;
 - `trip.keys` : les vols du voyage (`date|de|à`) ; une photo apparaît dans l'autre carnet quand il a un de ces vols ;
 - `trip.sheet` : pour un voyage sans vol, l'`id` de sa fiche dans `voyages.json` (`keys` est alors vide). La photo va dans le livre
-  (les quatre premières cochées) et dans l'onglet « Voyages » de tous ses voyageurs, jamais dans le récap ni la vidéo. Une fiche qui a encore
+  (si elle est cochée) et dans l'onglet « Voyages » de tous ses voyageurs, jamais dans le récap ni la vidéo. Une fiche qui a encore
   des photos ne se supprime pas ;
   On ajoute ces photos dans l'album de l'année, ou avec « + Photos » dans le voyage : l'album s'ouvre alors sur ce seul voyage, même avant 2026
   (`openAlbum(année, id)`). Avant 2026 (`RECAP_FROM`), il n'y a ni récap ni livre : ces photos sont seulement dans l'onglet « Voyages » ;
@@ -627,7 +627,7 @@ forcément de compte FlightAware.
   (`WAY_PLACES`), c'est la carte principale seule. Pour un ou deux lieux, il y a aussi le plan de la ville ou de ses
   alentours, comme dans l'onglet « Voyages » : deux cartes au plus sur la page.
   Un voyage sans vol a ses pages, à sa date, sous le titre « Il n'y a pas que l'avion » : sa route, la carte des alentours s'il y en
-  a une, puis quatre photos au plus (`BOOK_GROUND`). Ni les chiffres, ni le récap à l'écran, ni la vidéo ne
+  a une, puis toutes ses photos cochées, comme les autres voyages (01/01/2027 : avant, quatre au plus). Ni les chiffres, ni le récap à l'écran, ni la vidéo ne
   changent. Le récap figé garde ces cartes (`recapWays()`) : il attend donc que `voyages.json` soit lu.
   Ses côtes viennent de `coasts.js`, un fichier à part : `world.js` est trop grossier pour une carte de 18 cm.
   Le PDF ne garde des styles d'un dessin que ceux de `bookPrep()` : sans la taille du texte, les numéros sortaient de leur boîte.
