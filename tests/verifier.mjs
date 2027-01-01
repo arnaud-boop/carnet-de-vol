@@ -399,6 +399,47 @@ try {
       })()`);
       if (bad) bad.length ? bad.forEach(m => fail('voyage sans vol : ' + m)) : ok('voyage sans vol : saisi, complété, modifié et supprimé, sans changer un chiffre');
     } catch (e) { fail('voyage sans vol : ' + e.message); }
+    // A trip with flights from before the recaps: told from its card, shared with the other logbook, with a stop and a photo, then back to its flights alone
+    try {
+      const bad = await evaluate(`(async () => {
+        const old = sheets && journalTrips().find(t => !t.sheet && tripDates(t) && t.end < RECAP_FROM + '-' && keysOf(t).length);
+        if (!old) return null;
+        const until = async t => { for (let k = 0; k < 80; k++) { if (t()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+        const bad = [], check = (t, m) => { if (!t) bad.push(m); }, file = async f => JSON.stringify((await readDataFile(f)).doc), saved = () => until(() => !$('trip-modal').classList.contains('open') && !$('stop-modal').classList.contains('open') && !sheetSaving);
+        const figures = () => JSON.stringify([logTotals(), flights.length, progression().points, buildTrips().length]), realConfirm = window.confirm; window.confirm = () => true;
+        const key = tripKey(old), keys = keysOf(old), now = () => journalTrips().find(t => tripKey(t) === key), card = () => document.querySelector('#journal .j-trip[data-trip="' + CSS.escape(key) + '"]'), boxed = $('stat-popup-body');
+        const before = figures(), start = await file(SHEET_FILE), book = await file(dataFile()), open = async sel => { card().querySelector(sel).click(); return until(() => $('trip-modal').classList.contains('open')); };
+        showView('journal'); card().open = true; card().scrollIntoView();   // its photos load near the screen
+        check(journalTrips().every(t => !!document.querySelector('#journal .j-trip[data-trip="' + CSS.escape(tripKey(t)) + '"] [data-trip-tell],#journal .j-trip[data-trip="' + CSS.escape(tripKey(t)) + '"] [data-stop-edit]') === !!(t.sheet || keysOf(t).length)), 'un voyage avec des dates ne peut pas être raconté');
+        check(await open('[data-trip-tell]') && $('trip-start').value === tripDates(old)[0] && $('trip-end').value === tripDates(old)[1] && $('trip-by-wrap').hidden && $('trip-from-wrap').hidden, 'le formulaire ne reprend pas les dates des vols');
+        $('trip-start').value = '2099-01-01'; $('trip-end').value = '2099-01-02'; $('trip-form').requestSubmit(); check($('trip-modal').classList.contains('open') && !sheetSaving, 'des dates sans les vols sont acceptées');
+        [$('trip-start').value, $('trip-end').value] = tripDates(old); $('trip-title').value = 'Essai <b>ancien</b>'; $('trip-story').value = 'Un récit'; $('trip-with').value = 'des amis';
+        const others = upTicked('trip-who'), all = []; for (const x of otherCarnets()) { const log = new Set((await otherLogRead(x)).map(flightKeyOf)); if (keys.every(k => log.has(k)) && !sheets.some(s => s.people[x] && s.keys.some(k => keys.includes(k)))) all.push(x); }
+        check(others.join() === all.join(), 'le voyage n\\'est pas proposé aux bons carnets : ' + others);
+        $('trip-form').requestSubmit(); check(await saved(), 'le voyage ne s\\'enregistre pas'); const s = () => now()?.sheet;
+        check(s() && s().keys.join() === keys.join() && s().people[carnet].includes('des amis') && others.every(x => s().people[x]) && /Un récit/.test(card().innerHTML) && !/<b>ancien/.test(card().innerHTML), 'la fiche du voyage est incomplète ou mal affichée');
+        if (s()) {
+          card().querySelector('.j-add [data-stop-edit]').click(); $('stop-place').value = 'Testville'; $('stop-form').requestSubmit(); await saved(); await saveTripNote(s(), null, carnet, 'Un commentaire');
+          check(s().stops.length === 1 && s().stops[0].from === tripDates(old)[0], 'l\\'étape d\\'un ancien voyage ne s\\'enregistre pas'); renderJournal();
+          const told = await file(SHEET_FILE); await open('[data-trip-edit]'); check($('trip-with').value === 'des amis' && $('trip-story').value === 'Un récit', 'le formulaire ne reprend pas la fiche'); $('trip-form').requestSubmit(); await saved();
+          check(await file(SHEET_FILE) === told, 'enregistrer sans rien changer modifie la fiche');
+          // Its photo: tied to the flights, so that it stays when the sheet goes
+          await loadAlbum(); const kept = JSON.stringify(album.items), strip = () => card().querySelectorAll('.j-photos img').length;
+          const pic = await new Promise(r => { const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20); c.toBlob(r, 'image/jpeg'); });
+          card().querySelector('[data-trip-album]').click(); await until(() => boxed.querySelector('[data-al-add]'));
+          const d = new DataTransfer(), add = boxed.querySelector('[data-al-add]'); d.items.add(new File([pic], 'un.jpg', { type: 'image/jpeg' })); d.items.add(new File(['x'], 'film.mp4', { type: 'video/mp4' })); add.files = d.files; await add.onchange();
+          const mine = album.items.slice(JSON.parse(kept).length); check(mine.length === 1 && mine[0].trip.keys.join() === keys.join() && !mine[0].trip.sheet && boxed.querySelectorAll('.al-trip').length === 1 && !/livre|récap|vidéo/i.test(boxed.textContent), 'la photo d\\'un ancien voyage est mal enregistrée');
+          check(await until(() => strip() === 1), 'la photo n\\'est pas dans le voyage'); closeModal('stat-popup-modal');
+          await open('[data-trip-edit]'); await deleteTripSheet(); await saved(); check(!s() && card().querySelector('[data-trip-tell]') && await until(() => strip() === 1), 'retirer la fiche ne rend pas le voyage à ses vols, avec sa photo');
+          card().querySelector('[data-trip-album]').click(); await until(() => boxed.querySelector('[data-al-del]')); const b = boxed.querySelector('[data-al-del]'); b.click(); await b.onclick();
+          check(await until(() => !strip()) && JSON.stringify(album.items) === kept, 'la photo retirée reste'); closeModal('stat-popup-modal');
+        }
+        check(figures() === before && await file(dataFile()) === book && await file(SHEET_FILE) === start, 'raconter un ancien voyage change les vols, les chiffres ou les autres voyages');
+        window.confirm = realConfirm;
+        return bad;
+      })()`);
+      if (bad) bad.length ? bad.forEach(m => fail('ancien voyage : ' + m)) : ok('ancien voyage avec vols : raconté, partagé, illustré puis rendu à ses vols, sans changer un chiffre');
+    } catch (e) { fail('ancien voyage : ' + e.message); }
     try {
       // The maps of the told trips, at three widths: drawn without an error, and every place of a town map has its name
       const r = await evaluate(`(() => {

@@ -2798,7 +2798,7 @@ function refreshSheets() {
 const tripDates = t => (t.allDated ? [t.dStart, t.dEnd] : t.memory ? null : [t.start, t.end]);
 // The sheet of a trip with flights: it names them (the same keys in every logbook)
 function sheetOf(t) {
-  const keys = new Set(t.flights.filter(f => !f.memory && f.date).map(flightKeyOf));
+  const keys = new Set(keysOf(t));
   return (keys.size && (sheets || []).find(s => s.people[carnet] && s.keys.some(k => keys.has(k)))) || null;
 }
 // Every trip of the tab: with flights (and their sheet), remembered, then the sheets without any flight.
@@ -2816,6 +2816,8 @@ function journalTrips() {
 }
 // A trip made without any flight (a sheet whose flights are lost is not one)
 const isGround = t => !!t.ground && !t.sheet.keys.length;
+// The keys of the dated flights of a trip: a sheet names them, a photo too
+const keysOf = t => t.flights.filter(f => !f.memory && f.date).map(flightKeyOf);
 const dayMonth = d => formatDate(d).slice(0, 5);
 function stopHTML(s, t) {
   const nights = s.from && s.to ? daysBetween(s.from, s.to) : 0, [icon, kind] = STAY_KIND[s.stay?.kind] || [];
@@ -2864,7 +2866,7 @@ function tripNoteHTML(t, s) {
     <div class="j-comment-btns"><button type="button" class="btn btn-primary" data-note-do="save">Enregistrer</button><button type="button" class="btn btn-ghost" data-note-do="cancel">Annuler</button></div>
   </div>`;
   return `<div class="j-comment" data-note="${esc(key)}">${text ? `<p class="j-notes">${esc(text)}</p>` : ''}
-    <button type="button" class="j-comment-open" data-note-do="edit" aria-label="${text ? 'Modifier le' : 'Ajouter un'} commentaire sur ${esc(what)}">${text ? 'Modifier le commentaire' : '+ Commentaire'}</button>${s ? `<button type="button" class="j-comment-open" data-stop-edit="${esc(t.id)}|${esc(s.id)}">Modifier l'étape</button>` : !t.keys.length ? `<button type="button" class="j-comment-open" data-trip-edit="${esc(t.id)}">Modifier le voyage</button>` : ''}</div>`;
+    <button type="button" class="j-comment-open" data-note-do="edit" aria-label="${text ? 'Modifier le' : 'Ajouter un'} commentaire sur ${esc(what)}">${text ? 'Modifier le commentaire' : '+ Commentaire'}</button>${s ? `<button type="button" class="j-comment-open" data-stop-edit="${esc(t.id)}|${esc(s.id)}">Modifier l'étape</button>` : `<button type="button" class="j-comment-open" data-trip-edit="${esc(t.id)}">Modifier le voyage</button>`}</div>`;
 }
 async function tripNoteClick(b) {
   const box = b.closest('[data-note]'), key = box.dataset.note, [who, id, n] = key.split('|');
@@ -3047,8 +3049,16 @@ function placeDoc(id, home) {
 }
 // The other people of a trip in one logbook: the travelers who came, then the names typed
 const tripMates = (id, who, others) => namesIn(id, [...who.filter(x => x !== id && CARNETS[x]).map(x => CARNETS[x].inOther), ...others]);
+let flownTrip = null;   // the trip with flights of the form: { key, keys, people on its flights }; null for a trip without a flight
+function tripFormFields(flown) {
+  flownTrip = flown;
+  $('trip-away').hidden = true;
+  ['trip-by-wrap', 'trip-from-wrap', 'trip-geo'].forEach(x => { $(x).hidden = !!flown; });
+  $('trip-who-lbl').textContent = flown ? 'Aussi dans le carnet de' : 'Qui part ?';
+}
 function openTripForm(id) {
   const t = id ? (sheets || []).find(x => x.id === id && !x.keys.length) : null, last = [...(sheets || [])].reverse().find(x => x.from);
+  tripFormFields(null);
   editTrip = t?.id || null;
   const who = t ? Object.keys(t.people).filter(x => CARNETS[x]) : [carnet], known = who.filter(x => x !== carnet).map(x => norm(CARNETS[x].inOther));
   $('trip-form-title').textContent = t ? 'Modifier le voyage' : 'Ajouter un voyage sans vol';
@@ -3062,6 +3072,38 @@ function openTripForm(id) {
   $('trip-delete').hidden = !t;
   $('trip-modal').classList.add('open');
   if (!t) setTimeout(() => $('trip-title').focus(), 50);
+}
+// The same form for a trip with flights, of any year: its title, its story and the logbooks that share them. Its transport and its towns
+// come from the flights. `key`: the trip in the tab, which has its sheet or gets it here
+async function openFlownForm(key, btn) {
+  const find = () => journalTrips().find(x => tripKey(x) === key), label = btn?.textContent, who = carnet;
+  if (!find()) return;
+  // Who else can share it: a traveler whose logbook has all its flights, and who has not told them in another sheet
+  if (btn) { btn.disabled = true; btn.textContent = 'Ouverture…'; }
+  const logs = new Map();
+  for (const x of otherCarnets()) logs.set(x, new Set((await otherLogRead(x)).map(flightKeyOf)));
+  if (btn) { btn.disabled = false; btn.textContent = label; }
+  const t = find(), s = t?.sheet, keys = s?.keys.length ? s.keys : t ? keysOf(t) : [];
+  if (!keys.length || who !== carnet) return;
+  const toldBy = x => (sheets || []).find(o => o.id !== s?.id && o.people[x] && o.keys.some(k => keys.includes(k)));
+  const shared = otherCarnets().filter(x => s?.people[x] || (!toldBy(x) && keys.every(k => logs.get(x).has(k)))), ticked = shared.filter(x => !s || s.people[x]);
+  const aboard = [...new Set(t.flights.flatMap(f => (f.coTravelers || '').split(',').map(p => p.trim()).filter(p => p && !/^seule?$/i.test(p))))];
+  const known = [...aboard, ...ticked.map(x => CARNETS[x].inOther)].map(norm), days = s ? [s.start, s.end] : tripDates(t) || [keys[0].slice(0, 10), keys[keys.length - 1].slice(0, 10)];
+  tripFormFields({ key, keys, aboard });
+  editTrip = s?.id || null;
+  $('trip-form-title').textContent = s ? 'Modifier le voyage' : 'Raconter ce voyage';
+  $('trip-title').value = s?.title || tripTitle(t); $('trip-start').value = days[0]; $('trip-end').value = days[1]; $('trip-story').value = s?.story || '';
+  $('trip-who').innerHTML = upWhoHTML(ticked, shared);
+  $('trip-who-wrap').hidden = !shared.length;
+  $('trip-with').value = (s?.people[carnet] || []).filter(p => !known.includes(norm(p))).join(', ');
+  // Told in the other logbook only: here it gets its own stops, or that sheet is shared from there when the flights are the same
+  const away = otherCarnets().find(x => !shared.includes(x) && toldBy(x) && !toldBy(x).people[carnet]), mine = new Set(flights.map(flightKeyOf));
+  $('trip-away').hidden = !away;
+  if (away) $('trip-away').textContent = `Le carnet ${CARNETS[away].of} raconte déjà ce voyage. Ici, il aura ses propres étapes.${toldBy(away).keys.every(k => mine.has(k)) ? ` Pour avoir les mêmes dans les deux carnets, ouvre-le plutôt dans le carnet ${CARNETS[away].of}, touche « Modifier le voyage » et coche ${CARNETS[carnet].label}.` : ''}`;
+  $('trip-with-hint').textContent = aboard.length ? `Les noms écrits sur les vols y sont déjà (${aboard.join(', ')}).` : '';
+  $('trip-delete').hidden = !s;
+  $('trip-modal').classList.add('open');
+  if (!s) setTimeout(() => $('trip-title').select(), 50);
 }
 // Runs a save from a form: the buttons wait, the form closes when it is done, and stays with its text if it fails
 async function sheetSave(modal, run, done) {
@@ -3083,41 +3125,52 @@ function saveTripForm(e) {
   e.preventDefault();
   const id = editTrip || uid(), isNew = !editTrip, old = (sheets || []).find(x => x.id === editTrip);
   const title = $('trip-title').value.trim(), start = $('trip-start').value, end = $('trip-end').value, story = $('trip-story').value.trim();
-  const who = travelerIds().length > 1 ? upTicked('trip-who') : [carnet], from = placeDoc('trip-from');
+  const flown = flownTrip, who = flown ? travelerIds().filter(x => x === carnet || upTicked('trip-who').includes(x)) : travelerIds().length > 1 ? upTicked('trip-who') : [carnet], from = flown ? null : placeDoc('trip-from');
   if (!title) { showToast('Donne un titre au voyage.', true); return; }
   if (end < start) { showToast('Le retour doit être après le départ.', true); return; }
   if (!who.length) { showToast('Coche au moins une personne.', true); return; }
+  if (flown?.keys.some(k => k.slice(0, 10) < start || k.slice(0, 10) > end)) { showToast('Ces dates doivent contenir tous les vols du voyage.', true); return; }
   const out = old?.stops.find(s => (s.from && s.from < start) || (s.to && s.to > end));
   if (out) { showToast(`L'étape ${out.place} est en dehors de ces dates. Change-la d'abord.`, true); return; }
-  const taken = who.concat(carnet).map(x => norm(CARNETS[x].inOther)), others = $('trip-with').value.split(',').map(p => p.trim()).filter(p => p && !taken.includes(norm(p)));
+  const taken = who.concat(carnet).map(x => norm(CARNETS[x].inOther)), others = [...(flown?.aboard || []), ...$('trip-with').value.split(',').map(p => p.trim())].filter(p => p && !taken.includes(norm(p)));
   sheetSave('trip-modal', () => changeSheets(doc => {
     let t = doc.trips.find(x => x?.id === id);
     if (!t) {
       if (!isNew) rawSheet(doc, id);
-      t = { id, title, start, end, by: 'car', people: {}, stops: [] };
+      // Told meanwhile on another device: one sheet per trip and per logbook
+      if (flown && doc.trips.some(x => who.some(w => x?.people?.[w]) && x.keys?.some(k => flown.keys.includes(k)))) throw new StoreError('Ce voyage vient d\'être raconté ailleurs : recharge la page.', -1);
+      t = { id, title, start, end, ...(flown ? { keys: flown.keys } : { by: 'car' }), people: {}, stops: [] };
       doc.trips.push(t);
     }
-    Object.assign(t, { title, start, end, by: $('trip-by').value });
+    Object.assign(t, { title, start, end, ...(flown ? {} : { by: $('trip-by').value }) });
     // Each logbook names the others its own way ("Maman"): once the trip exists, the names typed here change only the open one.
     // In another logbook, only the travelers ticked or unticked come and go
     const was = t.people || {}, left = Object.keys(was).filter(x => !who.includes(x) && CARNETS[x]).map(x => norm(CARNETS[x].inOther));
     t.people = Object.fromEntries(who.map(x => {
-      if (x === carnet || !Array.isArray(was[x])) return [x, tripMates(x, who, others)];
+      const next = tripMates(x, who, others), before = Array.isArray(was[x]) ? was[x].filter(p => next.some(n => norm(n) === norm(p))) : [];
+      if (x === carnet || !Array.isArray(was[x])) return [x, [...before, ...next.filter(n => !before.some(p => norm(p) === norm(n)))]];
       const kept = was[x].filter(p => !left.includes(norm(p)));
       return [x, [...tripMates(x, who, []).filter(p => !kept.some(k => norm(k) === norm(p))), ...kept]];
     }));
-    if (from) t.from = from; else delete t.from;
+    if (!flown) { if (from) t.from = from; else delete t.from; }
     if (story) t.story = story; else delete t.story;
     doc.trips.sort((a, b) => String(a.start).localeCompare(String(b.start)));
   }, `Voyages : ${isNew ? 'ajout de' : 'modification de'} ${title}`), () => {
     if (!who.includes(carnet)) { renderJournal(); showToast('Voyage enregistré dans l\'autre carnet.'); return; }
-    openTripCard('v' + id);
+    if (flown) { openTrips.add(flown.key); renderJournal(); } else openTripCard('v' + id);
     showToast(isNew ? 'Voyage enregistré. Ajoute maintenant ses étapes.' : 'Voyage modifié.');
   });
 }
 async function deleteTripSheet() {
   const t = (sheets || []).find(x => x.id === editTrip);
   if (!t) return;
+  const n = Object.keys(t.people).filter(x => CARNETS[x]).length, gone = flownTrip ? 'Ce que tu as ajouté est retiré. Les vols sont toujours là.' : 'Voyage supprimé.';
+  const remove = () => sheetSave('trip-modal', () => changeSheets(doc => { rawSheet(doc, t.id); doc.trips = doc.trips.filter(x => x?.id !== t.id); }, `Voyages : suppression de ${t.title}`), () => { renderJournal(); showToast(gone); });
+  // A trip with flights goes back to its flights alone: its photos are tied to them, and stay
+  if (flownTrip) {
+    if (confirm(`Retirer ce qui a été ajouté à « ${t.title} » ?\n\nLe titre, le récit, les étapes et les commentaires partent${n > 1 ? ', dans tous les carnets' : ''}. Les vols et les photos restent.`)) remove();
+    return;
+  }
   // The album is read again: a photo may have been added on another device. It says nothing: the trip stays
   try { await loadAlbum(); } catch (e) { showToast(`L'album n'a pas pu être lu : le voyage reste. ${e.message || ''}`, true); return; }
   const photos = album.items.filter(x => x.trip.sheet === t.id), away = [...new Set(photos.map(x => x.carnet).filter(c => c !== carnet && CARNETS[c]))].map(c => CARNETS[c].label);
@@ -3125,10 +3178,7 @@ async function deleteTripSheet() {
     showToast(`Ce voyage a encore ${plural(photos.length, 'photo', 'photos')}. Retire-${photos.length > 1 ? 'les' : 'la'} d'abord avec « + Photos »${away.length ? `, dans le carnet où ${photos.length > 1 ? 'elles ont été ajoutées' : 'elle a été ajoutée'} (${away.join(', ')})` : ''}.`, true);
     return;
   }
-  const n = Object.keys(t.people).filter(x => CARNETS[x]).length;
-  if (!confirm(`Supprimer le voyage « ${t.title} » ?\n\nSes étapes et ses commentaires partent avec lui${n > 1 ? ', dans tous les carnets' : ''}.`)) return;
-  sheetSave('trip-modal', () => changeSheets(doc => { rawSheet(doc, t.id); doc.trips = doc.trips.filter(x => x?.id !== t.id); }, `Voyages : suppression de ${t.title}`),
-    () => { renderJournal(); showToast('Voyage supprimé.'); });
+  if (confirm(`Supprimer le voyage « ${t.title} » ?\n\nSes étapes et ses commentaires partent avec lui${n > 1 ? ', dans tous les carnets' : ''}.`)) remove();
 }
 
 function momentRow(m, k) {
@@ -3515,18 +3565,25 @@ function tripBodyHTML(t, conn) {
   if (t.sheet) t.sheet.stops.forEach((s, i) => { day = s.from || day; items.push({ at: `${day} ~`, k: i, html: stopHTML(s, t.sheet) }); });
   if (t.sheet) items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.k - b.k));
   return `${t.sheet ? `<div class="j-story">${t.sheet.story ? `<p>${esc(t.sheet.story)}</p>` : ''}${tripNoteHTML(t.sheet)}</div>` : ''}${tripMapsHTML(t)}
-    <ol class="j-flights">${items.map(x => x.html).join('')}</ol>${t.sheet ? `<div class="j-add"><button type="button" class="j-comment-open" data-stop-edit="${esc(t.sheet.id)}|">+ Étape</button>${isGround(t) ? `<button type="button" class="j-comment-open" data-trip-album="${esc(t.sheet.id)}">+ Photos</button>` : ''}</div>` : ''}
-    ${t.sheet ? `<div class="j-photos" data-trip-photos="${esc(t.sheet.id)}" hidden></div>` : ''}`;
+    <ol class="j-flights">${items.map(x => x.html).join('')}</ol>${tripAddHTML(t)}`;
+}
+// Under every trip, whatever its year: what can be added to it. A trip with flights gets its sheet the first time something is told.
+// A trip remembered without any date has nothing to tie a sheet or a photo to
+function tripAddHTML(t) {
+  if (!sheets || !(t.sheet || keysOf(t).length)) return '';
+  const key = esc(tripKey(t)), photos = !!albumTrip(t);
+  return `<div class="j-add">${t.sheet ? `<button type="button" class="j-comment-open" data-stop-edit="${esc(t.sheet.id)}|">+ Étape</button>` : `<button type="button" class="j-comment-open" data-trip-tell="${key}">+ Étapes et récit</button>`}${photos ? `<button type="button" class="j-comment-open" data-trip-album="${key}">+ Photos</button>` : ''}</div>
+    ${photos ? `<div class="j-photos" data-trip-photos="${key}" hidden></div>` : ''}`;
 }
 // The photos of the album for a trip, loaded when it opens. A click shows the photo in large
+let albumReading = null;   // many trips may open at once: one request
 async function fillTripPhotos(d) {
   const box = d.querySelector('[data-trip-photos]');
   if (!box || box.dataset.done) return;
   box.dataset.done = '1';
   try {
-    if (!albumLoaded) await loadAlbum();
-    const t = journalTrips().find(x => x.sheet?.id === box.dataset.tripPhotos);
-    const [start, end] = tripDates(t), items = tripItems({ start, end, keys: t.flights.filter(f => !f.memory).map(flightKeyOf), sheetId: t.sheet.id }).filter(x => x.kind === 'photo');
+    if (!albumLoaded) await (albumReading = albumReading || loadAlbum().finally(() => { albumReading = null; }));
+    const items = tripItems(oneTrip(box.dataset.tripPhotos)).filter(x => x.kind === 'photo');
     box.innerHTML = items.map(x => `<button type="button" data-photo="${esc(x.id)}" aria-label="Voir la photo en grand"></button>`).join('');
     box.hidden = !items.length;
     for (const x of items) {
@@ -3793,21 +3850,22 @@ function showOverPopup(cc) {
 }
 // The flights of the other logbooks, for the aircraft in common: the copy of this device first, then once the real file
 const otherLogs = new Map();   // id -> flights
-const otherLogsAsked = new Set();
+const otherLogsAsked = new Map();   // id -> the request
 function otherLogFlights(id) {
   if (!otherLogs.has(id)) {
     try { const d = JSON.parse(localStorage.getItem(CARNETS[id].cache) || 'null')?.doc; if (Array.isArray(d?.flights)) otherLogs.set(id, d.flights); } catch (e) {}
   }
   if (!otherLogsAsked.has(id)) {
-    otherLogsAsked.add(id);
-    queue(() => readDataFile(CARNETS[id].file)).then(({ doc }) => {
+    otherLogsAsked.set(id, queue(() => readDataFile(CARNETS[id].file)).then(({ doc }) => {
       const before = JSON.stringify(otherLogs.get(id) || []);
       otherLogs.set(id, Array.isArray(doc?.flights) ? doc.flights : []);
       if (id !== carnet && currentView() === 'fun' && JSON.stringify(otherLogs.get(id)) !== before) renderFun();
-    }).catch(() => otherLogsAsked.delete(id));   // offline: another try next time
+    }).catch(() => otherLogsAsked.delete(id)));   // offline: another try next time
   }
   return otherLogs.get(id) || [];
 }
+// The same, once the file has been read
+async function otherLogRead(id) { otherLogFlights(id); await otherLogsAsked.get(id); return otherLogs.get(id) || []; }
 // Aircraft that two travelers know, and that one of them took at least once without the other
 function sharedAircraft() {
   const day = f => `${f.date}|${f.from}|${f.to}`, regOf = f => String(f.registration || '').toUpperCase(), out = [];
@@ -5641,13 +5699,20 @@ function yearTrips(Y) {
     .map(t => ({ ...t, keys: t.flights.filter(f => !f.memory).map(flightKeyOf), sheetId: sheetOf(t)?.id }));
 }
 // The trips of a year made without a flight, once they have begun. They are in the album and in the printed book, not in the recap
-// With `only`, the id of a sheet: this trip alone, whatever its dates (the button « + Photos » of the trip)
-function groundTrips(Y, only) {
+function groundTrips(Y) {
   const ys = String(Y), today = todayISO();
-  return journalTrips().filter(t => isGround(t) && (only ? t.sheet.id === only : (t.start.startsWith(ys) || t.end.startsWith(ys)) && t.start <= today))
-    .sort((a, b) => a.start.localeCompare(b.start))
-    .map(t => ({ ground: true, title: t.sheet.title, start: t.start, end: t.end, flights: [], countries: t.countries, keys: [], sheetId: t.sheet.id, sheet: t.sheet }));
+  return journalTrips().filter(t => isGround(t) && (t.start.startsWith(ys) || t.end.startsWith(ys)) && t.start <= today)
+    .sort((a, b) => a.start.localeCompare(b.start)).map(albumTrip);
 }
+// A trip of the tab as the album knows it, whatever its year. Null without dates, or without a dated flight or a sheet to tie the photos to
+function albumTrip(t) {
+  const common = { title: t.sheet?.title || tripTitle(t), countries: t.countries, sheetId: t.sheet?.id };
+  if (isGround(t)) return { ...common, ground: true, start: t.start, end: t.end, flights: [], keys: [], sheet: t.sheet };
+  const days = tripDates(t) || (t.sheet && [t.sheet.start, t.sheet.end]), keys = t.flights.length ? keysOf(t) : t.sheet?.keys || [];
+  return days && keys.length ? { ...common, start: days[0], end: days[1], flights: t.flights, keys } : null;
+}
+// The trip of a button « + Photos », known by its key in the tab
+function oneTrip(key) { const t = journalTrips().find(x => tripKey(x) === key); return t ? albumTrip(t) : null; }
 // The items that belong to a trip of this logbook (added here, or sharing a flight with it). A trip without a flight is known by its sheet
 function tripItems(t) {
   return album.items.filter(x => (x.trip.sheet ? x.trip.sheet === t.sheetId : (x.carnet === carnet && x.trip.start === t.start && x.trip.end === t.end) || x.trip.keys.some(k => t.keys.includes(k))))
@@ -5724,8 +5789,8 @@ function albumYears() {
   return out;
 }
 const albumYear = () => albumYears().slice(-1)[0] ?? lastRecapYear();
-// `only`: the id of a trip without a flight, to open the album on its photos alone
-const albumTitle = (Y, only) => (only ? `📷 Photos · ${(sheets || []).find(t => t.id === only)?.title || ''}` : `📷 Photos et vidéos du récap ${Y}`);
+// `only`: the key of a trip in the tab, to open the album on its photos alone. Y is then the year it ends
+const albumTitle = (Y, only) => (only ? `📷 Photos · ${oneTrip(only)?.title || ''}` : `📷 Photos et vidéos du récap ${Y}`);
 async function openAlbum(Y = albumYear(), only = '') {
   showStatPopup(albumTitle(Y, only), '<p class="muted">Chargement de l\'album…</p>');
   $('stat-popup-modal').querySelector('.modal').classList.add('al-wide');
@@ -5737,7 +5802,8 @@ function renderAlbum(Y, only = '') {
   if (!body) return;
   $('stat-popup-title').textContent = albumTitle(Y, only);
   const thisYear = +todayISO().slice(0, 4), early = Y === thisYear && !recapYears().includes(Y);
-  const trips = only ? groundTrips(Y, only) : albumTrips(Y), booked = Y >= RECAP_FROM;   // no recap and no book before
+  const trips = only ? [oneTrip(only)].filter(Boolean) : albumTrips(Y), booked = Y >= RECAP_FROM;   // no recap and no book before
+  const still = t => t.ground || !booked;   // photos only: a video is for the recap
   const years = albumYears();
   const songs = songsOf();
   const role = r => album.items.find(x => x.role?.[carnet] === r && trips.some(t => tripItems(t).includes(x)));
@@ -5756,7 +5822,7 @@ function renderAlbum(Y, only = '') {
       const items = tripItems(t);
       return `<section class="al-trip">
         <div class="al-head"><div>${only ? '' : `<b>${esc(t.title || 'Voyage')}</b>`}<small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}${t.ground ? ` · ${TRIP_BY[t.sheet.by][1]}` : ''}</small></div>
-          <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="${t.ground ? 'image/*' : 'image/*,video/*'}" multiple hidden data-al-add="${ti}"></label></div>
+          <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="${still(t) ? 'image/*' : 'image/*,video/*'}" multiple hidden data-al-add="${ti}"></label></div>
         <div class="al-grid">${items.length ? items.map((x, k) => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
             <div class="al-thumb" data-al-thumb="${esc(x.id)}">${x.kind === 'video' ? '🎞' : '🖼'}</div>
             <figcaption>
@@ -5782,7 +5848,7 @@ function renderAlbum(Y, only = '') {
         try {
           const id = uid();
           let item;
-          if (t.ground && !file.type.startsWith('image/')) { showToast(`« ${file.name} » : un voyage sans vol ne prend que des photos.`, true); continue; }
+          if (still(t) && !file.type.startsWith('image/')) { showToast(`« ${file.name} » : un voyage ${t.ground ? 'sans vol' : `d'avant ${RECAP_FROM}`} ne prend que des photos.`, true); continue; }
           if (file.type.startsWith('video/')) {
             if (file.size > MEDIA_MAX_MB * 1048576) { showToast(`« ${file.name} » fait plus de ${MEDIA_MAX_MB} Mo : raccourcis la vidéo.`, true); continue; }
             const meta = await videoMeta(file);
@@ -5794,7 +5860,7 @@ function renderAlbum(Y, only = '') {
             const dataUrl = await resizeImage(file, 1600, 0.82);
             const size = await imgSize(dataUrl);
             const path = `photos/album/${id}.jpg`;
-            await queue(() => putFile(path, dataUrl.split(',')[1], `Photo du ${t.ground ? 'voyage' : 'récap'} : ${t.title}`));
+            await queue(() => putFile(path, dataUrl.split(',')[1], `Photo du ${still(t) ? 'voyage' : 'récap'} : ${t.title}`));
             mediaCache.set(path, dataUrl);
             item = { id, path, kind: 'photo', ...size };
           }
@@ -8008,7 +8074,7 @@ function upcomingTaken(id) {
     <p class="up-note">Le vol entre dans le carnet de chaque personne cochée, et il compte à partir de maintenant.</p>
     <div class="detail-actions"><button type="button" class="btn btn-primary" data-up-take="${esc(u.id)}">Ajouter</button></div>`);
 }
-const upWhoHTML = on => travelerIds().map(id => `<label><input type="checkbox" value="${esc(id)}"${on.includes(id) ? ' checked' : ''}> ${esc(CARNETS[id].label)}</label>`).join('');
+const upWhoHTML = (on, ids = travelerIds()) => ids.map(id => `<label><input type="checkbox" value="${esc(id)}"${on.includes(id) ? ' checked' : ''}> ${esc(CARNETS[id].label)}</label>`).join('');
 const upTicked = boxId => [...document.querySelectorAll(`#${boxId} input:checked`)].map(i => i.value).filter(id => CARNETS[id]);
 
 // The flight as it enters one logbook: planned times only, the real ones come later
@@ -9811,9 +9877,17 @@ $('journal').addEventListener('click', e => {
   const draw = e.target.closest('[data-plan-new]');
   if (draw) { makePlan(...draw.dataset.planNew.split('|')); return; }
   const pics = e.target.closest('[data-trip-album]');
-  if (pics) { const t = (sheets || []).find(x => x.id === pics.dataset.tripAlbum); if (t) openAlbum(+t.start.slice(0, 4), t.id); return; }
+  if (pics) { const t = oneTrip(pics.dataset.tripAlbum); if (t) openAlbum(+t.end.slice(0, 4), pics.dataset.tripAlbum); return; }
+  const tell = e.target.closest('[data-trip-tell]');
+  if (tell) { openFlownForm(tell.dataset.tripTell, tell); return; }
   const edit = e.target.closest('[data-stop-edit],[data-trip-edit]');
-  if (edit) { if (edit.dataset.tripEdit) openTripForm(edit.dataset.tripEdit); else openStopForm(...edit.dataset.stopEdit.split('|')); return; }
+  if (edit) {
+    const id = edit.dataset.tripEdit;
+    if (!id) openStopForm(...edit.dataset.stopEdit.split('|'));
+    else if ((sheets || []).find(x => x.id === id)?.keys.length) openFlownForm(edit.closest('.j-trip').dataset.trip, edit);
+    else openTripForm(id);
+    return;
+  }
   const note = e.target.closest('[data-note-do]');
   if (note) { tripNoteClick(note); return; }
   const item = e.target.closest('.j-flight');

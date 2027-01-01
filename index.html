@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <!-- Version du site : la changer ici ET dans version.txt a chaque mise a jour -->
-  <meta name="app-version" content="2027-01-01.2">
+  <meta name="app-version" content="2027-01-01.3">
   <title>Le Grand Cirque</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
@@ -1895,17 +1895,18 @@
         <div class="form-group"><label class="lbl" for="trip-start">Départ le</label><input type="date" id="trip-start" required></div>
         <div class="form-group"><label class="lbl" for="trip-end">Retour le</label><input type="date" id="trip-end" required></div>
       </div>
-      <div class="form-group"><label class="lbl" for="trip-by">Transport</label><select id="trip-by"><option value="car">🚗 Voiture</option><option value="train">🚆 Train</option><option value="bus">🚌 Bus</option><option value="boat">⛴️ Bateau</option></select></div>
-      <div class="form-group">
+      <div class="form-group" id="trip-by-wrap"><label class="lbl" for="trip-by">Transport</label><select id="trip-by"><option value="car">🚗 Voiture</option><option value="train">🚆 Train</option><option value="bus">🚌 Bus</option><option value="boat">⛴️ Bateau</option></select></div>
+      <div class="form-group" id="trip-from-wrap">
         <label class="lbl" for="trip-from">Ville de départ (facultatif)</label>
         <div class="place-row"><input type="text" id="trip-from" placeholder="ex. Oslo" maxlength="60" autocomplete="off" oninput="document.getElementById('trip-from-list').innerHTML='';placeHint('trip-from')" onkeydown="if(event.key==='Enter'){event.preventDefault();searchPlace('trip-from')}"><button type="button" class="btn btn-secondary" onclick="searchPlace('trip-from')">Chercher</button></div>
         <div class="form-hint" id="trip-from-hint" aria-live="polite"></div>
         <div class="place-list" id="trip-from-list"></div>
       </div>
-      <div class="also-other" id="trip-who-wrap"><span><span>Qui part ?</span><span class="also-other-list" id="trip-who"></span></span></div>
+      <div class="also-other" id="trip-who-wrap"><span><span id="trip-who-lbl">Qui part ?</span><span class="also-other-list" id="trip-who"></span></span></div>
+      <p class="form-hint" id="trip-away" style="margin-bottom:14px" hidden></p>
       <div class="form-group"><label class="lbl" for="trip-with">Avec aussi (facultatif)</label><input type="text" id="trip-with" placeholder="ex. des amis" maxlength="120"><div class="form-hint" id="trip-with-hint"></div></div>
       <div class="form-group"><label class="lbl" for="trip-story">Récit (facultatif)</label><textarea id="trip-story" placeholder="Le voyage en quelques phrases…"></textarea></div>
-      <div class="form-hint">Recherche de villes : <a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener">Open-Meteo</a>, données <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>.</div>
+      <div class="form-hint" id="trip-geo">Recherche de villes : <a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener">Open-Meteo</a>, données <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>.</div>
       <div class="form-actions">
         <button type="button" class="btn btn-danger" id="trip-delete" onclick="deleteTripSheet()">Supprimer</button>
         <button type="button" class="btn btn-ghost" onclick="closeModal('trip-modal')">Annuler</button>
