@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 01/01/2027 (version du site 2027-01-01.1).
+Dernière mise à jour : 01/01/2027 (version du site 2027-01-01.2).
 
 ---
 
@@ -273,7 +273,7 @@ Code du site : `addSearch()`, `watchSearch()`, `searchHTML()`.
 
 `{ items: [...], music: { liv, arnaud }, ranks: { "2026": { liv, arnaud } } }`
 
-- un élément : `{ id, path, kind (photo ou video), type, w, h, dur, carnet, added, order, trip: { start, end, keys }, pick: { liv, arnaud }, role: { liv, arnaud } }` ;
+- un élément : `{ id, path, kind (photo ou video), type, w, h, dur, carnet, added, order, trip: { start, end, keys }, pick: { liv, arnaud }, big, role: { liv, arnaud } }` ;
 - `trip.keys` : les vols du voyage (`date|de|à`) ; une photo apparaît dans l'autre carnet quand il a un de ces vols ;
 - `trip.sheet` : pour un voyage sans vol, l'`id` de sa fiche dans `voyages.json` (`keys` est alors vide). La photo va dans le livre
   (si elle est cochée) et dans l'onglet « Voyages » de tous ses voyageurs, jamais dans le récap ni la vidéo. Une fiche qui a encore
@@ -281,6 +281,7 @@ Code du site : `addSearch()`, `watchSearch()`, `searchHTML()`.
   On ajoute ces photos dans l'album de l'année, ou avec « + Photos » dans le voyage : l'album s'ouvre alors sur ce seul voyage, même avant 2026
   (`openAlbum(année, id)`). Avant 2026 (`RECAP_FROM`), il n'y a ni récap ni livre : ces photos sont seulement dans l'onglet « Voyages » ;
 - `pick` : `false` si l'élément est retiré du récap de ce carnet ; `role` : `intro` ou `outro` (fond de l'écran d'ouverture ou de fin) ;
+- `big` : `true` si la photo est « En grand dans le livre » : seule sur sa page, ou la plus grande. Un seul choix pour les livres de tous les voyageurs ;
 - `music` : les chansons de chaque carnet, dans l'ordre où elles passent, `[{ path, name, type, dur }]` (`dur` en secondes). Avant le 31/12/2026, une seule chanson, sans liste : le site lit les deux formes et écrit la liste au premier changement. Après la dernière, la musique reprend à la première. Code : `songsOf()`, `changeSongs()`, `recapSong()` ; `ranks` : le rang de fin d'année gardé pour chaque récap ;
 - `removed` : identifiants d'éléments retirés, gardés pour que deux appareils ne remettent pas une photo supprimée ;
 - `order` : la place de l'élément dans son voyage. Les déplacements (◀ ▶) sont regroupés en un seul commit, 5 secondes après le dernier (`ALBUM_ORDER_WAIT`), ou tout de suite quand on ferme ou rouvre l'album, avant une sauvegarde ZIP, et quand on quitte la page. Code : `albumOrderChanged()`, `flushAlbumOrder()`.
@@ -436,7 +437,7 @@ Le test vérifie que les deux numéros de version sont identiques, que le code s
 lit sans erreur, et que les données respectent leur format (ci-dessous), puis ouvre les deux carnets dans un Chrome caché avec une copie
 des données (les vraies ne sont jamais modifiées) : tous les onglets, le rang,
 l'album, le récap entier, le mode film, la fabrication d'une courte vidéo et
-de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, cartes en face des vols, doubles pages qui commencent à gauche, avec plus ou moins de photos). Il saisit aussi un vol à venir, vérifie qu'aucun chiffre ne change, puis le confirme. Il vérifie alors que la recherche FlightAware est notée, sans rien demander à FlightAware. Il échoue à la moindre erreur JavaScript.
+de trois pages du livre avec sa couverture (aux tailles de CEWE), et l'ordre des pages du livre (titre, profil, nombre de pages, voyages entiers, photo d'ouverture en face des vols, doubles pages qui commencent à gauche, photos toutes présentes, entières et sans se toucher, avec plus ou moins de photos). Il saisit aussi un vol à venir, vérifie qu'aucun chiffre ne change, puis le confirme. Il vérifie alors que la recherche FlightAware est notée, sans rien demander à FlightAware. Il échoue à la moindre erreur JavaScript.
 
 ```bash
 node tests/verifier.mjs
@@ -607,7 +608,7 @@ forcément de compte FlightAware.
   couleurs sont les variables `--bk-…` de `.bk-page`, dans `index.html`. CEWE imprime la page 1 seule à droite, en
   face de l'intérieur de la couverture (jamais imprimé), et la dernière page seule à gauche : ce sont le titre et le
   profil de l'année. Les pages 2-3, 4-5… se font face. L'ordre est récap, voyage, récap, voyage… (`bookOrder()`) :
-  un voyage n'est jamais coupé, il s'ouvre toujours à gauche sur sa carte et ses vols, en face de sa première photo.
+  un voyage n'est jamais coupé, il s'ouvre toujours à gauche (voir le 01/01/2027 pour ses pages).
   À la fin, le tableau des vols de l'année, puis les succès avec l'année prochaine à côté : ces deux doubles pages
   commencent aussi toujours à gauche. S'il manque une page, c'est une page de notes. La page des succès montre ceux de l'année, les cases cochées et
   les compteurs (`bookAchievements()`) ; un succès mystère n'y montre que son nom.
@@ -623,7 +624,7 @@ forcément de compte FlightAware.
   donnent les souvenirs : un voyage sans vol n'entre ni dans le rang, ni dans les succès, ni dans le récap.
   Pour revenir en arrière, annuler le commit du site et laisser `voyages.json` en place : il contient les commentaires.
 - 30/12/2026 : le livre prend deux choses aux voyages racontés, et rien d'autre (ni commentaire, ni liste d'activités).
-  Chaque voyage qui a une fiche a sa carte en grand, en face de ses vols, avant ses photos. À partir de trois lieux
+  Chaque voyage qui a une fiche a sa carte en grand, après ses vols, avant ses photos. À partir de trois lieux
   (`WAY_PLACES`), c'est la carte principale seule. Pour un ou deux lieux, il y a aussi le plan de la ville ou de ses
   alentours, comme dans l'onglet « Voyages » : deux cartes au plus sur la page.
   Un voyage sans vol a ses pages, à sa date, sous le titre « Il n'y a pas que l'avion » : sa route, la carte des alentours s'il y en
@@ -636,5 +637,13 @@ forcément de compte FlightAware.
   4 secondes (`RECAP_MAPS_S`) montre ses deux cartes, « Les vols » (trajet réel) et « Sur place » (la première carte du voyage dans le
   livre) : `tripMapsSlide()`, `drawRecapWays()`. L'une sous l'autre sur un téléphone et dans la vidéo, côte à côte sur un grand écran.
   Sans fiche, il n'y a que la carte des vols. `coasts.js` est donc chargé aussi à l'ouverture du récap. Un voyage sans vol n'y est toujours pas.
+- 01/01/2027 : les photos du livre en plus grand. Un voyage s'ouvre sur sa première photo, jusqu'au bord de la page, avec son titre en blanc
+  (`bookOpener()`), en face de la carte et de la liste de ses vols ; sa carte sur place vient ensuite, puis ses autres photos. Un voyage sans
+  vol suit le même ordre, avec son trajet à la place des vols ; sans photo, il garde sa page de titre avec la carte.
+  Une page a une photo jusqu'au bord, deux photos décalées sur un aplat bleu pâle, ou une grande et deux petites (`bookPhotoPage()`), toujours
+  entières et dans l'ordre de l'album. `bookFit()` choisit la répartition la moins coûteuse, autour de 2,25 photos par page (`PH.perPage`), et
+  `bookOrder()` ajoute des pages de photos quand il en faut. Pas de photo sur deux pages : l'album garde les photos en 1600 pixels
+  au plus, trop peu pour 41 cm. Dans l'album, la case « En grand dans le livre » (`big`) donne à une photo la plus grande place de sa page, ou une
+  page à elle quand elle resterait petite (souvent une photo en largeur). Avec l'album du 01/01/2027, les livres de 2026 font 66 pages (Arnaud) et 70 (Liv).
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

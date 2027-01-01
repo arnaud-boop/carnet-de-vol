@@ -144,7 +144,14 @@ try {
           out.push(v + ':' + (el ? el.innerText.trim().length : -1));
         }
         openRankPanel(); await wait(400); closeModal('stat-popup-modal');
-        await openAlbum(); await wait(500); out.push('album:' + document.querySelectorAll('#stat-popup-body .al-trip').length); closeModal('stat-popup-modal');
+        await openAlbum(); await wait(500); out.push('album:' + document.querySelectorAll('#stat-popup-body .al-trip').length);
+        // « En grand dans le livre »: kept in the album, then taken off again
+        const large = document.querySelector('[data-al-big]');
+        if (large) {
+          const saved = async on => { large.checked = on; await large.onchange(); return (await readDataFile('album.json')).doc.items.find(x => x.id === large.dataset.alBig)?.big === (on || undefined); }, was = large.checked;
+          out.push('photo en grand:' + (await saved(!was) && await saved(was) ? 1 : 0));
+        }
+        closeModal('stat-popup-modal');
         // Two short songs (one note each, 3 and 4 s) added together in the album: they follow each other in the recap and in its video
         const until = async t => { for (let k = 0; k < 100; k++) { if (t()) return true; await wait(100); } return false; };
         const note = (hz, sec) => {
@@ -207,22 +214,34 @@ try {
         // The book maker: its first 3 pages and its cover must give two PDFs, at CEWE's sizes (in mm)
         await openRecap(); await wait(300);
         const book = await recapMakeBook({ limit: 3, silent: true });
-        // (the map on the spot faces the flights; a trip without a flight has its way, the map on the spot when there is one, then its photos)
+        // (a trip opens on a large photo facing its flights, then come its map on the spot and its photos; the same for a trip without a flight, or its way alone when it has no photo)
         // The order of the book: the title first, the traveller of the year last, CEWE's count, each trip whole, from a left page;
         // the flights, then the achievements with next year beside them, from a left page too. Checked with fewer and fewer photos
         // The copy of the data has no photo files: an empty picture stands for each one
-        const realURL = mediaURL; mediaURL = async () => 'data:,';
+        const realURL = mediaURL; mediaURL = async x => 'data:,' + [x.id, x.w, x.h, x.big ? 1 : 0].join('_');
         const is = (h, c) => h.includes('bk-page ' + c), RY = await recapFor(lastRecapYear()); let P;
         const order = P => {
           const at = c => P.map((h, i) => i).filter(i => is(P[i], c)), row = l => l.every((i, k) => !k || i === l[k - 1] + 1);
           const logs = at('bk-logpage'), news = [...at('bk-achpage'), ...at('bk-nextpage')];
           return P.length >= BOOK.minPages && (P.length - BOOK.minPages) % BOOK.step === 0 && is(P[0], 'bk-title') && is(P[P.length - 1], 'bk-closing')
-            && at('bk-opener').every(i => i % 2 === 1 && (is(P[i], 'bk-opener bk-ground') || is(P[i + 1], 'bk-photos') || is(P[i + 1], 'bk-waypage')))
-            && at('bk-photos').every(i => ['bk-photos', 'bk-opener', 'bk-waypage'].some(c => is(P[i - 1], c))) && at('bk-waypage').every(i => is(P[i - 1], 'bk-opener'))
+            && at('bk-opener').every(i => i % 2 === 1 && (is(P[i], 'bk-opener bk-ground') || is(P[i], 'bk-opener bk-photo-open bk-ground') || is(P[i], 'bk-opener bk-photo-open') && is(P[i + 1], 'bk-tripflights')))
+            && at('bk-tripflights').every(i => is(P[i - 1], 'bk-opener'))
+            && at('bk-photos').every(i => ['bk-photos', 'bk-opener', 'bk-tripflights', 'bk-waypage'].some(c => is(P[i - 1], c))) && at('bk-waypage').every(i => ['bk-opener', 'bk-tripflights', 'bk-waypage'].some(c => is(P[i - 1], c)))
             && row(logs) && (logs.length === 1 || (logs.length % 2 === 0 && logs[0] % 2 === 1)) && at('bk-achpage').length > 0 && row(news) && news[0] % 2 === 1;
         };
-        let good = true;
-        for (let k = 6; k >= 0; k--) { P = await bookPages({ ...RY, chapters: RY.chapters.map((c, i) => ({ ...c, items: c.items.slice(0, Math.max(0, c.items.length - k * (i % 3 + 1))) })) }); good = good && order(P); }
+        // Every photo once (those of the trips without a flight too), whole, inside its page, away from the others; one marked « En grand » is alone or the largest; the first one opens the trip
+        const placed = (P, chapters) => {
+          const pages = P.map(h => [...h.matchAll(/<img src="data:,([^_"]+)_([0-9]+)_([0-9]+)_([01])" alt="" style="left:([-0-9.]+)px;top:([-0-9.]+)px;width:([0-9.]+)px;height:([0-9.]+)px">/g)].map(m => ({ id: m[1], r: m[2] / m[3], big: +m[4], x: +m[5], y: +m[6], w: +m[7], h: +m[8] })));
+          const want = [...chapters.map(c => c.items), ...ground].map(l => l.filter(x => x.kind === 'photo')), seen = pages.flat().map(p => p.id), firsts = P.flatMap((h, i) => (h.includes('bk-photo-open') ? [pages[i][0].id] : []));
+          return want.flat().every(x => seen.filter(id => id === x.id).length === 1) && want.filter(l => l.length).every(l => firsts.includes(l[0].id))
+            && pages.every(l => l.every(p => Math.abs(p.w - p.r * p.h) < 0.6 && p.x > -1 && p.y > -1 && p.x + p.w < 625 && p.y + p.h < 625
+              && l.every(o => o === p || ((o.x > p.x + p.w - 1 || p.x > o.x + o.w - 1 || o.y > p.y + p.h - 1 || p.y > o.y + o.h - 1) && (!p.big || p.w * p.h > o.w * o.h)))));
+        };
+        const ground = (RY.ways?.ground || []).map(g => tripItems({ sheetId: g.id, start: g.start, end: g.end, keys: [] }).filter(isPicked)); let good = true;
+        for (let k = 6; k >= 0; k--) {
+          const chapters = RY.chapters.map((c, i) => ({ ...c, items: c.items.slice(0, Math.max(0, c.items.length - k * (i % 3 + 1))).map((x, j) => (k % 2 && (i + j) % 4 === 1 ? { ...x, big: true } : x)) }));
+          P = await bookPages({ ...RY, chapters }); good = good && order(P) && placed(P, chapters);
+        }
         mediaURL = realURL; const nPages = (await bookPages(RY)).length;   // the width of the spine depends on it
         out.push('pages du livre:' + (good ? P.length : 0));
         closeRecap();
@@ -353,9 +372,9 @@ try {
           const sixMore = Array.from({ length: 6 }, (_, i) => ({ ...photo, id: 'essai' + i, h: i % 2 ? 3 : 6, pick: { [carnet]: i < 5 } })); album.items.push(...sixMore);
           const pages = await bookPages({ ...RY, ways: { maps: [], ground: ways.ground } }), at = pages.findIndex(h => h.includes('bk-ground') && h.includes('Essai')); mediaURL = realMedia;
           check(fineCoasts?.length > 1000 && fineCoasts.every(r => r.length > 3 && r.every(([x, y]) => Math.abs(x) <= 180.01 && Math.abs(y) <= 90)), 'les côtes fines du livre (coasts.js) ne sont pas lues');
-          check(at > 0 && at % 2 === 1 && pages[at + (pages[at + 1].includes('bk-waypage') ? 2 : 1)].includes('bk-photos') && !pages.join('').includes('<b>automatique</b>'), 'le voyage sans vol manque dans le livre');
-          check(pages.filter(h => h.includes('bk-page bk-photos') && h.includes('Essai')).join('').split('<img').length - 1 === 6, 'le livre ne prend pas toutes les photos cochées d\\'un voyage sans vol, ou en prend une décochée');
-          const paper = document.createElement('div'); paper.className = 'bk-stage'; paper.innerHTML = pages[at]; document.body.append(paper); bookPrep(paper.firstElementChild);
+          check(at > 0 && at % 2 === 1 && pages[at].includes('bk-photo-open') && pages[at + 1].includes('bk-waypage') && pages[at + (pages[at + 2].includes('bk-waypage') ? 3 : 2)].includes('bk-photos') && !pages.join('').includes('<b>automatique</b>'), 'le voyage sans vol manque dans le livre');
+          check(pages.filter(h => (h.includes('bk-page bk-photos') || h.includes('bk-photo-open')) && h.includes('Essai')).join('').split('<img').length - 1 === 6, 'le livre ne prend pas toutes les photos cochées d\\'un voyage sans vol, ou en prend une décochée');
+          const paper = document.createElement('div'); paper.className = 'bk-stage'; paper.innerHTML = pages[at + 1]; document.body.append(paper); bookPrep(paper.firstElementChild);
           check([...paper.querySelectorAll('.bk-way .name')].some(n => n.style.paintOrder.startsWith('stroke')), 'les noms de la carte seraient cachés par leur contour dans le PDF');
           check([...paper.querySelectorAll('.bk-way .num-t')].every(n => n.style.fontSize === '12px'), 'les numéros de la carte sortiraient de leur boîte dans le PDF'); paper.remove();
           album.items = album.items.filter(x => x !== photo && !sixMore.includes(x));
@@ -366,7 +385,7 @@ try {
           const give = async (...files) => { const d = new DataTransfer(); files.forEach(x => d.items.add(x)); const i = boxed.querySelector('[data-al-add]'); i.files = d.files; await i.onchange(); };
           await give(new File([pic], 'un.jpg', { type: 'image/jpeg' }), new File(['x'], 'film.mp4', { type: 'video/mp4' }), new File([pic], 'deux.jpg', { type: 'image/jpeg' }));
           const mine = () => album.items.filter(x => x.trip.sheet === id); check(mine().length === 2 && mine().every(x => x.kind === 'photo' && !x.trip.keys.length) && JSON.parse(await file(ALBUM_FILE)).items.length === album.items.length, 'les photos ne sont pas enregistrées');
-          check(!boxed.querySelector('[data-al-pick],[data-al-role]') && !/livre|récap|vidéo/i.test(boxed.textContent), 'une photo d\\'avant 2026 parle du livre ou du récap');
+          check(!boxed.querySelector('[data-al-pick],[data-al-big],[data-al-role]') && !/livre|récap|vidéo/i.test(boxed.textContent), 'une photo d\\'avant 2026 parle du livre ou du récap');
           await until(() => strip() === 2); check(strip() === 2, 'les photos ne sont pas dans le voyage : ' + strip());
           closeModal('stat-popup-modal'); openTripForm(id); await deleteTripSheet(); check(trip(), 'un voyage est supprimé avec ses photos'); closeModal('trip-modal');
           card().querySelector('[data-trip-album]').click(); await until(() => boxed.querySelector('[data-al-del]'));

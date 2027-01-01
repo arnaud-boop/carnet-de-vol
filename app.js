@@ -5571,7 +5571,7 @@ function pgcConfetti(canvas, colors) {
 }
 
 // ─── Album: photos and short videos for the recaps, shared by the two logbooks ───
-// album.json in the data repository: { items: [{ id, path, kind, w, h, dur, carnet, trip: { start, end, keys }, pick, role }] }
+// album.json in the data repository: { items: [{ id, path, kind, w, h, dur, carnet, trip: { start, end, keys }, pick, big, role }] }
 // An item belongs to a trip of the logbook that added it; it shows in the other logbook too when that one has one of the
 // trip's flights (same day, same airports): photos of a trip taken together go into both recaps.
 const ALBUM_FILE = 'album.json';
@@ -5744,7 +5744,7 @@ function renderAlbum(Y, only = '') {
   body.innerHTML = `<div class="al">
     ${only ? '' : `${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
     ${early ? `<p class="al-early">🎁 Le récap ${Y} apparaîtra le 1er décembre. D'ici là, ajoute les photos de chaque voyage à ton retour : elles t'y attendront.</p>` : ''}
-    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. ${otherCarnets().length ? 'Celles d\'un voyage fait ensemble vont aussi dans le récap des autres voyageurs du voyage.' : ''}${trips.some(t => t.ground) ? ' Celles d\'un voyage sans vol vont dans le livre et dans l\'onglet Voyages.' : ''} Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.</p>
+    <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. ${otherCarnets().length ? 'Celles d\'un voyage fait ensemble vont aussi dans le récap des autres voyageurs du voyage.' : ''}${trips.some(t => t.ground) ? ' Celles d\'un voyage sans vol vont dans le livre et dans l\'onglet Voyages.' : ''} Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.${booked ? ' Dans le livre imprimé, la première photo d\'un voyage ouvre ce voyage, et une photo « En grand » a la plus grande place de sa page'+(otherCarnets().length ? ', dans les livres de tous les voyageurs' : '')+'.' : ''}</p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
     <div class="al-music"><span>🎵 Musique du récap${songs.length ? '' : ' : <b>aucune</b>'}</span>
       <label class="btn btn-ghost btn-sm al-add">＋ Ajouter des chansons<input type="file" accept="audio/*" multiple hidden data-al-song-add></label>
@@ -5760,7 +5760,7 @@ function renderAlbum(Y, only = '') {
         <div class="al-grid">${items.length ? items.map((x, k) => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
             <div class="al-thumb" data-al-thumb="${esc(x.id)}">${x.kind === 'video' ? '🎞' : '🖼'}</div>
             <figcaption>
-              ${booked ? `<label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le ${t.ground ? 'livre' : 'récap'}</label>` : ''}
+              ${booked ? `<label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le ${t.ground ? 'livre' : 'récap'}</label>${x.kind === 'photo' ? `<label><input type="checkbox" data-al-big="${esc(x.id)}" ${x.big ? 'checked' : ''}> En grand dans le livre</label>` : ''}` : ''}
               <span class="al-roles-btn"><button type="button" data-al-move="-1" data-id="${esc(x.id)}" title="Plus tôt"${k ? '' : ' disabled'}>◀</button><button type="button" data-al-move="1" data-id="${esc(x.id)}" title="Plus tard"${k < items.length - 1 ? '' : ' disabled'}>▶</button>${x.kind === 'photo' && !booked ? '' : x.kind === 'photo' ? `<button type="button" class="${x.role?.[carnet] === 'intro' ? 'on' : ''}" data-al-role="intro" data-id="${esc(x.id)}" title="Fond de l'écran d'ouverture">🎬</button><button type="button" class="${x.role?.[carnet] === 'outro' ? 'on' : ''}" data-al-role="outro" data-id="${esc(x.id)}" title="Fond de l'écran de fin">🏁</button>` : `<small>${x.dur ? `${Math.round(x.dur)} s` : 'vidéo'}</small>`}${x.carnet === carnet ? `<button type="button" data-al-del="${esc(x.id)}" title="Retirer de l'album">🗑</button>` : ''}</span>
             </figcaption></figure>`).join('') : '<p class="muted al-empty">Pas encore de photo.</p>'}</div>
       </section>`;
@@ -5878,6 +5878,13 @@ function renderAlbum(Y, only = '') {
       cb.closest('.al-item').classList.toggle('off', !cb.checked);
       if (!early && !only) showSongTime(Y);
       try { await saveAlbum('Album : sélection du récap'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
+    };
+  });
+  body.querySelectorAll('[data-al-big]').forEach(cb => {
+    cb.onchange = async () => {
+      const x = album.items.find(i => i.id === cb.dataset.alBig);
+      if (cb.checked) x.big = true; else delete x.big;   // the same in the books of all the travelers
+      try { await saveAlbum('Album : photos en grand dans le livre'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
     };
   });
   body.querySelectorAll('[data-al-role]').forEach(b => {
@@ -6983,49 +6990,50 @@ async function bookPages(R) {
     <div class="bk-kicker">Carnet de vol ${R.Y}${nLog > 1 ? ` · ${k + 1}/${nLog}` : ''}</div>
     <table class="bk-log"><thead><tr><th>Date</th><th>Trajet</th><th>Vol</th><th>Avion</th><th>Durée</th></tr></thead><tbody>${rows.slice(k * perLog, (k + 1) * perLog).join('')}</tbody></table>`));
 
-  // ── A chapter per trip with photos: its page of the logbook (map and flights), then its photos ──
+  // ── A chapter per trip with photos: its opening photo, its flights, its map on the spot, then its other photos ──
   const chapters = [], ways = R.ways || { maps: [], ground: [] };
   if ([...ways.maps, ...ways.ground].some(x => x.maps.some(m => !m.plan))) await loadCoasts();
   const wayHTML = (m, h, title = '') => `<div class="j-map bk-way">${wayMapSVG(m, 518, h, m.title)}</div>${title || m.osm ? `<div class="bk-way-foot"><b>${esc(title)}</b>${m.osm ? `<small>${m.osm} : © OpenStreetMap</small>` : ''}</div>` : ''}`;
   // One map takes the page; two share it, each with its name
   const wayPage = (maps, title, kicker = 'Sur place') => page('bk-waypage', `<div class="bk-kicker">${esc(kicker)}</div>${maps.map(m => wayHTML(m, maps.length > 1 ? 216 : 440, maps.length > 1 ? m.title : '')).join('')}`, esc(title));
-  // The photos of each page: two landscape ones one above the other, two upright ones side by side, otherwise one; never cropped
-  const shotsOf = async list => {
-    const photos = list.filter(x => x.kind === 'photo'), urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null))), shots = [];
-    const items = photos.map((x, i) => ({ url: urls[i], wide: (x.w || 4) >= (x.h || 3) })).filter(x => x.url);
-    for (let i = 0; i < items.length; i++) { const a = items[i], b = items[i + 1]; if (b && a.wide === b.wide) { shots.push([a, b]); i++; } else shots.push([a]); }
-    return shots;
+  const photosOf = async list => {
+    const photos = list.filter(x => x.kind === 'photo'), urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
+    return photos.map((x, i) => ({ url: urls[i], r: (x.w || 4) / (x.h || 3), big: !!x.big })).filter(x => x.url);
   };
-  const drawOf = title => g => g[0].way || page(`bk-photos ${g.length > 1 ? (g[0].wide ? 'bk-two-rows' : 'bk-two-cols') : 'bk-one'}`, g.map(x => `<div class="bk-ph"><img src="${x.url}" alt=""></div>`).join(''), esc(title));
+  const addTrip = (c, photos, kicker, line, facing, cls = '') => {
+    const [first, ...others] = photos, fit = bookFit(others, facing.length === 2);   // the first photo opens the trip
+    chapters.push({ title: c.title, start: c.start, opener: bookOpener(first, c.title, kicker, line, cls), facing, n: fit.n, max: fit.max, photoPages: n => fit.pages(n).map((g, k) => bookPhotoPage(g, (k + facing.length) % 2 === 1, c.title)) });
+  };
   for (const c of R.chapters) {
-    const shots = await shotsOf(c.items);
-    if (!shots.length) continue;
+    const photos = await photosOf(c.items);
+    if (!photos.length) continue;
     const trip = R.trips.find(t => t.start === c.start), fl = R.flights.filter(f => f.date >= c.start && f.date <= c.end);
-    const shown = fl.length > 8 ? fl.slice(0, 7) : fl;
-    const opener = page('bk-opener', `
-      <div class="bk-kicker">${c.end !== c.start ? `${esc(formatDate(c.start))} → ${esc(formatDate(c.end))}` : esc(formatDate(c.start))}</div>
-      <h2 class="bk-h${c.title.length > 18 ? '' : ' bk-hbig'}">${esc(c.title)}</h2>
-      <p class="bk-p">${flags(c.countries)}${trip ? ` · ${plural(trip.n, 'vol', 'vols')}${trip.km ? ` · ${fmtInt(trip.km)} km` : ''}` : ''}</p>
-      ${fl.length ? `<div class="bk-map bk-tripmap" style="--h:${shown.length > 6 ? 130 : shown.length > 4 ? 180 : 230}px">${recapMapSVG({ flights: fl, countries: [] }, 0, 0.44)}</div>
+    const shown = fl.length > 8 ? fl.slice(0, 7) : fl, more = fl.length - shown.length, mapH = Math.min(340, 470 - 26 * shown.length - (more ? 34 : 0));
+    const way = ways.maps.find(m => m.start === c.start && m.end === c.end), facing = [];
+    if (fl.length) facing.push(page('bk-tripflights', `
+      <div class="bk-kicker">Les vols</div>
+      <div class="bk-map bk-tripmap" style="--h:${mapH}px">${recapMapSVG({ flights: fl, countries: [] }, 0, mapH / 518)}</div>
       <table class="bk-log"><tbody>${shown.map(f => `<tr><td>${dm(f.date)}</td><td><b>${esc(f.from)} → ${esc(f.to)}</b></td><td>${flightName(f)}</td><td>${dur(f)}</td></tr>`).join('')}</tbody></table>
-      ${fl.length > shown.length ? `<p class="bk-p">et ${fl.length - shown.length} autres vols</p>` : ''}` : ''}`);
-    // Its map on the spot, in large, faces the flights and comes before the photos
-    const way = ways.maps.find(m => m.start === c.start && m.end === c.end);
-    if (way) shots.unshift([{ way: wayPage(way.maps, c.title) }]);
-    chapters.push({ title: c.title, start: c.start, opener, shots, draw: drawOf(c.title) });
+      ${more ? `<p class="bk-p">et ${plural(more, 'autre vol', 'autres vols')}</p>` : ''}`, esc(c.title)));
+    if (way) facing.push(wayPage(way.maps, c.title));
+    addTrip(c, photos, c.end !== c.start ? [formatDate(c.start), `→ ${formatDate(c.end)}`] : [formatDate(c.start)],
+      `${flags(c.countries)}${trip ? ` · ${plural(trip.n, 'vol', 'vols')}${trip.km ? ` · ${fmtInt(trip.km)} km` : ''}` : ''}`, facing);
   }
-  // ── A trip without a flight, at its place in the year: its way, the map on the spot, then its photos. No figure counts it ──
+  // ── A trip without a flight, at its place in the year: the same, with its way for the flights. No figure counts it ──
   for (const g of ways.ground) {
-    const shots = await shotsOf(tripItems({ sheetId: g.id, start: g.start, end: g.end, keys: [] }).filter(isPicked));
-    if (!g.maps.length && !shots.length) continue;
-    const [first, ...near] = g.maps, days = daysBetween(g.start, g.end) + 1;
-    if (near.length) shots.unshift([{ way: wayPage(near, g.title, near.length > 1 ? 'Sur place' : near[0].title) }]);
-    chapters.push({ title: g.title, start: g.start, shots, draw: drawOf(g.title),
+    const photos = await photosOf(tripItems({ sheetId: g.id, start: g.start, end: g.end, keys: [] }).filter(isPicked));
+    if (!g.maps.length && !photos.length) continue;
+    const [first, ...near] = g.maps, days = daysBetween(g.start, g.end) + 1, kicker = "Il n'y a pas que l'avion";
+    const line = `${g.countries.length ? `${flags(g.countries)} · ` : ''}${days > 1 ? `${esc(formatDate(g.start))} → ${esc(formatDate(g.end))}` : esc(formatDate(g.start))}<span class="bk-sep"> · </span>${plural(days, 'jour', 'jours')} ${TRIP_BY[g.by][1]}`;
+    const around = near.length ? [wayPage(near, g.title, near.length > 1 ? 'Sur place' : near[0].title)] : [];
+    if (photos.length) { addTrip(g, photos, [kicker], line, [...(first ? [wayPage([first], g.title, 'Le trajet')] : []), ...around], ' bk-ground'); continue; }
+    // No photo: its way is on its first page
+    chapters.push({ title: g.title, start: g.start, facing: around, n: 0, max: 0, photoPages: () => [],
       opener: page('bk-opener bk-ground', `
-        <div class="bk-kicker">Il n'y a pas que l'avion</div>
+        <div class="bk-kicker">${kicker}</div>
         <h2 class="bk-h">${esc(g.title)}</h2>
-        <p class="bk-p">${g.countries.length ? `${flags(g.countries)} · ` : ''}${days > 1 ? `${esc(formatDate(g.start))} → ${esc(formatDate(g.end))}` : esc(formatDate(g.start))} · ${plural(days, 'jour', 'jours')} ${TRIP_BY[g.by][1]}</p>
-        ${first ? wayHTML(first, 340) : ''}`) });
+        <p class="bk-p">${line}</p>
+        ${wayHTML(first, 340)}`) });
   }
   chapters.sort((a, b) => a.start.localeCompare(b.start));
 
@@ -7057,7 +7065,7 @@ async function bookPages(R) {
   let inner = null;
   for (const place of [[...(dest ? [page('', dest)] : []), page('', favs(''))], [page('', dest + favs(' bk-gap'))]]) {
     const recap = [figures, compare, ...place, longest, stamps, firsts].filter(Boolean);
-    const o = bookOrder([map, trips || recap.shift()], chapters.map(c => ({ ...c, shots: c.shots.map(g => [...g]) })), recap, logs, [...bookAchievements(R, page), ...(next ? [next] : [])], lines);
+    const o = bookOrder([map, trips || recap.shift()], chapters.map(c => ({ ...c })), recap, logs, [...bookAchievements(R, page), ...(next ? [next] : [])], lines);
     if (!inner || o.fill < inner.fill) inner = o;   // the fewest pages for notes, and none in the middle if possible
   }
   // The page numbers: none on the title, as in a real book
@@ -7097,28 +7105,115 @@ function bookAchievements(R, page) {
       ${k === n - 1 ? extras : ''}`);
   });
 }
-// The order of the pages between the title and the last page: recap, trip, recap, trip... A trip is never cut: its page (map and
-// flights) on the left, facing its first photo, then all its photos. Between two trips comes a double page of recap, or a
+// ─── The photos of a trip in the book: whole, never cropped, in the order of the album ───
+// A page has one photo up to the edge of the paper, two photos one lower than the other, or a large one with two small ones.
+// A photo marked « En grand » in the album is alone on its page, or the largest one: the pages change as little as possible for it. Sizes in CSS pixels, for a page of 624.
+const PH = { side: 38, w: 548, top: 42, h: 520, gap: 10, perPage: 2.25 };
+// One large photo and two small ones: the small ones in a column beside it, or in a row below it. What covers the page best
+function bookTrio(big, a, b) {
+  const g = PH.gap, k = 1 / (1 / a.r + 1 / b.r), t = a.r + b.r;
+  const h = Math.min(PH.h, (PH.w - g + g * k) / (big.r + k)), col = (h - g) * k;
+  const w = Math.min(PH.w, (PH.h - g + g / t) / (1 / big.r + 1 / t)), row = (w - g) / t;
+  const beside = { h, w: h * big.r + g + col, big: [h * big.r, h], small: [[col, col / a.r], [col, col / b.r]], area: h * h * big.r + col * (h - g), ok: h * h * big.r > 1.1 * col * col / Math.min(a.r, b.r) };
+  const below = { below: true, w, h: w / big.r + g + row, big: [w, w / big.r], small: [[row * a.r, row], [row * b.r, row]], area: w * w / big.r + row * row * t, ok: w * w / big.r > 1.1 * row * row * Math.max(a.r, b.r) };   // ok: the large one is the largest
+  return beside.ok !== below.ok ? (beside.ok ? beside : below) : beside.area >= below.area ? beside : below;
+}
+// How to share the photos between the pages. n: the number of pages to start with; pages(n): the groups of photos for n pages.
+// Each page has a cost (white left empty, a marked photo that is not large, the same kind of page again): the lowest sum wins.
+function bookFit(list, facesMap) {
+  const N = list.length, memo = new Map(), trios = [], marked = g => g.filter(x => x.big).length, SMALL = 100;   // SMALL: a marked photo made small, or a photo too small to see
+  // A page of three, for a left and a right page: the large one is the marked one, else the first or the last, towards the edge of the book
+  const trio = i => trios[i] ||= (() => {
+    const g = list.slice(i, i + 3), at = g.findIndex(x => x.big), made = (at < 0 ? [0, 2] : [at]).map(k => { const [a, b] = g.filter((_, j) => j !== k); return { main: g[k], others: [a, b], ...bookTrio(g[k], a, b) }; });
+    const [x, y = x] = made, close = x.ok === y.ok && Math.abs(x.area - y.area) < 0.05 * x.area, best = x.ok !== y.ok ? (x.ok ? x : y) : x.area >= y.area ? x : y, tiny = Math.min(...best.small.flat());
+    // (a marked photo that would cover about half the page or less, often a wide one, is better alone)
+    return { left: close ? x : best, right: close ? y : best, cost: 4 * (1 - best.area / (PH.w * PH.h)) + (best.ok ? 0 : at < 0 ? 0.5 : SMALL) + (tiny < 50 ? SMALL : tiny < 80 ? 2 : 0) + (at >= 0 && best.big[0] * best.big[1] < 0.55 * PH.w * PH.h ? 1.5 : 0) + SMALL * Math.max(0, marked(g) - 1) };
+  })();
+  const cost = (i, k) => {
+    const g = list.slice(i, i + k);
+    return k === 1 ? 0.5 : k === 2 ? ((g[0].r >= 1) === (g[1].r >= 1) && !marked(g) ? 0.5 : 1) + (marked(g) > 1 ? SMALL : 0) : trio(i).cost;
+  };
+  // The photos from i on, in n pages, after `run` pages of the kind `last`
+  const best = (i, n, last, run) => {
+    if (!n) return { cost: i === N ? 0 : Infinity };
+    if (N - i < n || N - i > 3 * n) return { cost: Infinity };
+    const key = `${i},${n},${last},${run}`;
+    if (!memo.has(key)) {
+      let out = { cost: Infinity };
+      for (let k = 1; k <= Math.min(3, N - i); k++) {
+        const again = k === last ? Math.min(3, run + 1) : 1, c = cost(i, k) + [0, 0, 0.2, 1][again] - (facesMap && !i && k === 1 ? 0.4 : 0) + best(i + k, n - 1, k, again).cost;
+        if (c < out.cost) out = { cost: c, k, again };
+      }
+      memo.set(key, out);
+    }
+    return memo.get(key);
+  };
+  let n = Math.ceil(N / PH.perPage);
+  while (n < N && best(0, n, 0, 0).cost >= SMALL) n++;
+  return { n, max: N, pages: n => {
+    const out = [];
+    for (let i = 0, last = 0, run = 0; n; n--) { const { k, again } = best(i, n, last, run); out.push(k === 3 ? trio(i) : { photos: list.slice(i, i + k) }); i += k; last = k; run = again; }
+    return out;
+  } };
+}
+const bookImg = (p, x, y, w, h) => `<img src="${p.url}" alt="" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px">`;
+// The photos of a page, on the left or on the right of the book
+function bookPhotoPage(g, left, title) {
+  const S = BOOK_SIDE, { side, w: W, gap } = PH, name = `<div class="bk-folio bk-cap">${esc(title)}</div>`;
+  const page = (body, foot = name) => `<div class="bk-page bk-photos">${body}${foot}</div>`;
+  if (g.left) {   // three
+    const shape = g[left ? 'left' : 'right'], { main, others: [a, b], below } = shape, first = left, [bw, bh] = shape.big, [[aw, ah], [cw, ch]] = shape.small;
+    const x = (S - shape.w) / 2, y = PH.top + (PH.h - shape.h) / 2;
+    if (below) { const ty = first ? y : y + ah + gap, sy = first ? y + bh + gap : y; return page(bookImg(main, x, ty, bw, bh) + bookImg(a, x, sy, aw, ah) + bookImg(b, x + aw + gap, sy, cw, ch)); }
+    const bx = first ? x : x + aw + gap, sx = first ? x + bw + gap : x;
+    return page(bookImg(main, bx, y, bw, bh) + bookImg(a, sx, y, aw, ah) + bookImg(b, sx, y + ah + gap, cw, ch));
+  }
+  const [a, b] = g.photos;
+  if (!b) {   // alone: an upright one up to the top, the bottom and the outer edge; a wide one up to the top and both sides
+    const w = Math.min(S, S * a.r), h = w / a.r, white = S - w, y = a.r > 1.6 ? (S - h) / 2 - 12 : 0;
+    const upright = white >= 100 ? `<div class="bk-cap bk-upright" style="${left ? 'right' : 'left'}:${BOOK_ART.bleed}px;width:${(white - BOOK_ART.bleed).toFixed(1)}px"><span>${esc(title)}</span></div>` : '';
+    return page(bookImg(a, left ? 0 : white, y, w, h), white > 1 ? upright : S - y - h > 64 ? name : '');
+  }
+  // Two: the second one lower, on a block of color that goes to the outer edge
+  const block = `<div class="bk-block" style="${left ? 'left:0;right:120px' : 'left:120px;right:0'}"></div>`, wideA = a.r >= 1, wideB = b.r >= 1;
+  const two = (aw, bw, ay, by) => { const ah = aw / a.r, bh = bw / b.r, x = ay + ah < by ? side : (S - aw - bw - 12) / 2; return page(block + bookImg(a, x, ay, aw, ah) + bookImg(b, S - x - bw, by, bw, bh)); };
+  if (a.big !== b.big || wideA !== wideB) {   // a large one (the marked one, else the upright one) and a small one: beside it, or below a wide one
+    const isA = a.big !== b.big ? a.big : !wideA, [p, o] = isA ? [a, b] : [b, a];
+    const w = p.r < 1 ? Math.min(340, 440 * p.r) : Math.min(W, 340 * p.r), h = w / p.r, most = Math.sqrt(0.6 * w * h * o.r);   // the small one: 6/10 of the large one at most
+    const v = p.r < 1 ? Math.min(W - 12 - w, 440 * o.r, most) : Math.min(W, (500 - h) * o.r, most), vh = v / o.r;
+    return p.r < 1 ? (isA ? two(w, v, 64, 528 - vh) : two(v, w, 64, 528 - h)) : isA ? two(w, v, 50, 62 + h) : two(v, w, 50, 62 + vh);
+  }
+  if (wideA) { const h = Math.min(246, 430 / Math.max(a.r, b.r)), y = 52 + (246 - h); return two(h * a.r, h * b.r, y, y + h + 12); }
+  const h = Math.min(352, (W - 12) / (a.r + b.r)), y = 64 + (352 - h) / 2;
+  return two(h * a.r, h * b.r, y, y + 112);
+}
+// The first page of a trip: a photo up to the edges, with the title in white. Over the top left corner of an upright photo, above a wide one
+function bookOpener(p, title, kicker, line, cls) {
+  const S = BOOK_SIDE, w = Math.min(S, S * p.r), h = w / p.r, above = S - h >= 140, strip = S - w - BOOK_ART.bleed;
+  const size = above ? Math.max(26, Math.min(40, 1050 / title.length)) : Math.min(31, 350 / Math.max(...title.split(/\s+/).map(x => x.length)));
+  return `<div class="bk-page bk-opener bk-photo-open${cls}">${bookImg(p, S - w, S - h, w, h)}
+    <div class="bk-title-${above ? `band" style="height:${(S - h - BOOK_ART.bleed).toFixed(1)}px` : 'box'}"><div class="bk-kicker">${kicker.map(esc).join(above ? ' ' : '<br>')}</div><h2 class="bk-h" style="font-size:${size.toFixed(1)}px">${esc(title)}</h2><p class="bk-p">${line}</p></div>
+    ${strip >= 50 ? `<div class="bk-strip" style="width:${strip.toFixed(1)}px"><div class="bk-folio"></div></div>` : ''}</div>`;
+}
+// The order of the pages between the title and the last page: recap, trip, recap, trip... A trip is never cut: its opening photo on
+// the left, facing its flights, then its map and all its photos. Between two trips comes a double page of recap, or a
 // single page facing the last photo when the trip ends on a left page. The rest goes to the end, with the flights of the year.
 // Three things always start on a left page: a trip, the table of the flights, and the achievements with next year beside them
 // (news). So each part has an even number of pages. The total fits CEWE's count (26, then by 4).
+// The photos of a trip (c) take n pages, and one more when it helps, until each has its own page (max)
 function bookOrder(open, chapters, recap, logs, news, lines) {
-  const pairs = c => c.shots.filter(g => g.length > 1).length, len = c => 1 + c.shots.length, sum = f => chapters.reduce((t, c) => t + f(c), 0);
-  const split = c => {   // two photos of a page get a page each: the first page if it can (it faces the trip), then the one in the middle
-    const at = c.shots.map((g, i) => (g.length > 1 ? i : -1)).filter(i => i >= 0), i = at[0] === 0 ? 0 : at[at.length >> 1];
-    c.shots.splice(i, 1, [c.shots[i][0]], [c.shots[i][1]]);
-  };
+  const spare = c => c.max - c.n, len = c => 1 + c.facing.length + c.n, sum = f => chapters.reduce((t, c) => t + f(c), 0);
   // q: the recap pages after each trip. Too few of them: one page after the shortest trips, then none
-  const gaps = chapters.slice(0, -1), end = chapters[chapters.length - 1], free = c => len(c) % 2 === 0 || pairs(c) > 0;
+  const gaps = chapters.slice(0, -1), end = chapters[chapters.length - 1], free = c => len(c) % 2 === 0 || spare(c) > 0;
   chapters.forEach(c => { c.q = 0; });
   gaps.forEach(c => { c.q = free(c) ? 2 : 1; });
   while (sum(c => c.q) > recap.length) {
-    const list = [...gaps].sort((a, b) => a.shots.length - b.shots.length);
-    const one = list.find(c => c.q === 2 && len(c) % 2) || list.find(c => c.q === 2 && pairs(c));
+    const list = [...gaps].sort((a, b) => len(a) - len(b));
+    const one = list.find(c => c.q === 2 && len(c) % 2) || list.find(c => c.q === 2 && spare(c));
     if (one) one.q = 1;
     else { const c = list.find(x => x.q && free(x)) || list.find(x => x.q > 1); if (!c) break; c.q = 0; }
   }
-  gaps.forEach(c => { if ((len(c) + c.q) % 2) split(c); });
+  gaps.forEach(c => { if ((len(c) + c.q) % 2) c.n++; });
   // More of them than needed: two at a time where there are the fewest, the opening and the end included
   const alone = logs.length % 2, last = logs.length + news.length;
   let more = 0, rest = 0, extra = Math.max(0, recap.length - sum(c => c.q));
@@ -7130,15 +7225,15 @@ function bookOrder(open, chapters, recap, logs, news, lines) {
   rest += extra;
   // After the last trip: what is left of the recap, then the flights when they take a single page
   let odd = ((end ? len(end) : 0) + rest + alone) % 2;
-  if (odd && end && pairs(end)) { split(end); odd = 0; }
+  if (odd && end && spare(end)) { end.n++; odd = 0; }
   const oddNews = news.length % 2;
-  // CEWE's count: two photos more get a page of their own, else pages for notes at the end
+  // CEWE's count: two more pages for the photos of the trip that has the most on each page, else pages for notes at the end
   const short = n => n < BOOK.minPages || (n - BOOK.minPages) % BOOK.step;
   const total = () => 2 + open.length + more + sum(c => len(c) + c.q) + rest + odd + last + oddNews;
-  while (short(total())) { const c = chapters.filter(x => pairs(x) > 1).sort((a, b) => pairs(b) / b.shots.length - pairs(a) / a.shots.length)[0]; if (!c) break; split(c); split(c); }
+  while (short(total())) { const c = chapters.filter(x => spare(x) > 1).sort((a, b) => b.max / b.n - a.max / a.n)[0]; if (!c) break; c.n += 2; }
   const left = [...recap], pages = [...open, ...left.splice(0, more)];
   let fill = 0; const notes = (cost = 1) => { fill += cost; return lines('Notes'); };   // in the middle of the book, one counts for three
-  chapters.forEach(c => { pages.push(c.opener, ...c.shots.map(c.draw)); for (let k = 0; k < c.q; k++) pages.push(left.shift() || notes(3)); });
+  chapters.forEach(c => { pages.push(c.opener, ...c.facing, ...c.photoPages(c.n)); for (let k = 0; k < c.q; k++) pages.push(left.shift() || notes(3)); });
   pages.push(...left);
   if (alone) pages.push(...logs);
   if (odd) pages.push(notes(3));

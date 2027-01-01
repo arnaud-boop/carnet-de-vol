@@ -361,6 +361,7 @@ export function verifierDonnees(dir) {
       } else if (!Array.isArray(t?.keys) || !t.keys.length) err(w, 'trip.keys vide : la photo ne sera rattachée à aucun vol');
       else if (!t.keys.some(k => Object.values(flightKeys).some(s => s.has(k)))) warn(w, 'aucun vol des carnets ne correspond à ce voyage : la photo n\'apparaît dans aucun récap');
       for (const [c, v] of Object.entries(x?.pick || {})) if (!CARNETS[c] || typeof v !== 'boolean') err(w, `pick.${c} invalide`);
+      if (x?.big != null && typeof x.big !== 'boolean') err(w, 'big invalide');
       for (const [c, v] of Object.entries(x?.role || {})) {
         if (!CARNETS[c] || !['intro', 'outro'].includes(v)) err(w, `role.${c} « ${v} » invalide`);
         else if (roles[c + v]) err(w, `deux fonds « ${v} » pour le carnet ${c}`); else roles[c + v] = true;
