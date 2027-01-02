@@ -151,6 +151,27 @@ try {
           const saved = async on => { large.checked = on; await large.onchange(); return (await readDataFile('album.json')).doc.items.find(x => x.id === large.dataset.alBig)?.big === (on || undefined); }, was = large.checked;
           out.push('photo en grand:' + (await saved(!was) && await saved(was) ? 1 : 0));
         }
+        // A large photo gets a second, larger copy for the book. « Originaux » gives one to a photo already there: it is recognized, its place and its
+        // marks stay, and a photo from elsewhere is refused. Taking the photo off takes both files off
+        const inAlbum = s => document.querySelector('#stat-popup-body ' + s), rest = JSON.stringify(album.items);
+        if (inAlbum('[data-al-add]')) {
+          const draw = async (name, seed) => {
+            const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 3000; c.height = 2000;
+            for (let k = 0; k < 60; k++) { g.fillStyle = 'hsl(' + (k * 47 * seed) % 360 + ' 60% ' + (20 + (k * 31 * seed) % 60) + '%)'; g.fillRect((k * 719 * seed) % 2800, (k * 433 * seed) % 1800, 500, 400); }
+            return new File([await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8))], name, { type: 'image/jpeg' });
+          };
+          const give = async (sel, ...list) => { const d = new DataTransfer(), i = inAlbum(sel); list.forEach(f => d.items.add(f)); i.files = d.files; await i.onchange(); };
+          const pic = await draw('original.jpg', 1), there = p => ghFetch(ghUrl(p) + refQuery(), {}, true).then(r => r.arrayBuffer()).then(b => b.byteLength, () => 0);
+          await give('[data-al-add]', pic);
+          const x = album.items[album.items.length - 1], first = x.print; let good = x.w === 1600 && first?.w === 2600 && await there(first.path) > await there(x.path);
+          delete x.print; x.big = true; const same = JSON.stringify(x); await saveAlbum('Essai');
+          await give('.al-trip:has([data-al-id="' + x.id + '"]) [data-al-orig]', await draw('ailleurs.jpg', 7), pic);
+          const saved = (await readDataFile('album.json')).doc.items.find(i => i.id === x.id), { print, ...others } = saved, said = document.getElementById('al-status').textContent;
+          good = good && print?.w === 2600 && print.path !== first.path && await bookURL(saved) === mediaCache.get(print.path) && JSON.stringify(others) === same && said.includes('ailleurs.jpg') && !said.includes('original.jpg');
+          const off = inAlbum('[data-al-del="' + x.id + '"]'); off.click(); await off.onclick(); await queue(() => 0);
+          good = good && !await there(x.path) && !await there(print.path) && JSON.stringify(album.items) === rest;
+          out.push('grande photo pour le livre:' + (good ? 1 : 0));
+        }
         closeModal('stat-popup-modal');
         // Two short songs (one note each, 3 and 4 s) added together in the album: they follow each other in the recap and in its video
         const until = async t => { for (let k = 0; k < 100; k++) { if (t()) return true; await wait(100); } return false; };

@@ -6,7 +6,7 @@ en premier. Il explique comment le site est construit, où sont les données,
 ce qui tourne tout seul, ce qu'il faut faire de temps en temps, et quoi faire
 quand quelque chose casse.
 
-Dernière mise à jour : 01/01/2027 (version du site 2027-01-01.3).
+Dernière mise à jour : 01/01/2027 (version du site 2027-01-01.4).
 
 ---
 
@@ -277,7 +277,7 @@ Code du site : `addSearch()`, `watchSearch()`, `searchHTML()`.
 
 `{ items: [...], music: { liv, arnaud }, ranks: { "2026": { liv, arnaud } } }`
 
-- un élément : `{ id, path, kind (photo ou video), type, w, h, dur, carnet, added, order, trip: { start, end, keys }, pick: { liv, arnaud }, big, role: { liv, arnaud } }` ;
+- un élément : `{ id, path, kind (photo ou video), type, w, h, print: { path, w, h }, dur, carnet, added, order, trip: { start, end, keys }, pick: { liv, arnaud }, big, role: { liv, arnaud } }` ;
 - `trip.keys` : les vols du voyage (`date|de|à`) ; une photo apparaît dans l'autre carnet quand il a un de ces vols ;
 - `trip.sheet` : pour un voyage sans vol, l'`id` de sa fiche dans `voyages.json` (`keys` est alors vide). La photo va dans le livre
   (si elle est cochée) et dans l'onglet « Voyages » de tous ses voyageurs, jamais dans le récap ni la vidéo. Une fiche qui a encore
@@ -287,6 +287,10 @@ Code du site : `addSearch()`, `watchSearch()`, `searchHTML()`.
   pas de vidéo, et elles ne sont que dans l'onglet « Voyages » ;
 - `pick` : `false` si l'élément est retiré du récap de ce carnet ; `role` : `intro` ou `outro` (fond de l'écran d'ouverture ou de fin) ;
 - `big` : `true` si la photo est « En grand dans le livre » : seule sur sa page, ou la plus grande. Un seul choix pour les livres de tous les voyageurs ;
+- `print` : la grande version d'une photo, 2600 pixels de large au plus (`PRINT_W`), pour le livre seulement (`bookURL()`). Le fichier se termine par
+  `-livre.jpg`. L'onglet, le récap et la vidéo gardent la version de 1600 pixels, plus légère. Une photo ajoutée à partir de 2026 reçoit
+  sa grande version toute seule, si le fichier choisi est plus grand que 1600 pixels. Pour une photo déjà là, le bouton « Originaux » du voyage prend
+  une ou plusieurs photos d'origine : le site reconnaît chacune (`photoSign()`, `alike()`, seuil 0,98) et n'ajoute que sa grande version ;
 - `music` : les chansons de chaque carnet, dans l'ordre où elles passent, `[{ path, name, type, dur }]` (`dur` en secondes). Avant le 31/12/2026, une seule chanson, sans liste : le site lit les deux formes et écrit la liste au premier changement. Après la dernière, la musique reprend à la première. Code : `songsOf()`, `changeSongs()`, `recapSong()` ; `ranks` : le rang de fin d'année gardé pour chaque récap ;
 - `removed` : identifiants d'éléments retirés, gardés pour que deux appareils ne remettent pas une photo supprimée ;
 - `order` : la place de l'élément dans son voyage. Les déplacements (◀ ▶) sont regroupés en un seul commit, 5 secondes après le dernier (`ALBUM_ORDER_WAIT`), ou tout de suite quand on ferme ou rouvre l'album, avant une sauvegarde ZIP, et quand on quitte la page. Code : `albumOrderChanged()`, `flushAlbumOrder()`.
@@ -647,10 +651,14 @@ forcément de compte FlightAware.
   vol suit le même ordre, avec son trajet à la place des vols ; sans photo, il garde sa page de titre avec la carte.
   Une page a une photo jusqu'au bord, deux photos décalées sur un aplat bleu pâle, ou une grande et deux petites (`bookPhotoPage()`), toujours
   entières et dans l'ordre de l'album. `bookFit()` choisit la répartition la moins coûteuse, autour de 2,25 photos par page (`PH.perPage`), et
-  `bookOrder()` ajoute des pages de photos quand il en faut. Pas de photo sur deux pages : l'album garde les photos en 1600 pixels
-  au plus, trop peu pour 41 cm. Dans l'album, la case « En grand dans le livre » (`big`) donne à une photo la plus grande place de sa page, ou une
+  `bookOrder()` ajoute des pages de photos quand il en faut. Pas de photo sur deux pages : même la grande version
+  (`print`, 2600 pixels) est trop petite pour 41 cm. Dans l'album, la case « En grand dans le livre » (`big`) donne à une photo la plus grande place de sa page, ou une
   page à elle quand elle resterait petite (souvent une photo en largeur). Avec l'album du 01/01/2027, les livres de 2026 font 66 pages (Arnaud) et 70 (Liv).
 - 01/01/2027 : les voyages d'avant 2026 se racontent comme ceux de 2026 (étapes, carte, récit, commentaires, photos), depuis leur carte.
   Avant, seul un voyage sans vol pouvait être créé dans le site ; les fiches des voyages avec vols étaient écrites à la main dans `voyages.json`.
+- 01/01/2027 : des photos plus nettes dans le livre. Le PDF est à 300 points par pouce, mais l'album gardait les photos en 1600 pixels de large : sur
+  une pleine page, il restait 190 points par pouce. Le livre lit maintenant une grande version de chaque photo (`print`). L'album note
+  « Petite pour le livre » sous une photo qui aurait moins de 250 points par pouce (`PRINT_DPI`, CEWE conseille 300) à sa place dans le livre du carnet
+  ouvert, couverture comprise (`bookSmall()`, `showSmallPhotos()`), et le message « Livre prêt » en donne le nombre.
 - Vidéo de présentation : à mettre à jour seulement quand un ensemble de
   modifications est terminé (`carnet-de-vol-data/outils/presentation`).

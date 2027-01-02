@@ -5629,7 +5629,7 @@ function pgcConfetti(canvas, colors) {
 }
 
 // ─── Album: photos and short videos for the recaps, shared by the two logbooks ───
-// album.json in the data repository: { items: [{ id, path, kind, w, h, dur, carnet, trip: { start, end, keys }, pick, big, role }] }
+// album.json in the data repository: { items: [{ id, path, kind, w, h, print, dur, carnet, trip: { start, end, keys }, pick, big, role }] }
 // An item belongs to a trip of the logbook that added it; it shows in the other logbook too when that one has one of the
 // trip's flights (same day, same airports): photos of a trip taken together go into both recaps.
 const ALBUM_FILE = 'album.json';
@@ -5727,6 +5727,56 @@ async function mediaURL(x) {
   mediaCache.set(x.path, url);
   return url;
 }
+// ── The large copy of a photo, for the printed book ──
+// The album keeps a photo 1600 pixels wide: light for the tab, the recap and its video, but too little for a full page on paper.
+// `print` is a second copy of the same photo, { path, w, h }, that only the book reads.
+const PRINT_W = 2600, PRINT_DPI = 250;   // the width of the copy, and the dots per inch under which a photo is too small for its place (CEWE advises 300)
+const bookURL = x => (x.print ? mediaURL({ ...x, path: x.print.path }).catch(() => mediaURL(x)) : mediaURL(x));
+// Sends the large copy of a file. Null when the file is not larger than the `w` pixels already kept
+async function sendPrint(file, w, title) {
+  const dataUrl = await resizeImage(file, PRINT_W, 0.88), size = await imgSize(dataUrl), path = `photos/album/${uid()}-livre.jpg`;
+  if (!(size.w > w)) return null;
+  await queue(() => putFile(path, dataUrl.split(',')[1], `Photo pour le livre : ${title}`));
+  return { path, ...size };
+}
+// What a photo looks like, in 32 × 32 grays. `alike`: 1 for the same photo, whatever its size, its light or its compression (0.999 measured);
+// two different photos of the album of 2026 give 0.75 at most
+async function photoSign(url) {
+  const N = 32, B = 8, M = N * B, i = new Image(), c = document.createElement('canvas'), g = Array(N * N).fill(0);
+  i.src = url; await i.decode(); c.width = c.height = M;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, M, M);
+  const d = x.getImageData(0, 0, M, M).data;
+  for (let p = 0; p < M * M; p++) g[Math.floor(p / M / B) * N + Math.floor((p % M) / B)] += 0.3 * d[4 * p] + 0.59 * d[4 * p + 1] + 0.11 * d[4 * p + 2];
+  const mean = g.reduce((a, b) => a + b) / g.length, s = Math.sqrt(g.reduce((a, b) => a + (b - mean) ** 2, 0)) || 1;
+  return { r: i.width / i.height, g: g.map(v => (v - mean) / s) };
+}
+const alike = (a, b) => (Math.abs(a.r / b.r - 1) < 0.02 ? a.g.reduce((t, v, k) => t + v * b.g[k], 0) : 0);
+// The photos too small for their place in the book, from its pages and its cover. Sizes in mm
+function bookSmall(pages, cover) {
+  const at = new Map(album.items.filter(x => x.kind === 'photo').map(x => [mediaCache.get(x.print?.path) || mediaCache.get(x.path) || x.path, x])), out = new Set();
+  const see = (url, mm) => { const x = at.get(url), w = x && (x.print?.w || x.w); if (w && w / mm * 25.4 < PRINT_DPI) out.add(x); };
+  pages.forEach(h => { for (const m of h.matchAll(/<img src="([^"]+)" alt="" style="[^"]*?width:([\d.]+)px/g)) see(m[1], m[2] * BOOK.mm / BOOK_ART.page); });
+  cover.split('class="bk-spine"').forEach((h, front) => { const url = h.match(/class="bk-cover-img" src="([^"]+)"/)?.[1], x = at.get(url); if (x) see(url, Math.max(211, (front ? 158 : 230) * x.w / x.h)); });   // the photo fills the board
+  return out;
+}
+// In the album, a note under these photos, and their trips at the top. The book is laid out for it, a moment after the last change
+let smallTimer = null;
+function showSmallPhotos(Y, trips) {
+  clearTimeout(smallTimer);
+  smallTimer = setTimeout(async () => {
+    const el = $('al-small');
+    try {
+      const R = await recapFor(Y);
+      if (!R.frozen) R.ways = recapWays(Y);
+      const pages = await bookPages(R), small = bookSmall(pages, await bookCover(R, pages.length));
+      if (!el?.isConnected) return;
+      const list = trips.map(t => [t.title || 'Voyage', tripItems(t).filter(x => small.has(x)).length]).filter(([, n]) => n), total = list.reduce((s, [, n]) => s + n, 0);
+      $('stat-popup-body').querySelectorAll('[data-al-small]').forEach(s => { s.hidden = ![...small].some(x => x.id === s.dataset.alSmall); });
+      el.hidden = !total;
+      el.innerHTML = total ? `🔍 <b>${plural(total, 'photo est petite', 'photos sont petites')} pour ton livre</b>, donc moins ${total > 1 ? 'nettes' : 'nette'} sur le papier : ${list.map(([title, n]) => `${esc(title)} (${n})`).join(' · ')}. Touche «\u00a0Originaux\u00a0» dans ${list.length > 1 ? 'ces voyages' : 'ce voyage'} et choisis les mêmes photos dans ton téléphone. Le site les reconnaît, et ne change ni leur place ni leurs coches.` : '';
+    } catch (e) { /* without the note, the album works the same */ }
+  }, 600);
+}
 // The songs of the recap, in the order they play: a list per logbook (before 31/12/2026, one song alone)
 const songsOf = (who = carnet) => [album.music?.[who] || []].flat().filter(m => m?.path);
 const minSec = s => { const n = Math.round(s); return `${Math.floor(n / 60)} min ${String(n % 60).padStart(2, '0')}`; };
@@ -5811,6 +5861,7 @@ function renderAlbum(Y, only = '') {
     ${only ? '' : `${years.length > 1 ? `<div class="pills al-years" role="group" aria-label="Année de l'album">${years.map(y => `<button type="button" class="pill${y === Y ? ' on' : ''}" aria-pressed="${y === Y}" onclick="renderAlbum(${y})">${y}</button>`).join('')}</div>` : ''}
     ${early ? `<p class="al-early">🎁 Le récap ${Y} apparaîtra le 1er décembre. D'ici là, ajoute les photos de chaque voyage à ton retour : elles t'y attendront.</p>` : ''}
     <p class="muted al-intro">Ajoute des photos et de courtes vidéos (${MEDIA_MAX_MB} Mo au plus) à tes voyages de ${Y}. Elles vont dans le récap, voyage par voyage. ${otherCarnets().length ? 'Celles d\'un voyage fait ensemble vont aussi dans le récap des autres voyageurs du voyage.' : ''}${trips.some(t => t.ground) ? ' Celles d\'un voyage sans vol vont dans le livre et dans l\'onglet Voyages.' : ''} Choisis aussi le fond de l'écran d'ouverture et de l'écran de fin.${booked ? ' Dans le livre imprimé, la première photo d\'un voyage ouvre ce voyage, et une photo « En grand » a la plus grande place de sa page'+(otherCarnets().length ? ', dans les livres de tous les voyageurs' : '')+'.' : ''}</p>
+    <p class="al-early" id="al-small" hidden></p>
     <div class="al-roles">🎬 Ouverture : <b>${role('intro') ? 'choisie' : 'aucune'}</b> · 🏁 Fin : <b>${role('outro') ? 'choisie' : 'aucune'}</b></div>
     <div class="al-music"><span>🎵 Musique du récap${songs.length ? '' : ' : <b>aucune</b>'}</span>
       <label class="btn btn-ghost btn-sm al-add">＋ Ajouter des chansons<input type="file" accept="audio/*" multiple hidden data-al-song-add></label>
@@ -5822,11 +5873,12 @@ function renderAlbum(Y, only = '') {
       const items = tripItems(t);
       return `<section class="al-trip">
         <div class="al-head"><div>${only ? '' : `<b>${esc(t.title || 'Voyage')}</b>`}<small>${esc(formatDate(t.start))} → ${esc(formatDate(t.end))} · ${t.countries.map(cc => countryFlag(cc)).join(' ')}${t.ground ? ` · ${TRIP_BY[t.sheet.by][1]}` : ''}</small></div>
-          <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="${still(t) ? 'image/*' : 'image/*,video/*'}" multiple hidden data-al-add="${ti}"></label></div>
+          <span class="al-acts">${booked && items.some(x => x.kind === 'photo') ? `<label class="btn btn-ghost btn-sm al-add" title="Pour un livre plus net : choisis les photos d'origine, le site reconnaît chacune d'elles">🔍 Originaux<input type="file" accept="image/*" multiple hidden data-al-orig="${ti}"></label>` : ''}
+          <label class="btn btn-ghost btn-sm al-add">＋ Ajouter<input type="file" accept="${still(t) ? 'image/*' : 'image/*,video/*'}" multiple hidden data-al-add="${ti}"></label></span></div>
         <div class="al-grid">${items.length ? items.map((x, k) => `<figure class="al-item${isPicked(x) ? '' : ' off'}" data-al-id="${esc(x.id)}">
             <div class="al-thumb" data-al-thumb="${esc(x.id)}">${x.kind === 'video' ? '🎞' : '🖼'}</div>
             <figcaption>
-              ${booked ? `<label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le ${t.ground ? 'livre' : 'récap'}</label>${x.kind === 'photo' ? `<label><input type="checkbox" data-al-big="${esc(x.id)}" ${x.big ? 'checked' : ''}> En grand dans le livre</label>` : ''}` : ''}
+              ${booked ? `<label><input type="checkbox" data-al-pick="${esc(x.id)}" ${isPicked(x) ? 'checked' : ''}> Dans le ${t.ground ? 'livre' : 'récap'}</label>${x.kind === 'photo' ? `<label><input type="checkbox" data-al-big="${esc(x.id)}" ${x.big ? 'checked' : ''}> En grand dans le livre</label><small class="al-small" data-al-small="${esc(x.id)}" hidden>🔍 Petite pour le livre</small>` : ''}` : ''}
               <span class="al-roles-btn"><button type="button" data-al-move="-1" data-id="${esc(x.id)}" title="Plus tôt"${k ? '' : ' disabled'}>◀</button><button type="button" data-al-move="1" data-id="${esc(x.id)}" title="Plus tard"${k < items.length - 1 ? '' : ' disabled'}>▶</button>${x.kind === 'photo' && !booked ? '' : x.kind === 'photo' ? `<button type="button" class="${x.role?.[carnet] === 'intro' ? 'on' : ''}" data-al-role="intro" data-id="${esc(x.id)}" title="Fond de l'écran d'ouverture">🎬</button><button type="button" class="${x.role?.[carnet] === 'outro' ? 'on' : ''}" data-al-role="outro" data-id="${esc(x.id)}" title="Fond de l'écran de fin">🏁</button>` : `<small>${x.dur ? `${Math.round(x.dur)} s` : 'vidéo'}</small>`}${x.carnet === carnet ? `<button type="button" data-al-del="${esc(x.id)}" title="Retirer de l'album">🗑</button>` : ''}</span>
             </figcaption></figure>`).join('') : '<p class="muted al-empty">Pas encore de photo.</p>'}</div>
       </section>`;
@@ -5863,6 +5915,10 @@ function renderAlbum(Y, only = '') {
             await queue(() => putFile(path, dataUrl.split(',')[1], `Photo du ${still(t) ? 'voyage' : 'récap'} : ${t.title}`));
             mediaCache.set(path, dataUrl);
             item = { id, path, kind: 'photo', ...size };
+            if (booked) {
+              try { const print = await sendPrint(file, size.w, t.title); if (print) item.print = print; }
+              catch (e) { showToast(`« ${file.name} » est dans l'album, mais pas sa grande version pour le livre. ${e.message || ''}`, true); }
+            }
           }
           album.items.push({ ...item, carnet, added: todayISO(), trip: { start: t.start, end: t.end, keys: t.keys, ...(t.ground ? { sheet: t.sheetId } : {}) }, pick: {}, role: {}, order: Date.now() });
           await saveAlbum(`Album : ${t.title}`);
@@ -5872,6 +5928,39 @@ function renderAlbum(Y, only = '') {
       renderAlbum(Y, only);
     };
   });
+  // The originals of photos already in the album: each one is recognized, and only its large copy is added
+  body.querySelectorAll('[data-al-orig]').forEach(inp => {
+    inp.onchange = async () => {
+      const t = trips[+inp.dataset.alOrig], files = [...inp.files], photos = tripItems(t).filter(x => x.kind === 'photo'), no = { unknown: [], same: [], unread: [], failed: [] };
+      let done = 0;
+      status('Lecture des photos du voyage…');
+      const signs = await Promise.all(photos.map(x => mediaURL(x).then(photoSign).catch(() => null)));
+      for (let k = 0; k < files.length; k++) {
+        const file = files[k], url = URL.createObjectURL(file);
+        status(`Original ${k + 1} sur ${files.length}…`);
+        const sign = await photoSign(url).catch(() => null);
+        URL.revokeObjectURL(url);
+        if (!sign) { no.unread.push(file.name); continue; }
+        const near = signs.map(s => (s ? alike(s, sign) : 0)), at = near.indexOf(Math.max(...near));
+        if (!(near[at] > 0.98)) { no.unknown.push(file.name); continue; }
+        try {
+          const id = photos[at].id, now = () => album.items.find(i => i.id === id), print = await sendPrint(file, now().print?.w || now().w, t.title);
+          if (!print) { no.same.push(file.name); continue; }
+          const x = now(), old = x.print;
+          x.print = print;
+          try { await saveAlbum(`Album : photo d'origine, ${t.title}`); } catch (e) { x.print = old; throw e; }
+          deletePhoto(old?.path, 'Photo pour le livre remplacée');
+          done++;
+        } catch (e) { no.failed.push(`${file.name}${e.message ? ` (${e.message})` : ''}`); }
+      }
+      renderAlbum(Y, only);
+      const said = [no.unknown.length && `Pas dans ce voyage, ou recadrée : ${no.unknown.join(', ')}.`, no.same.length && `Pas plus grande que celle de l'album : ${no.same.join(', ')}.`,
+        no.unread.length && `Illisible dans ce navigateur, essaie depuis ton téléphone : ${no.unread.join(', ')}.`, no.failed.length && `Non enregistrée : ${no.failed.join(', ')}.`].filter(Boolean).join(' ');
+      albumStatus(`${done ? `✓ ${plural(done, 'photo d\'origine ajoutée', 'photos d\'origine ajoutées')}.` : 'Aucune photo d\'origine ajoutée.'} ${said}`);
+      showToast(`${done ? `🔍 ${plural(done, 'photo d\'origine ajoutée', 'photos d\'origine ajoutées')} pour le livre.` : 'Aucune photo d\'origine ajoutée.'} ${said}`, !!said);
+    };
+  });
+  if (booked && !early) showSmallPhotos(Y, trips);
   body.querySelectorAll('[data-al-move]').forEach(b => {
     b.onclick = () => {
       // The order inside a trip: swap with the neighbour, then number the trip's items again
@@ -5969,7 +6058,7 @@ function renderAlbum(Y, only = '') {
       const x = album.items.find(i => i.id === b.dataset.alDel);
       album.items = album.items.filter(i => i !== x);
       album.removed = [...(album.removed || []), x.id];
-      try { await saveAlbum('Album : une photo retirée'); delete album.removed; deletePhoto(x.path, 'Retrait d\'une photo de l\'album'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
+      try { await saveAlbum('Album : une photo retirée'); delete album.removed; deletePhoto(x.path, 'Retrait d\'une photo de l\'album'); deletePhoto(x.print?.path, 'Retrait d\'une photo du livre'); } catch (e) { showToast(`Non enregistré. ${e.message || ''}`, true); }
       renderAlbum(Y, only);
     };
   });
@@ -7063,7 +7152,7 @@ async function bookPages(R) {
   // One map takes the page; two share it, each with its name
   const wayPage = (maps, title, kicker = 'Sur place') => page('bk-waypage', `<div class="bk-kicker">${esc(kicker)}</div>${maps.map(m => wayHTML(m, maps.length > 1 ? 216 : 440, maps.length > 1 ? m.title : '')).join('')}`, esc(title));
   const photosOf = async list => {
-    const photos = list.filter(x => x.kind === 'photo'), urls = await Promise.all(photos.map(x => mediaURL(x).catch(() => null)));
+    const photos = list.filter(x => x.kind === 'photo'), urls = await Promise.all(photos.map(x => bookURL(x).catch(() => null)));
     return photos.map((x, i) => ({ url: urls[i], r: (x.w || 4) / (x.h || 3), big: !!x.big })).filter(x => x.url);
   };
   const addTrip = (c, photos, kicker, line, facing, cls = '') => {
@@ -7316,7 +7405,7 @@ function bookOrder(open, chapters, recap, logs, news, lines) {
 async function bookCover(R, pages) {
   const photos = R.chapters.flatMap(c => c.items).filter(x => x.kind === 'photo');
   const bg = R.bgIntro || R.bgOutro || photos[0], bgBack = R.bgOutro && R.bgOutro !== bg ? R.bgOutro : [...photos].reverse().find(x => x !== bg);
-  const [url, urlBack] = await Promise.all([bg, bgBack].map(x => (x ? mediaURL(x).catch(() => null) : null)));
+  const [url, urlBack] = await Promise.all([bg, bgBack].map(x => (x ? bookURL(x).catch(() => null) : null)));
   const plane = `<svg viewBox="0 0 64 64" fill="currentColor">${spitPaths()}</svg>`, img = u => (u ? `<img class="bk-cover-img" src="${u}" alt="">` : '');
   return `<div class="bk-page bk-sheet" style="--spine:${bookSpine(pages)}">
     <div class="bk-board bk-back">${img(urlBack)}${urlBack ? `<div class="bk-back-shade"></div><div class="bk-back-foot">${plane} Le Grand Cirque · ${R.Y} · ${esc(R.who)}</div>`
@@ -7350,7 +7439,7 @@ async function recapMakeBook(opts = {}) {
     if (!R.frozen) R.ways = recapWays(R.Y);   // the sheets may have come after the recap was opened
     const inner = await bookPages(R), cover = await bookCover(R, inner.length);
     if (inner.length > BOOK.maxPages) throw new Error(`${inner.length} pages, et ${BOOK.maxPages} au maximum : retire des photos de l'album`);
-    const list = inner.slice(0, opts.limit || 1e9), k = BOOK.dpi / 25.4, art = BOOK_ART.page / BOOK.mm, r = k / art;   // art: CSS pixels in a mm
+    const small = bookSmall(inner, cover).size, list = inner.slice(0, opts.limit || 1e9), k = BOOK.dpi / 25.4, art = BOOK_ART.page / BOOK.mm, r = k / art;   // art: CSS pixels in a mm
     // The picture of a page or of the cover, at 300 dots per inch
     const draw = async (html, i) => {
       check();
@@ -7392,7 +7481,7 @@ async function recapMakeBook(opts = {}) {
         id, label, file: new File([result[id]], `${name} - ${id === 'pages' ? 'pages' : 'couverture'}.pdf`, { type: 'application/pdf' }) }));
       const canShare = !!navigator.canShare?.({ files: files.map(f => f.file) });
       ui.querySelector('.rc-making-box b').textContent = '📖 Livre prêt';
-      say(`${list.length} pages (${(result.pages.size / 1048576).toFixed(1)} Mo) et la couverture (${(result.cover.size / 1048576).toFixed(1)} Mo). Enregistre les deux fichiers, puis envoie-les à CEWE : format Kvadratisk, hardcover, papier Digitaltrykk standard.`, 1);
+      say(`${list.length} pages (${(result.pages.size / 1048576).toFixed(1)} Mo) et la couverture (${(result.cover.size / 1048576).toFixed(1)} Mo). Enregistre les deux fichiers, puis envoie-les à CEWE : format Kvadratisk, hardcover, papier Digitaltrykk standard.${small ? ` ${plural(small, 'photo est petite', 'photos sont petites')} pour le papier : l'album dit ${small > 1 ? 'lesquelles' : 'laquelle'}.` : ''}`, 1);
       ui.querySelector('.rc-making-btns').innerHTML = `${files.map(f => `<button type="button" data-mk="${f.id}">⬇ ${f.label}</button>`).join('')}${canShare ? '<button type="button" data-mk="share">↗ Partager</button>' : ''}<button type="button" data-mk="send">Page d'envoi de CEWE</button><button type="button" data-mk="close">Fermer</button>`;
       await new Promise(done => {
         files.forEach(f => { ui.querySelector(`[data-mk="${f.id}"]`).onclick = e => { e.stopPropagation(); download(f.file, f.file.name); showToast(`📖 ${f.label} : fichier enregistré dans Téléchargements.`); }; });
@@ -9424,7 +9513,9 @@ function resizeImage(file, maxW = 1200, quality = 0.8) {
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         resolve(canvas.toDataURL('image/jpeg', quality));
       };
       img.onerror = reject;
@@ -9628,7 +9719,7 @@ async function exportBackup() {
       repo.file(files[i].path, await r.arrayBuffer());
     }
     const nOf = re => files.filter(x => re.test(x.path)).length;
-    const nPhotos = nOf(/^photos\/(?!album\/)/), nAlbum = nOf(/^photos\/album\//), nTraces = nOf(/^traces\//), nVideos = nOf(/^videos\//), nMusic = nOf(/^music\//), nRecaps = nOf(/^recaps\//);
+    const nPhotos = nOf(/^photos\/(?!album\/)/), nAlbum = nOf(/^photos\/album\/(?!.*-livre\.)/), nTraces = nOf(/^traces\//), nVideos = nOf(/^videos\//), nMusic = nOf(/^music\//), nRecaps = nOf(/^recaps\//);
     setStatus('busy', 'Sauvegarde : fichier Excel…');
     const wb = XLSX.utils.book_new();
     for (const [name, doc] of Object.entries(docs)) addSheets(wb, withDoc(name, doc, logbookSheets), CARNETS[name].label + ' - ');
